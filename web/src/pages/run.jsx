@@ -10,7 +10,7 @@ export default function RunPage() {
   return (
     <>
       <Helmet>
-        <title> Run | Sylvite </title>
+        <title> Run | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

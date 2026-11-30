@@ -14,7 +14,7 @@ export default function DocsPage() {
   return (
     <>
       <Helmet>
-        <title> Documentation | Sylvite </title>
+        <title> Documentation | Agartha </title>
       </Helmet>
       <div>Redirecting to Documentation...</div>
     </>

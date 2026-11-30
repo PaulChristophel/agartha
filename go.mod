@@ -1,4 +1,4 @@
-module github.com/PaulChristophel/sylvite
+module github.com/PaulChristophel/agartha
 
 go 1.27
 

@@ -1,19 +1,19 @@
 cache: pgjsonb
-cache.pgjsonb.dbname: 'sylvite'
+cache.pgjsonb.dbname: 'agartha'
 cache.pgjsonb.host: 'db'
-cache.pgjsonb.password: 'sylvite'
+cache.pgjsonb.password: 'agartha'
 cache.pgjsonb.port: 5432
-cache.pgjsonb.user: 'sylvite'
+cache.pgjsonb.user: 'agartha'
 event_return:
   - pgupsert
 master_job_cache: pgupsert
-returner.pgupsert.db: 'sylvite'
+returner.pgupsert.db: 'agartha'
 returner.pgupsert.host: 'db'
-returner.pgupsert.passwd: 'sylvite'
+returner.pgupsert.passwd: 'agartha'
 returner.pgupsert.port: 5432
-returner.pgupsert.user: 'sylvite'
+returner.pgupsert.user: 'agartha'
 external_auth:
-  sylvite:
+  agartha:
     megaman:
       - test.ping
       - minion\*:

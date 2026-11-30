@@ -8,7 +8,7 @@ export default function KeysPage() {
   return (
     <>
       <Helmet>
-        <title> Keys | Sylvite </title>
+        <title> Keys | Agartha </title>
       </Helmet>
 
       <KeysView />

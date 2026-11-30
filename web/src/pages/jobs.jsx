@@ -10,7 +10,7 @@ export default function JobsPage() {
   return (
     <>
       <Helmet>
-        <title> Jobs | Sylvite </title>
+        <title> Jobs | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

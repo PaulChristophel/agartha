@@ -8,7 +8,7 @@ export default function LoginPage() {
   return (
     <>
       <Helmet>
-        <title> Login | Sylvite </title>
+        <title> Login | Agartha </title>
       </Helmet>
 
       <LoginView />

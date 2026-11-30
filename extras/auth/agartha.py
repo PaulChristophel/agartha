@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 
 """
-Sylvite authentication.
+Agartha authentication.
 
 Provide authentication using Postgres.
 Use Returner database connection settings.
 
-Enable Sylvite authentication.
+Enable Agartha authentication.
 
 .. code-block:: yaml
 
     external_auth:
-      Sylvite:
+      Agartha:
         paul:
           - test.*
 
@@ -44,7 +44,7 @@ try:
 except ImportError:
     HAS_LDAP = False
 
-__virtualname__ = "sylvite"
+__virtualname__ = "agartha"
 
 
 def __virtual__():
@@ -776,7 +776,7 @@ def auth(username, password):
 
             result = cur.fetchone()
             if result:
-                log.debug("Sylvite authentication successful.")
+                log.debug("Agartha authentication successful.")
                 is_active, is_superuser = result
                 if not is_active:
                     log.debug("User failed is_active check.")
@@ -788,5 +788,5 @@ def auth(username, password):
                     return True
                 log.debug("Attempting ldap authorization.")
                 return _ldap_user(username)
-            log.debug("Sylvite authentication failed.")
+            log.debug("Agartha authentication failed.")
     return False

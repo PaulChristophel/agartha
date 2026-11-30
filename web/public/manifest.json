@@ -1,7 +1,7 @@
 {
-  "short_name": "sylvite",
-  "name": "Sylvite",
-  "description": "A Salt management console",
+  "short_name": "agartha",
+  "name": "Agartha",
+  "description": "A simple web interface for SaltStack",
   "icons": [
     {
       "src": "favicon/android-chrome-192x192.png",

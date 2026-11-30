@@ -9,7 +9,7 @@ export default function MinionDetailsPage() {
   return (
     <>
       <Helmet>
-        <title> Minion Details | Sylvite </title>
+        <title> Minion Details | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

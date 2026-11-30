@@ -1,5 +1,5 @@
 {
-  "image": "docker.io/pcm0/sylvite",
+  "image": "docker.io/pcm0/agartha",
   "platform": "linux/amd64",
   "variants": [
     {

@@ -10,7 +10,7 @@ export default function AppPage() {
   return (
     <>
       <Helmet>
-        <title> Dashboard | Sylvite </title>
+        <title> Dashboard | Agartha </title>
       </Helmet>
       <AuthWrapper>
         <AppView />

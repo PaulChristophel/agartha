@@ -14,7 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const envVarPrefix = "sylvite"
+const envVarPrefix = "agartha"
 
 type Config struct {
 	HTTP HTTPOptions `mapstructure:"http" yaml:"http"`
@@ -50,8 +50,8 @@ func NewConfig() *Config {
 		},
 		DB: DBOptions{
 			Host:                "localhost",
-			DBName:              "sylvite",
-			User:                "sylvite",
+			DBName:              "agartha",
+			User:                "agartha",
 			Password:            "password",
 			Port:                5432,
 			SSLMode:             "disable",
@@ -72,7 +72,7 @@ func NewConfig() *Config {
 		Salt: SaltOptions{
 			URL:         "",
 			ExternalURL: "",
-			Auth:        "sylvite",
+			Auth:        "agartha",
 			Insecure:    false,
 		},
 		SAML: SAMLOptions{
@@ -85,7 +85,7 @@ func NewConfig() *Config {
 		},
 		CAS: CASOptions{
 			Server:       "https://cas.example.com",
-			ServiceURL:   "http://sylvite.example.com/cas",
+			ServiceURL:   "http://agartha.example.com/cas",
 			ValidatePath: "/serviceValidate",
 			LoginPath:    "/login",
 			LogoutPath:   "/logout",
@@ -286,7 +286,7 @@ func isExampleHost(host string) bool {
 	return host == "example.com" || strings.HasSuffix(host, ".example.com")
 }
 
-var SylviteConfig *Config
+var AgarthaConfig *Config
 
 func InitConfig() error {
 	v := viper.New()
@@ -302,8 +302,8 @@ func InitConfig() error {
 	}
 
 	v.SetConfigName("config")          // name of config file (without extension)
-	v.AddConfigPath("/etc/sylvite/")   // path to look for the config file in
-	v.AddConfigPath("$HOME/.sylvite/") // call multiple times to add many search paths
+	v.AddConfigPath("/etc/agartha/")   // path to look for the config file in
+	v.AddConfigPath("$HOME/.agartha/") // call multiple times to add many search paths
 	v.AddConfigPath(".")               // optionally look for config in the working directory
 
 	if err := v.MergeInConfig(); err != nil {
@@ -322,6 +322,6 @@ func InitConfig() error {
 		v.Set("ldap.start_tls", false)
 	}
 
-	SylviteConfig = &Config{}
-	return v.Unmarshal(SylviteConfig)
+	AgarthaConfig = &Config{}
+	return v.Unmarshal(AgarthaConfig)
 }
