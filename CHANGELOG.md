@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.5](https://github.com/PaulChristophel/agartha/compare/v0.20.4...v0.20.5) (2026-12-02)
+
+
+### Miscellaneous Chores
+
+* **bump:** dependencies ([6654d26](https://github.com/PaulChristophel/agartha/commit/6654d26ac71c0093e9568fef2994396d959c5027))
+* **bump:** dependencies ([a3848c7](https://github.com/PaulChristophel/agartha/commit/a3848c7eacd6fba53b8622fa19f21316c5377b16))
+
 ## [0.20.4](https://github.com/PaulChristophel/agartha/compare/v0.20.3...v0.20.4) (2026-11-30)
 
 
