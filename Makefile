@@ -152,9 +152,6 @@ dep: dep-web dep-go
 
 configure: configure-web configure-go
 
-fix:
-	go fix -v ./...
-
 upgrade:
 	go get -v -u ./...
 	go mod tidy
