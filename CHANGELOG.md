@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/PaulChristophel/agartha/compare/v0.23.0...v0.24.0) (2026-12-19)
+
+
+### Features
+
+* install a project's requirements before its playbook runs ([aa070ec](https://github.com/PaulChristophel/agartha/commit/aa070ec717eb48e03ea7a0995cda99094c1fcdd8))
+* run whole Ansible projects, choose groups and install Ansible ([b75df6b](https://github.com/PaulChristophel/agartha/commit/b75df6ba40d3e6a12af19dbb5b4fb9058a1f4443))
+* run whole Ansible projects, choose groups and install Ansible ([04651f2](https://github.com/PaulChristophel/agartha/commit/04651f2d1828989a2e3796d5ddb7f17a6abae62a))
+
 ## [0.23.0](https://github.com/PaulChristophel/agartha/compare/v0.22.5...v0.23.0) (2026-12-19)
 
 
