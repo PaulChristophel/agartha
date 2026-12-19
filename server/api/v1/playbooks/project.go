@@ -58,7 +58,7 @@ func readProject(archive []byte, strip bool, folder string) (*project, error) {
 		if !found || name == "" || strings.HasSuffix(name, "/") || ignored(name) {
 			continue
 		}
-		if !fs.ValidPath(name) || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
+		if !safePath(name) {
 			return nil, fmt.Errorf("the archive holds the unsafe path %q", name)
 		}
 		if !file.Mode().IsRegular() {
@@ -98,6 +98,50 @@ func readFile(file *zip.File, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("the project is larger than %d MB. Use only the folder with the playbook", maxProjectSize>>20)
 	}
 	return data, nil
+}
+
+func safePath(name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == '\\' })
+}
+
+// apply changes, adds and deletes files. Changed files keep their permissions, and new scripts can
+// be executed.
+func (p *project) apply(changes map[string]*string) error {
+	for name, content := range changes {
+		if content == nil {
+			delete(p.files, name)
+			continue
+		}
+		if !safePath(name) || ignored(name) {
+			return fmt.Errorf("%q can't be used as a file name", name)
+		}
+		file, found := p.files[name]
+		if !found {
+			file.executable = strings.HasPrefix(*content, "#!")
+		}
+		file.data = []byte(*content)
+		p.files[name] = file
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+
+	if len(p.files) > maxProjectFiles {
+		return fmt.Errorf("the project has more than %d files", maxProjectFiles)
+	}
+	total := 0
+	for name, file := range p.files {
+		total += len(file.data)
+		for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+			if _, found := p.files[folder]; found {
+				return fmt.Errorf("%s can't be both a file and a folder", folder)
+			}
+		}
+	}
+	if total > maxProjectSize {
+		return fmt.Errorf("the project is larger than %d MB", maxProjectSize>>20)
+	}
+	return nil
 }
 
 func ignored(name string) bool {

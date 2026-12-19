@@ -13,6 +13,8 @@ export interface PlaybookInput {
   archive: string;
   /** The path of the playbook in the project. */
   entry: string;
+  /** New contents of files in the project by path, or null for deleted files. */
+  changes: Record<string, string | null>;
 }
 
 export interface Playbook {

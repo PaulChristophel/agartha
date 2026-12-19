@@ -73,6 +73,8 @@ type Input struct {
 	Archive []byte `json:"archive" swaggertype:"string" format:"base64"`
 	// Entry is the path of the playbook in the archive.
 	Entry string `json:"entry"`
+	// Changes holds new contents by path, to apply to the archive. Null deletes a file.
+	Changes map[string]*string `json:"changes"`
 	// Version is the latest version that the client knows. Only changes need it.
 	Version int `json:"version"`
 }
@@ -470,6 +472,9 @@ func (input *Input) normalize() error {
 	}
 	files, err := readProject(input.Archive, false, "")
 	if err != nil {
+		return err
+	}
+	if err := files.apply(input.Changes); err != nil {
 		return err
 	}
 	if input.Content, err = files.content(input.Entry); err != nil {

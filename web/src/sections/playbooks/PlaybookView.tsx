@@ -30,6 +30,8 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import RunPlaybook from './RunPlaybook.tsx';
 import ImportDialog from './ImportDialog.tsx';
+import ProjectFiles from './ProjectFiles.tsx';
+import { fromBase64 } from './projectFiles.ts';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
@@ -58,13 +60,12 @@ const inputOf = ({ archive, ...playbook }: PlaybookDetail): PlaybookInput => ({
   content: playbook.content,
   archive: archive ?? '',
   entry: playbook.entry,
+  changes: {},
 });
 
 function download({ name, content, archive }: PlaybookInput) {
   const blob = archive
-    ? new Blob([Uint8Array.from(atob(archive), (char) => char.charCodeAt(0))], {
-        type: 'application/zip',
-      })
+    ? new Blob([fromBase64(archive)], { type: 'application/zip' })
     : new Blob([content], { type: 'application/yaml' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -117,18 +118,17 @@ const PlaybookEditor: React.FC<{
     entries: (stored ?? initialProject)?.entries ?? [],
     warnings: [] as string[],
   });
-  // The server sends only the contents of the playbook that was chosen last.
-  const [shownEntry, setShownEntry] = useState(initial.entry);
   const savePlaybook = useSavePlaybook();
   const unpack = useImportPlaybook();
   const deletePlaybook = useDeletePlaybook();
 
   const editable = playbook?.editable ?? true;
   const old = playbook !== undefined && playbook.content_version !== playbook.version;
-  const dirty = FIELDS.some((field) => draft[field] !== saved[field]);
-  const runnable = (['content', 'archive', 'entry'] as const).every(
-    (field) => draft[field] === saved[field]
-  );
+  const filesChanged = Object.keys(draft.changes).length > 0;
+  const dirty = filesChanged || FIELDS.some((field) => draft[field] !== saved[field]);
+  const runnable =
+    !filesChanged &&
+    (['content', 'archive', 'entry'] as const).every((field) => draft[field] === saved[field]);
   const update = (change: Partial<PlaybookInput>) => {
     savePlaybook.reset();
     setDraft((current) => ({ ...current, ...change }));
@@ -139,8 +139,13 @@ const PlaybookEditor: React.FC<{
       entries: imported.entries ?? [],
       warnings: imported.warnings ?? [],
     });
-    setShownEntry(entry);
-    update({ content, archive: archive ?? '', entry, ...(draft.name.trim() ? {} : { name }) });
+    update({
+      content,
+      archive: archive ?? '',
+      entry,
+      changes: {},
+      ...(draft.name.trim() ? {} : { name }),
+    });
   };
 
   const save = () =>
@@ -151,7 +156,6 @@ const PlaybookEditor: React.FC<{
           const input = inputOf(result);
           setProject({ files: result.files, entries: result.entries, warnings: [] });
           setPlaybook(result);
-          setShownEntry(input.entry);
           setSaved(input);
           setDraft(input);
           navigate(`/playbook/${result.id}`, { replace: true });
@@ -243,52 +247,29 @@ const PlaybookEditor: React.FC<{
             </Button>
           </Stack>
         )}
-        {draft.archive && (
-          <Stack spacing={1} sx={{ mb: 1 }}>
-            <TextField
-              select
-              size="small"
-              label="Playbook to run"
-              value={draft.entry}
-              disabled={!editable}
-              onChange={(event) => update({ entry: event.target.value })}
-            >
-              {project.entries.map((entry) => (
-                <MenuItem key={entry} value={entry}>
-                  {entry}
-                </MenuItem>
-              ))}
-            </TextField>
-            <details>
-              <summary>Files in this project: {project.files.length}</summary>
-              <Box
-                component="ul"
-                sx={{ m: 0, maxHeight: 240, overflow: 'auto', fontFamily: 'monospace' }}
-              >
-                {project.files.map((file) => (
-                  <li key={file}>{file}</li>
-                ))}
-              </Box>
-            </details>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              To change files in a project, upload or import it again.
-            </Typography>
-          </Stack>
-        )}
         {project.warnings.map((warning) => (
           <Alert key={warning} severity="warning" sx={{ mb: 1 }}>
             {warning}
           </Alert>
         ))}
-        {draft.archive && draft.entry !== shownEntry ? (
-          <Typography variant="body2">Save to see this playbook.</Typography>
+        {draft.archive ? (
+          <ProjectFiles
+            archive={draft.archive}
+            files={project.files}
+            entries={project.entries}
+            entry={draft.entry}
+            changes={draft.changes}
+            editable={editable}
+            onEntry={(entry) => update({ entry })}
+            onChanges={(changes) => update({ changes })}
+          />
         ) : (
           <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
             <Suspense fallback={<div>Loading editor…</div>}>
               <PillarEditor
                 value={draft.content}
                 minHeight="240px"
-                readOnly={!editable || draft.archive !== ''}
+                readOnly={!editable}
                 onChange={(content) => update({ content })}
               />
             </Suspense>
@@ -322,7 +303,9 @@ const PlaybookEditor: React.FC<{
             {old ? 'Save as the latest version' : 'Save'}
           </Button>
         )}
-        <Button onClick={() => download(draft)}>Download</Button>
+        <Button disabled={filesChanged} onClick={() => download(draft)}>
+          Download
+        </Button>
         {playbook && (
           <Button
             component={Link}
@@ -392,6 +375,7 @@ const PlaybookView: React.FC = () => {
         content: state?.content ?? EXAMPLE,
         archive: state?.archive ?? '',
         entry: state?.entry ?? '',
+        changes: state?.changes ?? {},
       }}
       initialProject={state ?? undefined}
     />
