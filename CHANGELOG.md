@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.22.2](https://github.com/PaulChristophel/agartha/compare/v0.22.1...v0.22.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* print nothing for empty strings in Salt output, like Salt does ([f1e92b8](https://github.com/PaulChristophel/agartha/commit/f1e92b8d00eba6219428afd0cd687d834d2eb48d))
+* stop Salt commands over 30 seconds from failing and running twice ([daedf1d](https://github.com/PaulChristophel/agartha/commit/daedf1de98c72181120fc46113931ed674f80ea3))
+* stop Salt commands over 30 seconds from failing and running twice ([d3a875a](https://github.com/PaulChristophel/agartha/commit/d3a875a40ae1198bb0baef21cef56eefb5d8a2f8))
+
 ## [0.22.1](https://github.com/PaulChristophel/agartha/compare/v0.22.0...v0.22.1) (2026-12-19)
 
 
