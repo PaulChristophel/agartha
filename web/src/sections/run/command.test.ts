@@ -28,6 +28,12 @@ describe('buildPayload', () => {
     expect(payload.batch).toBe(batch || undefined);
   });
 
+  it('gives a batch a longer timeout unless one is set', () => {
+    expect(buildPayload({ ...command, batch: '2' }).timeout).toBe(30);
+    expect(buildPayload({ ...command, batch: '2', timeout: '9' }).timeout).toBe(9);
+    expect(buildPayload(command).timeout).toBeUndefined();
+  });
+
   it('targets asynchronous jobs and drops options the client does not support', () => {
     expect(buildPayload({ ...command, async: true, tgt: 'a, b', tgtType: 'list' })).toEqual({
       client: 'local_async',
