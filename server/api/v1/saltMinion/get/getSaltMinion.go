@@ -17,7 +17,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // GetSaltMinion func retrieves a paginated list of saltMinion items filtered by minionID and key
@@ -112,27 +112,38 @@ func GetSaltMinion(c *gin.Context) {
 
 	// Define selection fields
 	selection := []string{"minion_id", "id", "alter_time"}
+	var selectionVars []any
 	if boolGrainsValue {
 		selection = append(selection, "grains")
 	} else if jsonpathGrains != "" {
 		// Apply subData filters if a
 		subDataPaths := strings.Split(jsonpathGrains, ",")
-		jsonPathQuery := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "grains")
-		expr := gorm.Expr(jsonPathQuery)
+		expr, err := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "grains")
+		if err != nil {
+			log.Debug("Invalid jsonpath_grains value", zap.String("jsonpath_grains", jsonpathGrains), zap.Error(err))
+			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath_grains' value")
+			return
+		}
 		selection = append(selection, expr.SQL)
+		selectionVars = append(selectionVars, expr.Vars...)
 	}
 	if boolPillarValue {
 		selection = append(selection, "pillar")
 	} else if jsonpathPillar != "" {
 		// Apply subData filters if a
 		subDataPaths := strings.Split(jsonpathPillar, ",")
-		jsonPathQuery := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "pillar")
-		expr := gorm.Expr(jsonPathQuery)
+		expr, err := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "pillar")
+		if err != nil {
+			log.Debug("Invalid jsonpath_pillar value", zap.String("jsonpath_pillar", jsonpathPillar), zap.Error(err))
+			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath_pillar' value")
+			return
+		}
 		selection = append(selection, expr.SQL)
+		selectionVars = append(selectionVars, expr.Vars...)
 	}
 
 	// Create a base query with selected fields
-	baseQuery := db.Select(selection).Model(&model.SaltMinion{})
+	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{})
 
 	// Apply filters based on provided minionID and key
 	if minionID != "" {
@@ -169,26 +180,24 @@ func GetSaltMinion(c *gin.Context) {
 
 	if jsonpathGrainsFilter != "" {
 		jsonPathFilters := strings.Split(jsonpathGrainsFilter, ",")
-		jsonPathFilterQuery, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "grains")
+		expr, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "grains")
 		if err != nil {
 			log.Debug("Invalid jsonpath_filter value", zap.String("jsonpath_grains_filter", jsonpathGrainsFilter), zap.Error(err))
 			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath_grains_filter' value")
 			return
 		}
-		expr := gorm.Expr(jsonPathFilterQuery)
 		log.Debug("Applied jsonpath_grains_filter", zap.String("expr", expr.SQL))
 		baseQuery = baseQuery.Where(expr)
 	}
 
 	if jsonpathPillarFilter != "" {
 		jsonPathFilters := strings.Split(jsonpathPillarFilter, ",")
-		jsonPathFilterQuery, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "pillar")
+		expr, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "pillar")
 		if err != nil {
 			log.Debug("Invalid jsonpath_filter value", zap.String("jsonpath_pillar_filter", jsonpathPillarFilter), zap.Error(err))
 			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath_pillar_filter' value")
 			return
 		}
-		expr := gorm.Expr(jsonPathFilterQuery)
 		log.Debug("Applied jsonpath_pillar_filter", zap.String("expr", expr.SQL))
 		baseQuery = baseQuery.Where(expr)
 	}
@@ -212,9 +221,9 @@ func GetSaltMinion(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if validatedOrderBy != "" {
-		baseQuery = baseQuery.Order(validatedOrderBy)
-		log.Debug("Applied order_by", zap.String("order_by", validatedOrderBy))
+	if validatedOrderBy.SQL != "" {
+		baseQuery = baseQuery.Clauses(clause.OrderBy{Expression: validatedOrderBy})
+		log.Debug("Applied order_by", zap.String("order_by", validatedOrderBy.SQL))
 	} else {
 		baseQuery = baseQuery.Order("minion_id")
 	}

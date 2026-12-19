@@ -1,6 +1,7 @@
 package jsonPathFilter
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -10,27 +11,31 @@ func TestBuildJSONPathWhere(t *testing.T) {
 		jsonPathFilters []string
 		column          string
 		want            string
+		wantVars        []any
 		wantErr         bool
 	}{
 		{
 			name:            "Valid Filters",
 			jsonPathFilters: []string{"grains.id:pcmtest09.example.com::string", "grains.os:RedHat::string", "grains.gtad:true::bool"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"id\":\"pcmtest09.example.com\"}}'::jsonb AND data @> '{\"grains\":{\"os\":\"RedHat\"}}'::jsonb AND data @> '{\"grains\":{\"gtad\":true}}'::jsonb",
+			want:            "data @> ?::jsonb AND data @> ?::jsonb AND data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"id":"pcmtest09.example.com"}}`, `{"grains":{"os":"RedHat"}}`, `{"grains":{"gtad":true}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Period in key",
 			jsonPathFilters: []string{"\"grains\".\"id.test\":pcmtest09.example.com::string", "grains.os:RedHat::string", "grains.gtad:true::bool"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"id.test\":\"pcmtest09.example.com\"}}'::jsonb AND data @> '{\"grains\":{\"os\":\"RedHat\"}}'::jsonb AND data @> '{\"grains\":{\"gtad\":true}}'::jsonb",
+			want:            "data @> ?::jsonb AND data @> ?::jsonb AND data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"id.test":"pcmtest09.example.com"}}`, `{"grains":{"os":"RedHat"}}`, `{"grains":{"gtad":true}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Short Filters",
 			jsonPathFilters: []string{"id:pcmtest09.example.com::string", "os:RedHat::string", "gtad:true::bool"},
 			column:          "data",
-			want:            "data @> '{\"id\":\"pcmtest09.example.com\"}'::jsonb AND data @> '{\"os\":\"RedHat\"}'::jsonb AND data @> '{\"gtad\":true}'::jsonb",
+			want:            "data @> ?::jsonb AND data @> ?::jsonb AND data @> ?::jsonb",
+			wantVars:        []any{`{"id":"pcmtest09.example.com"}`, `{"os":"RedHat"}`, `{"gtad":true}`},
 			wantErr:         false,
 		},
 		{
@@ -51,70 +56,87 @@ func TestBuildJSONPathWhere(t *testing.T) {
 			name:            "Nested JSON Objects",
 			jsonPathFilters: []string{"grains.dns.nameservers:143.215.77.4::string"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"dns\":{\"nameservers\":\"143.215.77.4\"}}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"dns":{"nameservers":"143.215.77.4"}}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Multiple Nested JSON Objects",
 			jsonPathFilters: []string{"grains.dns.search:gatech.edu::string", "grains.dns.sortlist:[]::array"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"dns\":{\"search\":\"gatech.edu\"}}}'::jsonb AND data @> '{\"grains\":{\"dns\":{\"sortlist\":[]}}}'::jsonb",
+			want:            "data @> ?::jsonb AND data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"dns":{"search":"gatech.edu"}}}`, `{"grains":{"dns":{"sortlist":[]}}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Boolean Values",
 			jsonPathFilters: []string{"grains.efi:false::bool"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"efi\":false}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"efi":false}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Null Values",
 			jsonPathFilters: []string{"grains.apparmor.profiles.1password:null::null"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"apparmor\":{\"profiles\":{\"1password\":null}}}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"apparmor":{"profiles":{"1password":null}}}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Integer Values",
 			jsonPathFilters: []string{"grains.gid:0::int"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"gid\":0}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"gid":0}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Float Values",
 			jsonPathFilters: []string{"grains.memory.size:16.1::float"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"memory\":{\"size\":16.1}}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"memory":{"size":16.1}}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Array Values",
 			jsonPathFilters: []string{"grains.dns.ip4_nameservers:[143.215.77.4,130.207.244.251,130.207.244.244]::array"},
 			column:          "data",
-			want:            "data @> '{\"grains\":{\"dns\":{\"ip4_nameservers\":[\"143.215.77.4\",\"130.207.244.251\",\"130.207.244.244\"]}}}'::jsonb",
+			want:            "data @> ?::jsonb",
+			wantVars:        []any{`{"grains":{"dns":{"ip4_nameservers":["143.215.77.4","130.207.244.251","130.207.244.244"]}}}`},
 			wantErr:         false,
 		},
 		{
 			name:            "Not Equals Filter",
 			jsonPathFilters: []string{"grains.acc.installed:true::bool::not"},
 			column:          "data",
-			want:            "NOT (data @> '{\"grains\":{\"acc\":{\"installed\":true}}}'::jsonb)",
+			want:            "NOT (data @> ?::jsonb)",
+			wantVars:        []any{`{"grains":{"acc":{"installed":true}}}`},
 			wantErr:         false,
+		},
+		{
+			name:            "Quotes stay in the bound parameters",
+			jsonPathFilters: []string{"it's:' OR 1=1 --::string", "it's:' OR 1=1 --::string::like"},
+			column:          "data",
+			want:            "data @> ?::jsonb AND jsonb_extract_path_text(data, ?) LIKE ?",
+			wantVars:        []any{`{"it's":"' OR 1=1 --"}`, "it's", "' OR 1=1 --"},
 		},
 		{
 			name:            "LIKE Filter",
 			jsonPathFilters: []string{"grains.os:RedHat%::string::like"},
 			column:          "data",
-			want:            "(data #>> '{\"grains\",\"os\"}') LIKE 'RedHat%'",
+			want:            "jsonb_extract_path_text(data, ?, ?) LIKE ?",
+			wantVars:        []any{`grains`, `os`, `RedHat%`},
 			wantErr:         false,
 		},
 		{
 			name:            "NOT LIKE Filter",
 			jsonPathFilters: []string{"grains.kernel:%windows%::string::not_like"},
 			column:          "data",
-			want:            "(data #>> '{\"grains\",\"kernel\"}') NOT LIKE '%windows%'",
+			want:            "jsonb_extract_path_text(data, ?, ?) NOT LIKE ?",
+			wantVars:        []any{`grains`, `kernel`, `%windows%`},
 			wantErr:         false,
 		},
 	}
@@ -126,8 +148,11 @@ func TestBuildJSONPathWhere(t *testing.T) {
 				t.Errorf("BuildJSONPathWhere() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
-			if got != tt.want {
-				t.Errorf("BuildJSONPathWhere() = %v, want %v", got, tt.want)
+			if got.SQL != tt.want {
+				t.Errorf("BuildJSONPathWhere() = %v, want %v", got.SQL, tt.want)
+			}
+			if !reflect.DeepEqual(got.Vars, tt.wantVars) {
+				t.Errorf("BuildJSONPathWhere() vars = %q, want %q", got.Vars, tt.wantVars)
 			}
 		})
 	}
