@@ -40,7 +40,7 @@ export default function ReturnDetailsPage() {
         Minion ID: <Link to={`/minion/${returnId}`}>{returnId}</Link>
       </p>
       <p>
-        Job ID: <Link to={`/returns/?jid=${returnJid}`}>{returnJid}</Link>
+        Job ID: <Link to={`/job/${encodeURIComponent(returnJid)}`}>{returnJid}</Link>
       </p>
       <p>
         Function: <Link to={`/returns/?fun=${fun}`}>{fun}</Link>
