@@ -1,92 +1,57 @@
 package jsonPathFilter
 
 import (
-	"fmt"
-	"regexp"
 	"strings"
+
+	"gorm.io/gorm/clause"
 )
 
-/*
-BuildJSONPathSelect constructs the JSON path query based on the provided paths
-and a specified column. It generates a SQL query string that selects specific
-fields from a JSONB column in a PostgreSQL database.
-
-Parameters:
-- jsonPaths: A slice of strings representing the JSON paths to be queried.
-- column: The name of the column from which the JSON data is being queried.
-
-Returns:
-  - A string representing the SQL query that builds a JSON object from the
-    specified JSON paths in the given column.
-
-Functionality:
-  - If only one JSON path is provided, it constructs a JSON path query for that
-    single path and creates a JSON object with one key-value pair.
-  - If multiple JSON paths are provided, it constructs JSON path queries for each
-    path and creates a JSON object with multiple key-value pairs.
-
-Limitations:
-  - The function assumes that keys in the JSON paths do not contain periods. If
-    keys contain periods, the generated JSON path query might not work correctly,
-    because the function does not escape or handle periods within keys.
-  - The function does not handle cases where keys contain special characters
-    other than periods.
-  - The function does not handle array indices in JSON paths correctly.
-
-Usage Example:
-
-  - Single Path:
-    Input: jsonPaths = ["grains.os"], column = "data"
-    Output: jsonb_build_object('os', jsonb_path_query(data, '$.grains.os')) AS data
-
-  - Multiple Paths:
-    Input: jsonPaths = ["grains.os", "grains.id"], column = "data"
-    Output: jsonb_build_object('os', jsonb_path_query(data, '$.grains.os'), 'id', jsonb_path_query(data, '$.grains.id')) AS data
-*/
-
-func BuildJSONPathSelect(jsonPaths []string, column string) string {
-	if len(jsonPaths) == 1 {
-		key, jsonPath := extractJSONPathDetails(jsonPaths[0])
-		return fmt.Sprintf("jsonb_build_object('%s', jsonb_path_query(%s, '%s')) AS %s", key, column, jsonPath, column)
+// BuildJSONPathSelect builds a select expression that collects the values at jsonPaths into one
+// JSON object named after the column. Each value is keyed by the last part of its path.
+//
+// Paths are dotted, and a key that contains a period must be double-quoted. They come from the
+// request, so they are only ever passed as bound parameters. The column is written into the SQL
+// as it is and must never come from the request.
+func BuildJSONPathSelect(jsonPaths []string, column string) (clause.Expr, error) {
+	parts := make([]string, 0, len(jsonPaths))
+	vars := make([]any, 0, len(jsonPaths)*2)
+	for _, path := range jsonPaths {
+		keys, err := splitPath(path)
+		if err != nil {
+			return clause.Expr{}, err
+		}
+		jsonPath, err := toJSONPath(keys)
+		if err != nil {
+			return clause.Expr{}, err
+		}
+		parts = append(parts, "?::text, jsonb_path_query("+column+", ?::jsonpath)")
+		vars = append(vars, keys[len(keys)-1], jsonPath)
 	}
 
-	queryParts := make([]string, len(jsonPaths)*2)
-	for i, path := range jsonPaths {
-		key, jsonPath := extractJSONPathDetails(path)
-		queryParts[i*2] = fmt.Sprintf("'%s'", key)
-		queryParts[i*2+1] = fmt.Sprintf("jsonb_path_query(%s, '%s')", column, jsonPath)
-	}
-
-	return fmt.Sprintf("jsonb_build_object(%s) AS %s", strings.Join(queryParts, ", "), column)
+	return clause.Expr{
+		SQL:  "jsonb_build_object(" + strings.Join(parts, ", ") + ") AS " + column,
+		Vars: vars,
+	}, nil
 }
 
-func extractJSONPathDetails(path string) (string, string) {
-	// Regular expression to match keys, including those with special characters and array indices
-	re := regexp.MustCompile(`(?:^|\.)("([^"]*)"|([^.\[\]]+)|(\[\d+\]))`)
-	matches := re.FindAllStringSubmatch(path, -1)
-	var keys []string
-
-	for _, match := range matches {
-		if match[2] != "" {
-			keys = append(keys, match[2])
-		} else if match[3] != "" {
-			keys = append(keys, match[3])
-		} else if match[4] != "" {
-			keys = append(keys, match[4])
-		}
+// BuildJSONPathOrder builds the expression that sorts by the value at path. The path is bound,
+// as in BuildJSONPathSelect. It also returns the last key of the path, which names the field.
+func BuildJSONPathOrder(path string, column string) (string, clause.Expr, error) {
+	keys, err := splitPath(path)
+	if err != nil {
+		return "", clause.Expr{}, err
 	}
+	return keys[len(keys)-1], textAccessor(column, keys), nil
+}
 
-	key := keys[len(keys)-1]
-	// Quote keys that need to be quoted in JSON path
-	for i, k := range keys {
-		if strings.ContainsAny(k, `-/:{}()`) || strings.HasPrefix(k, "[") {
-			keys[i] = fmt.Sprintf(`"%s"`, k)
-		}
+// textAccessor reads the value at keys as text.
+func textAccessor(column string, keys []string) clause.Expr {
+	vars := make([]any, len(keys))
+	for i, key := range keys {
+		vars[i] = key
 	}
-
-	jsonPath := fmt.Sprintf("$.%s", strings.Join(keys, "."))
-	// Remove quotes from array indices
-	jsonPath = strings.ReplaceAll(jsonPath, `"[`, `[`)
-	jsonPath = strings.ReplaceAll(jsonPath, `]"`, `]`)
-	return key, jsonPath
+	return clause.Expr{
+		SQL:  "jsonb_extract_path_text(" + column + strings.Repeat(", ?", len(keys)) + ")",
+		Vars: vars,
+	}
 }

@@ -17,7 +17,6 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 // GetSaltCache func retrieves a paginated list of saltCache items filtered by bank and key
@@ -96,20 +95,26 @@ func GetSaltCache(c *gin.Context) {
 
 	// Define selection fields
 	selection := []string{"bank", "psql_key", "id", "alter_time"}
+	var selectionVars []any
 	if boolValue {
 		selection = append(selection, "data")
 	} else if jsonpath != "" {
 		// Apply subData filters if a
 		subDataPaths := strings.Split(jsonpath, ",")
-		jsonPathQuery := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "data")
-		expr := gorm.Expr(jsonPathQuery)
+		expr, err := jsonPathFilter.BuildJSONPathSelect(subDataPaths, "data")
+		if err != nil {
+			log.Debug("Invalid jsonpath value", zap.String("jsonpath", jsonpath), zap.Error(err))
+			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath' value")
+			return
+		}
 		selection = append(selection, expr.SQL)
+		selectionVars = append(selectionVars, expr.Vars...)
 	}
 
 	log.Debug("Using selection: ", zap.Strings("selection", selection))
 
 	// Create a base query with selected fields
-	baseQuery := db.Select(selection).Model(&model.SaltCache{})
+	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltCache{})
 
 	// Apply filters based on provided bank and key
 	if bank != "" {
@@ -156,13 +161,12 @@ func GetSaltCache(c *gin.Context) {
 
 	if jsonpathFilter != "" {
 		jsonPathFilters := strings.Split(jsonpathFilter, ",")
-		jsonPathFilterQuery, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "data")
+		expr, err := jsonPathFilter.BuildJSONPathWhere(jsonPathFilters, "data")
 		if err != nil {
 			log.Debug("Invalid jsonpath_filter value", zap.String("jsonpath_filter", jsonpathFilter), zap.Error(err))
 			httputil.NewError(c, http.StatusBadRequest, "Invalid 'jsonpath_filter' value")
 			return
 		}
-		expr := gorm.Expr(jsonPathFilterQuery)
 		log.Debug("Applied jsonpath_filter", zap.String("expr", expr.SQL))
 		baseQuery = baseQuery.Where(expr)
 	}

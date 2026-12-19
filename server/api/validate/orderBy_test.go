@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -129,27 +130,32 @@ func TestOrderByJSONColumns(t *testing.T) {
 		name    string
 		orderBy string
 		want    string
+		vars    []any
 		wantErr bool
 	}{
 		{
 			name:    "qualified grain field",
 			orderBy: "grains.os desc",
-			want:    "jsonb_extract_path_text(grains, 'os') desc",
+			want:    "jsonb_extract_path_text(grains, ?) desc",
+			vars:    []any{"os"},
 		},
 		{
 			name:    "qualified nested pillar field",
 			orderBy: "pillar.application asc",
-			want:    "jsonb_extract_path_text(pillar, 'roles', 'application') asc",
+			want:    "jsonb_extract_path_text(pillar, ?, ?) asc",
+			vars:    []any{"roles", "application"},
 		},
 		{
 			name:    "legacy unqualified grain field",
 			orderBy: "os",
-			want:    "jsonb_extract_path_text(grains, 'os') asc",
+			want:    "jsonb_extract_path_text(grains, ?) asc",
+			vars:    []any{"os"},
 		},
 		{
 			name:    "same leaf is disambiguated by qualifier",
 			orderBy: "grains.role, pillar.role desc",
-			want:    "jsonb_extract_path_text(grains, 'role') asc, jsonb_extract_path_text(pillar, 'role') desc",
+			want:    "jsonb_extract_path_text(grains, ?) asc, jsonb_extract_path_text(pillar, ?) desc",
+			vars:    []any{"role", "role"},
 		},
 		{
 			name:    "unselected pillar field rejected",
@@ -172,8 +178,11 @@ func TestOrderByJSONColumns(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("OrderByJSONColumns() error = %v, wantErr %v", err, tt.wantErr)
 			}
-			if got != tt.want {
-				t.Errorf("OrderByJSONColumns() = %v, want %v", got, tt.want)
+			if got.SQL != tt.want {
+				t.Errorf("OrderByJSONColumns() = %v, want %v", got.SQL, tt.want)
+			}
+			if !reflect.DeepEqual(got.Vars, tt.vars) {
+				t.Errorf("OrderByJSONColumns() vars = %q, want %q", got.Vars, tt.vars)
 			}
 		})
 	}
