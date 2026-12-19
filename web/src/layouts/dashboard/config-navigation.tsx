@@ -60,6 +60,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_run'),
   },
   {
+    title: 'saved jobs',
+    path: '/saved-jobs',
+    icon: icon('ic_saved'),
+  },
+  {
     type: 'divider', // Custom type to represent the horizontal line
   },
   {

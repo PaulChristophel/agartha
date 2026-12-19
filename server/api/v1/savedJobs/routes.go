@@ -1,0 +1,16 @@
+// Package savedJobs stores Salt commands that users want to run again.
+package savedJobs
+
+import (
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// AddRoutes registers the saved jobs with the caller's Salt authorization middleware.
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
+	h := handler{database: database}
+	rg.GET("/saved_jobs", h.list)
+	rg.POST("/saved_jobs", h.create)
+	rg.PUT("/saved_jobs/:id", h.update)
+	rg.DELETE("/saved_jobs/:id", h.remove)
+}

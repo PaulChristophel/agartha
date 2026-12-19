@@ -31,6 +31,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltMinion"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltReturn"
+	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/authUser"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/userSettings"
 	"github.com/PaulChristophel/agartha/server/api/v1/validate"
@@ -250,6 +251,7 @@ func addServerRoutes(router *gin.Engine) {
 	highState.AddRoutes(saltOperational)
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
+	savedJobs.AddRoutes(saltOperational, db.DB)
 	validate.AddRoutes(grpV1)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())

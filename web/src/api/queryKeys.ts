@@ -33,6 +33,9 @@ export const queryKeys = {
   jobs: {
     detail: (id: string) => ['job-details', id] as const,
   },
+  savedJobs: {
+    all: () => ['saved-jobs'] as const,
+  },
   saltEvents: {
     all: () => ['salt-events'] as const,
     detail: (id: number) => ['salt-events', id] as const,

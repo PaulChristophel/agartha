@@ -17,6 +17,7 @@ export const ReturnsPage = lazy(() => import('src/pages/returns'));
 export const ConformityPage = lazy(() => import('src/pages/conformity'));
 export const DocsPage = lazy(() => import('src/pages/docs.tsx'));
 export const RunPage = lazy(() => import('src/pages/run'));
+export const SavedJobsPage = lazy(() => import('src/pages/savedJobs'));
 export const KeysPage = lazy(() => import('src/pages/keys'));
 export const Page404 = lazy(() => import('src/pages/page-not-found'));
 
@@ -46,6 +47,7 @@ export default function Router() {
         { path: 'return/:jid/:id', element: <ReturnDetailsPage /> },
         { path: 'docs', element: <DocsPage /> },
         { path: 'run', element: <RunPage /> },
+        { path: 'saved-jobs', element: <SavedJobsPage /> },
         { path: 'keys', element: <KeysPage /> },
       ],
     },

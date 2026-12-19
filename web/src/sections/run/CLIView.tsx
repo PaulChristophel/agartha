@@ -41,12 +41,15 @@ const commonPrefix = (words: string[]) =>
     return prefix.slice(0, length);
   });
 
+/** Pasted line breaks become spaces, so that a paste never runs a command by itself. */
+const toSingleLine = (text: string) => text.replace(/[\r\n\t]+/g, ' ').replace(/\p{Cc}/gu, '');
+
 /** Connects a small line editor to the terminal. Returns a function that disconnects it. */
-function attachShell(terminal: Terminal) {
+function attachShell(terminal: Terminal, initialLine: string) {
   const history: string[] = [];
   let historyIndex = 0;
-  let line = '';
-  let cursor = 0;
+  let line = toSingleLine(initialLine);
+  let cursor = line.length;
   let running = 0;
   let commands = 0;
   let disposed = false;
@@ -176,8 +179,7 @@ function attachShell(terminal: Terminal) {
     } else if (Object.hasOwn(keys, data)) {
       keys[data]();
     } else if (!data.startsWith('\x1b')) {
-      // Pasted line breaks become spaces, so that a paste never runs a command by itself.
-      const text = data.replace(/[\r\n\t]+/g, ' ').replace(/\p{Cc}/gu, '');
+      const text = toSingleLine(data);
       if (text) insert(text);
     }
   });
@@ -188,7 +190,9 @@ function attachShell(terminal: Terminal) {
   };
 }
 
-const CLIView: React.FC = () => {
+/** `initialLine` fills in the first prompt without running it. */
+const CLIView: React.FC<{ initialLine?: string }> = ({ initialLine = '' }) => {
+  const firstLine = useRef(initialLine);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -212,7 +216,7 @@ const CLIView: React.FC = () => {
     terminal.loadAddon(fitAddon);
     terminal.open(container);
     fitAddon.fit();
-    const detach = attachShell(terminal);
+    const detach = attachShell(terminal, firstLine.current);
     terminal.focus();
 
     const observer = new ResizeObserver(() => fitAddon.fit());
