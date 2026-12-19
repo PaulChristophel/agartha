@@ -62,4 +62,5 @@ playbooks:
     - gist.github.com
     - raw.githubusercontent.com
     - gist.githubusercontent.com
+    - codeload.github.com
     - gitlab.com

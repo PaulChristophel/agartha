@@ -3,6 +3,7 @@ package playbooks
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,33 +40,81 @@ func parse(content string) ([]*yaml.Node, error) {
 	return plays.Content, nil
 }
 
-var selfPattern = regexp.MustCompile(`^(all|\*|localhost|127\.0\.0\.1)$`)
+var (
+	selfPattern  = regexp.MustCompile(`^(all|\*|localhost|127\.0\.0\.1)$`)
+	groupPattern = regexp.MustCompile(`^\w[\w.-]*$`)
+)
 
-// warnings lists what would keep a playbook from working when every minion runs it on itself,
-// from a single file and with an inventory that holds only localhost.
-func warnings(content string) []string {
-	found := []string{}
-	plays, err := parse(content)
-	if err != nil {
-		return found
-	}
-	for _, play := range plays {
-		if imported := importedPlaybook(play); imported != nil {
-			found = append(found, fmt.Sprintf("Line %d imports another playbook, which isn't copied to the minions.", play.Line))
-			continue
-		}
-		hosts := value(play, "hosts")
-		if !matchesSelf(hosts) {
-			found = append(found, fmt.Sprintf("Line %d: this play will be skipped. Minions run playbooks on themselves, so hosts must be all or localhost.", hosts.Line))
-		}
-		if roles := value(play, "roles"); roles != nil && len(roles.Content) > 0 {
-			found = append(found, fmt.Sprintf("Line %d: roles aren't copied, so they must already be installed on the minions.", roles.Line))
-		}
-	}
-	return found
+// analysis tells what running a playbook takes when every minion runs it on itself.
+type analysis struct {
+	// groups lists the inventory groups and hosts that the plays name.
+	groups       []string
+	requirements []Requirement
+	warnings     []string
 }
 
-func matchesSelf(hosts *yaml.Node) bool {
+// analyze inspects a stored playbook. Files is nil unless the playbook belongs to a project.
+func analyze(entry, content string, files *project) analysis {
+	result := analysis{groups: []string{}, requirements: []Requirement{}, warnings: []string{}}
+	visited := map[string]bool{}
+	var visit func(name, content string)
+	visit = func(name, content string) {
+		if visited[name] {
+			return
+		}
+		visited[name] = true
+		plays, err := parse(content)
+		if err != nil {
+			return
+		}
+		warn := func(node *yaml.Node, message string) {
+			place := fmt.Sprintf("Line %d", node.Line)
+			if files != nil {
+				place = fmt.Sprintf("%s, line %d", name, node.Line)
+			}
+			result.warnings = append(result.warnings, place+": "+message)
+		}
+		for _, play := range plays {
+			if imported := importedPlaybook(play); imported != nil {
+				if files == nil {
+					warn(imported, "the imported playbook isn't copied to the minions. Upload the whole project instead.")
+					continue
+				}
+				target := path.Join(path.Dir(name), imported.Value)
+				if file, found := files.files[target]; found {
+					visit(target, string(file.data))
+				} else {
+					warn(imported, "the imported playbook isn't in the project.")
+				}
+				continue
+			}
+			hosts := value(play, "hosts")
+			groups, clear := groupsIn(hosts)
+			for _, group := range groups {
+				if !slices.Contains(result.groups, group) {
+					result.groups = append(result.groups, group)
+				}
+			}
+			if !clear {
+				warn(hosts, "Agartha can't tell which groups this pattern needs. Enter them when you run the playbook.")
+			}
+			if roles := value(play, "roles"); files == nil && roles != nil && len(roles.Content) > 0 {
+				warn(roles, "roles aren't copied with a single file. Upload the whole project, unless the minions have them.")
+			}
+		}
+	}
+	visit(entry, content)
+	if files != nil {
+		requirements, warnings := files.requirements(entry)
+		result.requirements = requirements
+		result.warnings = append(result.warnings, warnings...)
+		result.warnings = append(result.warnings, files.warnings...)
+	}
+	return result
+}
+
+// groupsIn returns the names in a host pattern, and whether they are all that matters.
+func groupsIn(hosts *yaml.Node) ([]string, bool) {
 	patterns := []string{hosts.Value}
 	if hosts.Kind == yaml.SequenceNode {
 		patterns = nil
@@ -73,15 +122,24 @@ func matchesSelf(hosts *yaml.Node) bool {
 			patterns = append(patterns, host.Value)
 		}
 	}
-	return slices.ContainsFunc(patterns, func(pattern string) bool {
-		// The value of a template isn't known until the playbook runs.
-		if strings.Contains(pattern, "{{") || hosts.Kind == yaml.AliasNode {
-			return true
+	groups, clear := []string{}, hosts.Kind != yaml.AliasNode
+	for _, pattern := range patterns {
+		if strings.Contains(pattern, "{{") {
+			clear = false
+			continue
 		}
-		return slices.ContainsFunc(strings.FieldsFunc(pattern, func(r rune) bool { return r == ',' || r == ':' }), func(part string) bool {
-			return selfPattern.MatchString(strings.TrimSpace(part))
-		})
-	})
+		for part := range strings.FieldsFuncSeq(pattern, func(r rune) bool { return r == ',' || r == ':' }) {
+			name := strings.TrimLeft(strings.TrimSpace(part), "!&")
+			switch {
+			case selfPattern.MatchString(name):
+			case groupPattern.MatchString(name):
+				groups = append(groups, name)
+			default:
+				clear = false
+			}
+		}
+	}
+	return groups, clear
 }
 
 func importedPlaybook(play *yaml.Node) *yaml.Node {
