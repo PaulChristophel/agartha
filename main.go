@@ -63,12 +63,7 @@ func main() {
 		if err := db.ConnectToDatabase(config.AgarthaConfig.DB); err != nil {
 			log.Fatalf("Database connection failed: %v", err)
 		}
-		if config.AgarthaConfig.DB.Tables.UseJSONB {
-			err = db.MigrateJSONB(config.AgarthaConfig.DB.Tables)
-		} else {
-			err = db.Migrate(config.AgarthaConfig.DB.Tables)
-		}
-		if err != nil {
+		if err := db.RunMigrations(config.AgarthaConfig.DB); err != nil {
 			log.Fatalf("Migration failed: %v", err)
 		}
 		log.Println("Migration completed successfully.")

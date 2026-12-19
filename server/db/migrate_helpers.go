@@ -115,7 +115,30 @@ func ensureAlterTimeFunction() error {
 	return DB.Exec(query).Error
 }
 
+// currentAlterTimeTriggerQuery checks for an enabled trigger like the one that ensureAlterTimeTrigger
+// creates.
+const currentAlterTimeTriggerQuery = `
+    SELECT EXISTS (
+        SELECT 1
+        FROM pg_trigger
+        WHERE tgrelid = to_regclass(?)
+            AND tgname = 'trigger_alter_time'
+            AND tgenabled = 'O'
+            AND pg_get_triggerdef(oid) LIKE
+                'CREATE TRIGGER trigger\_alter\_time BEFORE UPDATE ON % FOR EACH ROW WHEN ((old.data IS DISTINCT FROM new.data)) EXECUTE %alter\_time()'
+    );`
+
+// ensureAlterTimeTrigger leaves a correct trigger alone. Replacing it locks Salt's table against
+// reads and writes, and the lock has to wait for every running query on the table.
 func ensureAlterTimeTrigger(table string) error {
+	var current bool
+	if err := DB.Raw(currentAlterTimeTriggerQuery, table).Scan(&current).Error; err != nil {
+		return err
+	}
+	if current {
+		return nil
+	}
+
 	query := fmt.Sprintf(`
     DROP TRIGGER IF EXISTS trigger_alter_time ON %s;
     CREATE TRIGGER trigger_alter_time
