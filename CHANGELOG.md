@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.22.5](https://github.com/PaulChristophel/agartha/compare/v0.22.4...v0.22.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* bind JSON filter, column and sort values in minion and cache queries ([da83bc0](https://github.com/PaulChristophel/agartha/commit/da83bc0245eaeed99b631cc51d2c5ad7c97a31cd))
+* bind JSON filter, column and sort values in minion and cache queries ([127cb74](https://github.com/PaulChristophel/agartha/commit/127cb74677adbf995fea99a8e897d21e30512a48))
+* sort minion columns by type and keep minions without the value ([3d097aa](https://github.com/PaulChristophel/agartha/commit/3d097aaf5184ffff6c470af3deb6da057270abe2))
+* sort minion columns by type and keep minions without the value ([890f0aa](https://github.com/PaulChristophel/agartha/commit/890f0aa116f951ea9069b12588887a9ea989e0dd))
+
 ## [0.22.4](https://github.com/PaulChristophel/agartha/compare/v0.22.3...v0.22.4) (2026-12-19)
 
 
