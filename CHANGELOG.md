@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/PaulChristophel/agartha/compare/v0.20.7...v0.21.0) (2026-12-19)
+
+
+### Miscellaneous Chores
+
+* **deps:** upgrade to React 19, MUI 9, Vite 8 and js-yaml 5 ([8d98f65](https://github.com/PaulChristophel/agartha/commit/8d98f6585dae746dd03b0143f98dfd475268cb44))
+
 ## [0.20.7](https://github.com/PaulChristophel/agartha/compare/v0.20.6...v0.20.7) (2026-12-19)
 
 
