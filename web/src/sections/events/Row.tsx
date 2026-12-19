@@ -1,12 +1,5 @@
-import { dump } from 'js-yaml';
 import { Link } from 'react-router-dom';
-import { keymap } from '@codemirror/view';
-import { yaml } from '@codemirror/lang-yaml';
-import CodeMirror from '@uiw/react-codemirror';
-import { foldKeymap } from '@codemirror/language';
 import React, { useState, useEffect } from 'react';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
 
 import Box from '@mui/material/Box';
 import Collapse from '@mui/material/Collapse';
@@ -20,6 +13,9 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import useSaltEvent from 'src/hooks/saltEvent/useSaltEvent.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { formatPayload } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface RowProps {
   row: {
@@ -34,14 +30,6 @@ const Row: React.FC<RowProps> = ({ row }) => {
   const [open, setOpen] = useState(false);
   const [fetchData, setFetchData] = useState(false);
   const { eventData, isLoading, error } = useSaltEvent(fetchData ? row.id : 0);
-  const [formattedLoad, setFormattedLoad] = useState<string>('');
-
-  useEffect(() => {
-    if (eventData) {
-      setFormattedLoad(dump(eventData));
-    }
-  }, [eventData]);
-
   useEffect(() => {
     if (open) {
       setFetchData(true);
@@ -104,20 +92,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
               {isLoading && <CircularProgress color="success" />}
               {error && <div>Error: {error.message}</div>}
               {!isLoading && !error && eventData && (
-                <CodeMirror
-                  value={formattedLoad}
-                  maxHeight="350px"
-                  extensions={[
-                    yaml(),
-                    keymap.of([...foldKeymap, ...searchKeymap]),
-                    autocompletion(),
-                    search({
-                      top: true, // position search bar at the top
-                    }),
-                  ]}
-                  theme="dark"
-                  readOnly
-                />
+                <SaltOutput maxHeight={350} output={formatPayload(eventData)} data={eventData} />
               )}
             </Box>
           </Collapse>

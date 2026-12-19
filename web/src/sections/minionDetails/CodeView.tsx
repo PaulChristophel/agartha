@@ -1,14 +1,12 @@
-import { dump } from 'js-yaml';
-import React, { useMemo } from 'react';
-import { keymap } from '@codemirror/view';
-import CodeMirror from '@uiw/react-codemirror';
-import { yaml as yamlLang } from '@codemirror/lang-yaml';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
+import React from 'react';
 
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useSaltCacheID from 'src/hooks/saltCache/useSaltCacheID.ts';
+
+import { formatNested } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface CodeViewComponentProps {
   cacheID: string;
@@ -16,15 +14,6 @@ interface CodeViewComponentProps {
 
 const CodeView: React.FC<CodeViewComponentProps> = ({ cacheID }) => {
   const { cacheData, isLoading, error } = useSaltCacheID(cacheID);
-
-  const yamlData = useMemo(() => {
-    try {
-      return dump(cacheData);
-    } catch (e) {
-      console.error('Failed to convert data to YAML:', e);
-      return '';
-    }
-  }, [cacheData]);
 
   if (isLoading) {
     return <CircularProgress color="success" />;
@@ -34,22 +23,7 @@ const CodeView: React.FC<CodeViewComponentProps> = ({ cacheID }) => {
     return <div>Error loading data</div>;
   }
 
-  return (
-    <CodeMirror
-      value={yamlData}
-      maxHeight="1024px"
-      extensions={[
-        yamlLang(),
-        keymap.of([...searchKeymap]),
-        autocompletion(),
-        search({
-          top: true, // position search bar at the top
-        }),
-      ]}
-      theme="dark"
-      readOnly
-    />
-  );
+  return <SaltOutput output={formatNested(cacheData)} data={cacheData} />;
 };
 
 export default CodeView;

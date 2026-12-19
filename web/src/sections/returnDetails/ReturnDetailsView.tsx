@@ -1,12 +1,4 @@
-import { dump } from 'js-yaml';
-import { keymap } from '@codemirror/view';
-import { useState, useEffect } from 'react';
-import { yaml } from '@codemirror/lang-yaml';
-import CodeMirror from '@uiw/react-codemirror';
-import { foldKeymap } from '@codemirror/language';
 import { Link, useParams } from 'react-router-dom';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
 
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -14,6 +6,9 @@ import CircularProgress from '@mui/material/CircularProgress';
 import useSaltReturn from 'src/hooks/saltReturn/useSaltReturn.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { formatPayload } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 export default function ReturnDetailsPage() {
   const { jid, id } = useParams<Record<string, string>>();
@@ -23,14 +18,6 @@ export default function ReturnDetailsPage() {
     false,
     true
   );
-  const [formattedLoad, setFormattedLoad] = useState<string>('');
-
-  useEffect(() => {
-    if (fullRet) {
-      setFormattedLoad(dump(fullRet));
-    }
-  }, [fullRet]);
-
   if (isLoading) {
     return <CircularProgress color="success" />;
   }
@@ -69,19 +56,7 @@ export default function ReturnDetailsPage() {
       <p>Start Time: {formatTime(alterTime)}</p>
       <div style={{ marginTop: '20px' }}>
         <h2>Return:</h2>
-        <CodeMirror
-          value={formattedLoad}
-          extensions={[
-            yaml(),
-            keymap.of([...foldKeymap, ...searchKeymap]),
-            autocompletion(),
-            search({
-              top: true, // position search bar at the top
-            }),
-          ]}
-          theme="dark"
-          readOnly
-        />
+        <SaltOutput output={formatPayload(fullRet)} data={fullRet} />
       </div>
     </div>
   );

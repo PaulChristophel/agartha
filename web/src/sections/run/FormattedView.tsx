@@ -1,518 +1,375 @@
-import { dump } from 'js-yaml';
-import { Link } from 'react-router-dom';
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, useState, Suspense, useEffect } from 'react';
 
+import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
-import MenuItem from '@mui/material/MenuItem';
 import Checkbox from '@mui/material/Checkbox';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import InputLabel from '@mui/material/InputLabel';
-import FormControl from '@mui/material/FormControl';
+import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import Select, { SelectChangeEvent } from '@mui/material/Select';
 
-import { handleRun } from './handleRun.ts';
+import FunctionField from './FunctionField.tsx';
+import ScheduleFields from './ScheduleFields.tsx';
+import {
+  hasTarget,
+  parsePillar,
+  TARGET_TYPES,
+  CLIENT_TYPES,
+  type Schedule,
+  supportsAsync,
+  supportsBatch,
+  BATCH_PATTERN,
+  parseFormArgs,
+  type ClientType,
+  type RunCommand,
+  scheduleCommand,
+  parseFormKwargs,
+  isBackgroundBatch,
+} from './command.ts';
 
 const PillarEditor = lazy(() => import('./PillarEditor.tsx'));
 
-const FormattedView: React.FC<{
-  aSync: boolean;
+const CLIENT_LABELS: Record<ClientType, string> = {
+  local: 'Local (salt)',
+  runner: 'Runner (salt-run)',
+  ssh: 'SSH (salt-ssh)',
+  wheel: 'Wheel (salt-key)',
+};
+
+interface FormState {
+  client: ClientType;
+  async: boolean;
   batch: string;
-  fun: string;
+  timeout: string;
   tgt: string;
   tgtType: string;
-  timeout: string;
-  clientType: string;
-  onClientTypeChange: (event: SelectChangeEvent<string>) => void;
-  setOutput: (data: { output: string; status: 'success' | 'error' | 'warning' }) => void;
-  showInfoMessage: (message: string) => void;
-}> = ({
-  aSync,
-  batch,
-  fun,
-  tgt,
-  tgtType,
-  timeout,
-  clientType,
-  onClientTypeChange,
-  setOutput,
-  showInfoMessage,
-}) => {
-  const [asyncState, setAsyncState] = useState(aSync || false);
-  const [submittedJob, setSubmittedJob] = useState<{ jid: string; submittedAt: number } | null>(
-    null
+  fun: string;
+  args: string;
+  kwargs: string;
+  pillar: string;
+  pillarVisible: boolean;
+}
+
+const readForm = (): FormState => {
+  const params = new URLSearchParams(window.location.search);
+  const client = params.get('client') as ClientType;
+  const tgtType = params.get('tgt_type') ?? '';
+  const batch = params.get('batch') ?? '';
+  return {
+    client: CLIENT_TYPES.includes(client) ? client : 'local',
+    async: params.get('async') === 'true',
+    batch: BATCH_PATTERN.test(batch) ? batch : '',
+    timeout: params.get('timeout') ?? '',
+    tgt: params.get('tgt') ?? '',
+    tgtType: TARGET_TYPES.includes(tgtType) ? tgtType : 'glob',
+    fun: params.get('fun') ?? '',
+    args: params.get('args') ?? '',
+    kwargs: params.get('kwargs') ?? '',
+    pillar: params.get('pillar') ?? '',
+    pillarVisible: params.has('pillar'),
+  };
+};
+
+const writeForm = (form: FormState) => {
+  const params = new URLSearchParams(window.location.search);
+  const values: Record<string, string> = {
+    client: form.client === 'local' ? '' : form.client,
+    async: form.async ? 'true' : '',
+    batch: form.batch,
+    timeout: form.timeout,
+    tgt: form.tgt,
+    tgt_type: form.tgtType === 'glob' ? '' : form.tgtType,
+    fun: form.fun,
+    args: form.args,
+    kwargs: form.kwargs,
+    pillar: form.pillarVisible ? form.pillar : '',
+  };
+  Object.entries(values).forEach(([key, value]) => {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  });
+  const search = params.toString();
+  window.history.replaceState(
+    window.history.state,
+    '',
+    `${window.location.pathname}${search ? `?${search}` : ''}`
   );
-  const [batchState, setBatchState] = useState(batch || '');
-  const [funState, setFunState] = useState(fun || '');
-  const [tgtState, setTgtState] = useState(tgt || '');
-  const [timeoutState, setTimeoutState] = useState(timeout || '');
-  const [tgtTypeState, setTgtTypeState] = useState(tgtType || 'glob');
-  const [clientTypeState, setClientTypeState] = useState(clientType || 'local');
-  const [argumentsState, setArgumentsState] = useState('');
-  const [kwArgumentsState, setKwArgumentsState] = useState('');
-  const [pillarVisible, setPillarVisible] = useState(false);
-  const [pillarValue, setPillarValue] = useState('');
+};
 
+const previewPillar = (value: string): { text: string; error: boolean } => {
+  try {
+    return { text: JSON.stringify(parsePillar(value) ?? {}), error: false };
+  } catch (error) {
+    return { text: error instanceof Error ? error.message : 'Invalid pillar.', error: true };
+  }
+};
+
+const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onRun }) => {
+  const [form, setForm] = useState(readForm);
+  const [scheduled, setScheduled] = useState(false);
+  const [schedule, setSchedule] = useState<Schedule>({
+    name: '',
+    type: 'once',
+    once: '',
+    cron: '0 * * * *',
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  // Browsers limit how often the history may be rewritten, so wait for a pause in typing.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setAsyncState(params.get('async') === 'true');
-    setBatchState(params.get('batch') || batch);
-    setTimeoutState(params.get('timeout') || '');
-    setFunState(params.get('fun') || fun);
-    setTgtState(params.get('tgt') || tgt);
-    setTgtTypeState(params.get('tgt_type') || tgtType);
-    setClientTypeState(params.get('client') || clientType);
-    setArgumentsState(params.get('args') || '');
-    setKwArgumentsState(params.get('kwargs') || '');
-    if (params.has('pillar')) {
-      setPillarVisible(true);
-      setPillarValue(params.get('pillar') || '');
-    }
-  }, [batch, fun, tgt, tgtType, clientType]);
+    const timer = window.setTimeout(() => writeForm(form), 400);
+    return () => window.clearTimeout(timer);
+  }, [form]);
 
-  const handleCodeChange = (value: string) => {
-    setPillarValue(value);
+  const update = (change: Partial<FormState>) => {
+    setError(null);
+    setForm((current) => ({ ...current, ...change }));
   };
 
-  const updateURLParams = (key: string, value: string | boolean) => {
-    const params = new URLSearchParams(window.location.search);
-    if (value) {
-      params.set(key, value.toString());
-    } else {
-      params.delete(key);
-    }
-    window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
-  };
+  const targeted = hasTarget(form.client);
+  const scheduling = scheduled && form.client === 'local';
+  const pillar = form.pillarVisible && targeted ? previewPillar(form.pillar) : null;
+  const scheduleReady =
+    schedule.name.trim() !== '' &&
+    (schedule.type === 'once' ? schedule.once !== '' : schedule.cron.trim() !== '');
+  const ready =
+    form.fun.trim() !== '' &&
+    (!targeted || form.tgt.trim() !== '') &&
+    (!scheduling || scheduleReady);
 
-  const onRunClick = async () => {
-    setSubmittedJob(null);
-    showInfoMessage('Command sent.');
+  const submit = (test: boolean) => {
     try {
-      const output = await handleRun(
-        clientTypeState,
-        asyncState,
-        batchState,
-        funState,
-        tgtState,
-        tgtTypeState,
-        timeoutState,
-        argumentsState,
-        kwArgumentsState,
-        pillarValue,
-        pillarVisible
-      );
+      const kwargs = parseFormKwargs(form.kwargs);
+      if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
 
-      // Parse the JSON output to an object
-      const outputObj = JSON.parse(output);
-      if (asyncState && typeof outputObj?.jid === 'string') {
-        setSubmittedJob({ jid: outputObj.jid, submittedAt: Date.now() });
-      }
-
-      // Convert the object to YAML with proper formatting
-      const outputYaml = dump(outputObj, { indent: 2, lineWidth: 80 });
-
-      setOutput({ output: outputYaml, status: 'success' });
-    } catch (error: unknown) {
-      console.error('Error running command:', error);
-      setOutput({ output: 'An error occurred while running the command.', status: 'error' });
-    }
-  };
-
-  const onRunTestClick = async () => {
-    setSubmittedJob(null);
-    showInfoMessage('Test command sent.');
-    try {
-      const output = await handleRun(
-        clientTypeState,
-        asyncState,
-        batchState,
-        funState,
-        tgtState,
-        tgtTypeState,
-        timeoutState,
-        argumentsState,
-        kwArgumentsState,
-        pillarValue,
-        pillarVisible,
-        true
-      );
-
-      // Parse the JSON output to an object
-      const outputObj = JSON.parse(output);
-      if (asyncState && typeof outputObj?.jid === 'string') {
-        setSubmittedJob({ jid: outputObj.jid, submittedAt: Date.now() });
-      }
-
-      // Convert the object to YAML with proper formatting
-      const outputYaml = dump(outputObj, { indent: 2, lineWidth: 80 });
-
-      setOutput({ output: outputYaml, status: 'success' });
-    } catch (error: unknown) {
-      console.error('Error running test command:', error);
-      setOutput({ output: 'An error occurred while running the test command.', status: 'error' });
+      let command: RunCommand = {
+        client: form.client,
+        async: form.async && supportsAsync(form.client),
+        batch: supportsBatch(form.client) ? form.batch : '',
+        timeout: targeted ? form.timeout : '',
+        tgt: targeted ? form.tgt.trim() : '',
+        tgtType: form.tgtType,
+        fun: form.fun.trim(),
+        args: parseFormArgs(form.args),
+        kwargs,
+      };
+      if (scheduling) command = scheduleCommand(command, schedule);
+      if (test) command.kwargs.test = true;
+      setError(null);
+      onRun(command);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }
   };
 
   return (
-    <Grid
-      container
-      spacing={2}
-      sx={{
-        alignItems: 'center',
-      }}
-    >
-      {submittedJob && (
-        <Grid size={12}>
-          <Button
-            component={Link}
-            to={`/job/${encodeURIComponent(submittedJob.jid)}`}
-            state={{ submittedAt: submittedJob.submittedAt }}
-          >
-            View job {submittedJob.jid}
-          </Button>
-        </Grid>
-      )}
-      <Grid
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 3,
-        }}
-      >
-        <FormControl fullWidth variant="outlined">
-          <InputLabel>Client Type</InputLabel>
-          <Select
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <Grid container spacing={2} sx={{ alignItems: 'center' }}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <TextField
+            select
+            fullWidth
             label="Client Type"
-            value={clientTypeState}
-            onChange={(e) => {
-              setClientTypeState(e.target.value as string);
-              onClientTypeChange(e);
-              updateURLParams('client', e.target.value as string);
-            }}
-            onBlur={() => updateURLParams('client', clientTypeState)}
+            value={form.client}
+            onChange={(event) => update({ client: event.target.value as ClientType })}
           >
-            <MenuItem value="local">Local (salt)</MenuItem>
-            <MenuItem value="runner">Runner (salt-run)</MenuItem>
-            <MenuItem value="ssh">SSH (salt-ssh)</MenuItem>
-            <MenuItem value="wheel">Wheel (salt-key)</MenuItem>
-            <MenuItem value="cloud" className="hidden">
-              Cloud (salt-cloud)
-            </MenuItem>
-          </Select>
-        </FormControl>
-      </Grid>
-      <Grid
-        className={batchState !== '' || clientTypeState === 'ssh' ? 'hidden' : ''}
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        <FormControlLabel
-          control={
-            <Tooltip title="Run the salt command but don't wait for a reply.">
-              <Checkbox
-                checked={asyncState}
-                onChange={(e) => {
-                  setAsyncState(e.target.checked);
-                  if (e.target.checked) {
-                    updateURLParams('batch', '');
-                  }
-                  updateURLParams('async', e.target.checked.toString());
-                }}
-                onBlur={() => updateURLParams('async', asyncState.toString())}
+            {CLIENT_TYPES.map((client) => (
+              <MenuItem key={client} value={client}>
+                {CLIENT_LABELS[client]}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Grid>
+        {supportsAsync(form.client) && !scheduling && (
+          <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+            <Tooltip describeChild title="Run the command without waiting for a reply.">
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={form.async}
+                    onChange={(event) => update({ async: event.target.checked })}
+                  />
+                }
+                label="Async"
               />
             </Tooltip>
-          }
-          label="Async"
-        />
-      </Grid>
-      <Grid
-        className={
-          clientTypeState === 'runner' ||
-          clientTypeState === 'wheel' ||
-          clientTypeState === 'ssh' ||
-          asyncState
-            ? 'hidden'
-            : ''
-        }
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        <Tooltip title="Execute the salt job in batch mode, pass either the number of minions to batch at a time, or the percentage of minions to have running.">
-          <TextField
-            label="Batch"
-            variant="outlined"
-            value={batchState}
-            onChange={(e) => {
-              const re = /^[0-9\b]+[%]{0,1}$/;
-              if (re.test(e.target.value) || e.target.value === '') {
-                setBatchState(e.target.value);
-                updateURLParams('batch', e.target.value);
-              }
-            }}
-            onBlur={() => updateURLParams('batch', batchState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 3,
-        }}
-      >
-        <Tooltip title="Change the timeout, if applicable, for the running command (in seconds).">
-          <TextField
-            label="Timeout"
-            variant="outlined"
-            value={timeoutState}
-            onChange={(e) => {
-              const re = /^[0-9\b]+$/;
-              if (re.test(e.target.value) || e.target.value === '') {
-                setTimeoutState(e.target.value);
-                updateURLParams('timeout', e.target.value);
-              }
-            }}
-            onBlur={() => updateURLParams('timeout', timeoutState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 1,
-        }}
-      >
-        <Tooltip
-          placement="top-end"
-          title={
-            <>
-              The type of tgt.
-              <br />
-              glob: Bash glob completion.
-              <br />
-              pcre: Perl style regular expression.
-              <br />
-              list: Python list of hosts.
-              <br />
-              grain: Match based on a grain comparison.
-              <br />
-              grain_pcre: Grain comparison with a regex.
-              <br />
-              pillar: Pillar data comparison.
-              <br />
-              pillar_pcre: Pillar data comparison with a regex.
-              <br />
-              nodegroup: Match on nodegroup.
-              <br />
-              range: Use a Range server for matching.
-              <br />
-              compound: Pass a compound match string.
-              <br />
-              ipcidr: Match based on Subnet (CIDR notation) or IPv4 address.
-            </>
-          }
-        >
-          <FormControl fullWidth variant="outlined">
-            <InputLabel>Target Type</InputLabel>
-            <Select
-              label="Target Type"
-              value={tgtTypeState}
-              onChange={(e) => {
-                setTgtTypeState(e.target.value as string);
-                updateURLParams('tgt_type', e.target.value as string);
-              }}
-              onBlur={() => updateURLParams('tgt_type', tgtTypeState)}
-            >
-              <MenuItem value="glob">glob</MenuItem>
-              <MenuItem value="pcre">pcre</MenuItem>
-              <MenuItem value="list">list</MenuItem>
-              <MenuItem value="grain">grain</MenuItem>
-              <MenuItem value="grain_pcre">grain_pcre</MenuItem>
-              <MenuItem value="pillar">pillar</MenuItem>
-              <MenuItem value="pillar_pcre">pillar_pcre</MenuItem>
-              <MenuItem value="range">range</MenuItem>
-              <MenuItem value="compound">compound</MenuItem>
-              <MenuItem value="nodegroup">nodegroup</MenuItem>
-            </Select>
-          </FormControl>
-        </Tooltip>
-      </Grid>
-      <Grid
-        className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 2,
-        }}
-      >
-        <Tooltip title="Which minions to target for the execution. ">
-          <TextField
-            label="Target"
-            variant="outlined"
-            fullWidth
-            value={tgtState}
-            onChange={(e) => setTgtState(e.target.value)}
-            onBlur={() => updateURLParams('tgt', tgtState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 2,
-        }}
-      >
-        <Tooltip title="The module and function to call on the specified minions of the form module.function. For example test.ping or grains.items.">
-          <TextField
-            label="Function"
-            variant="outlined"
-            fullWidth
-            value={funState}
-            onChange={(e) => setFunState(e.target.value)}
-            onBlur={() => updateURLParams('fun', funState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 2,
-        }}
-      >
-        <Tooltip title="A list of arguments to pass to the remote function. If the function takes no arguments arg may be omitted except when executing a compound command.">
-          <TextField
-            label="Arguments"
-            variant="outlined"
-            fullWidth
-            value={argumentsState}
-            onChange={(e) => setArgumentsState(e.target.value)}
-            onBlur={() => updateURLParams('args', argumentsState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        size={{
-          xs: 12,
-          sm: 6,
-          md: 4,
-        }}
-      >
-        <Tooltip title="Keyword arguments for the function.">
-          <TextField
-            label="Keyword Arguments"
-            variant="outlined"
-            fullWidth
-            value={kwArgumentsState}
-            onChange={(e) => setKwArgumentsState(e.target.value)}
-            onBlur={() => updateURLParams('kwargs', kwArgumentsState)}
-          />
-        </Tooltip>
-      </Grid>
-      <Grid
-        className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        <FormControlLabel control={<Switch />} label="Schedule" className="hidden" />
-      </Grid>
-      <Grid
-        className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        <Tooltip title="YAML or JSON pillar data to override the default for the tgt.">
-          <FormControlLabel
-            control={
-              <Switch
-                checked={pillarVisible}
-                onChange={(e) => {
-                  setPillarVisible(e.target.checked);
-                  updateURLParams('pillar', e.target.checked ? pillarValue : '');
+          </Grid>
+        )}
+        {supportsBatch(form.client) && !scheduling && (
+          <Grid size={{ xs: 6, sm: 6, md: 3 }}>
+            <Tooltip describeChild title="Number or percentage of minions to run on at a time.">
+              <TextField
+                fullWidth
+                label="Batch"
+                placeholder="10 or 25%"
+                value={form.batch}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  if (value === '' || BATCH_PATTERN.test(value)) update({ batch: value });
                 }}
               />
-            }
-            label="Pillar"
+            </Tooltip>
+          </Grid>
+        )}
+        {targeted && !scheduling && (
+          <Grid size={{ xs: 6, sm: 6, md: 3 }}>
+            <Tooltip describeChild title="Timeout for the command, in seconds.">
+              <TextField
+                fullWidth
+                label="Timeout"
+                value={form.timeout}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  if (/^\d*$/.test(value)) update({ timeout: value });
+                }}
+              />
+            </Tooltip>
+          </Grid>
+        )}
+        {isBackgroundBatch(form) && !scheduling && (
+          <Grid size={12}>
+            <Alert severity="info">
+              This runs as a background batch. Keep this page open to see the results: salt-api
+              can&apos;t hand a batch off to the master, so there is no single job ID to follow.
+            </Alert>
+          </Grid>
+        )}
+      </Grid>
+
+      <Grid container spacing={2} sx={{ alignItems: 'flex-start' }}>
+        {targeted && (
+          <>
+            <Grid size={{ xs: 12, sm: 4, md: 2 }}>
+              <TextField
+                select
+                fullWidth
+                label="Target Type"
+                value={form.tgtType}
+                onChange={(event) => update({ tgtType: event.target.value })}
+              >
+                {TARGET_TYPES.map((type) => (
+                  <MenuItem key={type} value={type}>
+                    {type}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+            <Grid size={{ xs: 12, sm: 8, md: 4 }}>
+              <TextField
+                fullWidth
+                label="Target"
+                placeholder={form.tgtType === 'list' ? 'minion1,minion2' : undefined}
+                value={form.tgt}
+                onChange={(event) => update({ tgt: event.target.value })}
+              />
+            </Grid>
+          </>
+        )}
+        <Grid size={{ xs: 12, md: 6 }}>
+          <FunctionField
+            client={form.client}
+            tgt={form.tgt}
+            tgtType={form.tgtType}
+            value={form.fun}
+            onChange={(fun) => update({ fun })}
           />
-        </Tooltip>
+        </Grid>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <TextField
+            fullWidth
+            label="Arguments"
+            helperText="Separate with commas."
+            value={form.args}
+            onChange={(event) => update({ args: event.target.value })}
+          />
+        </Grid>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <TextField
+            fullWidth
+            label="Keyword Arguments"
+            helperText="key=value, separated by commas."
+            value={form.kwargs}
+            onChange={(event) => update({ kwargs: event.target.value })}
+          />
+        </Grid>
       </Grid>
-      <Grid
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        <FormControlLabel control={<Switch />} label="Save as Template" className="hidden" />
-      </Grid>
-      <Grid
-        size={{
-          xs: 12,
-          sm: 3,
-        }}
-      >
-        <Button
-          variant="contained"
-          color="primary"
-          sx={{ marginLeft: 1 }}
-          style={{ float: 'right' }}
-          onClick={onRunClick}
-        >
-          Run
-        </Button>
+
+      {targeted && (
+        <Grid container spacing={2}>
+          {form.client === 'local' && (
+            <Grid size={{ xs: 12, md: 4 }}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={scheduled}
+                    onChange={(event) => setScheduled(event.target.checked)}
+                  />
+                }
+                label="Schedule"
+              />
+              {scheduled && <ScheduleFields value={schedule} onChange={setSchedule} />}
+            </Grid>
+          )}
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Tooltip
+              describeChild
+              title="YAML or JSON pillar data that overrides the targets' pillar."
+            >
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={form.pillarVisible}
+                    onChange={(event) => update({ pillarVisible: event.target.checked })}
+                  />
+                }
+                label="Pillar"
+              />
+            </Tooltip>
+            {pillar && (
+              <>
+                <Suspense fallback={<div>Loading editor…</div>}>
+                  <PillarEditor
+                    value={form.pillar}
+                    onChange={(value) => update({ pillar: value })}
+                  />
+                </Suspense>
+                <Typography
+                  variant="caption"
+                  color={pillar.error ? 'error' : 'textSecondary'}
+                  sx={{ wordBreak: 'break-word' }}
+                >
+                  {pillar.text}
+                </Typography>
+              </>
+            )}
+          </Grid>
+        </Grid>
+      )}
+
+      {error && <Alert severity="error">{error}</Alert>}
+
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
         <Button
           variant="contained"
           color="warning"
-          sx={{ marginLeft: 1 }}
-          style={{ float: 'right' }}
-          onClick={onRunTestClick}
+          disabled={!ready || pillar?.error}
+          onClick={() => submit(true)}
         >
           Test
         </Button>
-      </Grid>
-      <Grid
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      />
-      <Grid
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      >
-        {pillarVisible && (
-          <Suspense fallback={<div>Loading editor…</div>}>
-            <PillarEditor
-              value={pillarValue}
-              onChange={handleCodeChange}
-              onBlur={() => updateURLParams('pillar', pillarValue)}
-            />
-          </Suspense>
-        )}{' '}
-      </Grid>
-      <Grid
-        size={{
-          xs: 6,
-          sm: 3,
-        }}
-      />
-    </Grid>
+        <Button
+          variant="contained"
+          disabled={!ready || pillar?.error}
+          onClick={() => submit(false)}
+        >
+          {scheduling ? 'Schedule' : 'Run'}
+        </Button>
+      </Box>
+    </Box>
   );
 };
 

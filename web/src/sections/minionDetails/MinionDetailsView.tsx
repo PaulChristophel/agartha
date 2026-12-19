@@ -1,4 +1,3 @@
-import { dump } from 'js-yaml';
 import { useParams, useNavigate } from 'react-router-dom';
 import React, { useMemo, useState, useEffect } from 'react';
 
@@ -135,8 +134,7 @@ const MinionDetailsView: React.FC = () => {
   const renderTabContent = (tab: { key: string; id?: string }) => {
     const { key } = tab;
     if (key === 'grains' || key === 'pillar') {
-      const yamlData = dump(minionData[key]);
-      return <DataViewer data={yamlData} />;
+      return <DataViewer data={minionData[key]} />;
     }
     if (key === 'conformity') {
       return <ConformityDetailsView />; // Render ConformityDetailsView for the new tab

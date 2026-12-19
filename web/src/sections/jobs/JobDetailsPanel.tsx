@@ -22,34 +22,32 @@ import {
 
 import useJobDetails from 'src/hooks/jid/useJobDetails.ts';
 
+import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
+
 function timestamp(value: string | null) {
   if (!value) return 'Unknown';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
 }
 
-function Payload({ label, value }: { label: string; value: unknown }) {
+function Payload({
+  label,
+  value,
+  format = formatPayload,
+}: {
+  label: string;
+  value: unknown;
+  format?: (value: unknown) => string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Box component="details" onToggle={(event) => setOpen(event.currentTarget.open)} sx={{ my: 1 }}>
       <Box component="summary" sx={{ cursor: 'pointer' }}>
         {label}
       </Box>
-      {open && (
-        <Box
-          component="pre"
-          sx={{
-            maxHeight: 350,
-            overflow: 'auto',
-            p: 2,
-            bgcolor: 'background.default',
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'anywhere',
-          }}
-        >
-          {JSON.stringify(value, null, 2)}
-        </Box>
-      )}
+      {open && <SaltOutput maxHeight={350} output={format(value)} data={value} />}
     </Box>
   );
 }
@@ -230,7 +228,11 @@ export default function JobDetailsPanel({
                     </TableCell>
                     <TableCell>{timestamp(row.alter_time)}</TableCell>
                     <TableCell>
-                      <Payload label="Return" value={row.return} />
+                      <Payload
+                        label="Return"
+                        value={row.return}
+                        format={(value) => formatMinion(row.id, value, isStateFunction(row.fun))}
+                      />
                       <Payload label="Full return" value={row.full_ret} />
                     </TableCell>
                   </TableRow>

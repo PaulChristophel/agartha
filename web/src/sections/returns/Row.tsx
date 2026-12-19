@@ -1,12 +1,5 @@
-import { dump } from 'js-yaml';
 import { Link } from 'react-router-dom';
-import { keymap } from '@codemirror/view';
-import { yaml } from '@codemirror/lang-yaml';
-import CodeMirror from '@uiw/react-codemirror';
-import { foldKeymap } from '@codemirror/language';
-import React, { useState, useEffect } from 'react';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
+import React, { useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -21,6 +14,9 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import useSaltReturn from 'src/hooks/saltReturn/useSaltReturn.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { formatMinion, isStateFunction } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface RowProps {
   row: {
@@ -42,14 +38,6 @@ const Row: React.FC<RowProps> = ({ row }) => {
     true,
     false
   );
-  const [formattedLoad, setFormattedLoad] = useState<string>('');
-
-  useEffect(() => {
-    if (returnData) {
-      setFormattedLoad(dump(returnData));
-    }
-  }, [returnData]);
-
   return (
     <>
       <TableRow sx={{ '& > *': { borderBottom: 'unset' } }}>
@@ -80,20 +68,11 @@ const Row: React.FC<RowProps> = ({ row }) => {
             <Box sx={{ margin: 1 }}>
               {isLoading && <CircularProgress color="success" />}
               {error && <div>Error: {error.message}</div>}
-              {!isLoading && !error && returnData && (
-                <CodeMirror
-                  maxHeight="350px"
-                  value={formattedLoad}
-                  extensions={[
-                    yaml(),
-                    keymap.of([...foldKeymap, ...searchKeymap]),
-                    autocompletion(),
-                    search({
-                      top: true, // position search bar at the top
-                    }),
-                  ]}
-                  theme="dark"
-                  readOnly
+              {!isLoading && !error && (
+                <SaltOutput
+                  maxHeight={350}
+                  output={formatMinion(row.id || '', returnData, isStateFunction(row.fun))}
+                  data={returnData}
                 />
               )}
             </Box>
