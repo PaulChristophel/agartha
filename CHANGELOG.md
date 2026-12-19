@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.4](https://github.com/PaulChristophel/agartha/compare/v0.22.3...v0.22.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* link job IDs on details pages to the job ([4df981d](https://github.com/PaulChristophel/agartha/commit/4df981d9edc05b378815a7977dc1e797c996c7e7))
+* link job IDs on details pages to the job ([69cc0b7](https://github.com/PaulChristophel/agartha/commit/69cc0b78ea181bf80688d18fb6f49f66f5795f9a))
+
 ## [0.22.3](https://github.com/PaulChristophel/agartha/compare/v0.22.2...v0.22.3) (2026-12-19)
 
 
