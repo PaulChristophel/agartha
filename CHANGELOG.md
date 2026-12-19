@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.0](https://github.com/PaulChristophel/agartha/compare/v0.24.1...v0.25.0) (2026-12-19)
+
+
+### Features
+
+* edit, add and delete files in Ansible projects ([a20de78](https://github.com/PaulChristophel/agartha/commit/a20de78ea54fa28f545b6e2a9a816a9946ba827d))
+* edit, add and delete files in Ansible projects ([b59d033](https://github.com/PaulChristophel/agartha/commit/b59d0338ac361b6a798e978901779095ce31894f))
+
 ## [0.24.1](https://github.com/PaulChristophel/agartha/compare/v0.24.0...v0.24.1) (2026-12-19)
 
 
