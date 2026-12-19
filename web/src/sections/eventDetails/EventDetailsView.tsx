@@ -1,4 +1,4 @@
-import jsYaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import { useState, useEffect } from 'react';
 import { yaml } from '@codemirror/lang-yaml';
@@ -42,7 +42,7 @@ export default function EventDetailsView() {
 
   useEffect(() => {
     if (eventData) {
-      setFormattedLoad(jsYaml.dump(eventData));
+      setFormattedLoad(dump(eventData));
     }
   }, [eventData]);
 

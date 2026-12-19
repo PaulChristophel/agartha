@@ -28,15 +28,18 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
   setLoadFilter,
 }) => (
   <Box
-    display="flex"
-    flexWrap="wrap"
-    alignItems="center"
-    padding={2}
-    bgcolor="background.paper"
-    borderRadius={1}
-    boxShadow={1}
-    mb={2}
-    sx={{ columnGap: 2, rowGap: 2 }}
+    sx={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      padding: 2,
+      bgcolor: 'background.paper',
+      borderRadius: 1,
+      boxShadow: 1,
+      mb: 2,
+      columnGap: 2,
+      rowGap: 2,
+    }}
   >
     <TextField
       label="JID Search"
@@ -55,8 +58,10 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
       value={since}
       onChange={(e) => setSince(e.target.value)}
       sx={{ flex: '1 1 220px' }}
-      InputLabelProps={{
-        shrink: true,
+      slotProps={{
+        inputLabel: {
+          shrink: true,
+        },
       }}
     />
     <TextField
@@ -65,8 +70,10 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
       value={until}
       onChange={(e) => setUntil(e.target.value)}
       sx={{ flex: '1 1 220px' }}
-      InputLabelProps={{
-        shrink: true,
+      slotProps={{
+        inputLabel: {
+          shrink: true,
+        },
       }}
     />
     <DataFilterBuilder

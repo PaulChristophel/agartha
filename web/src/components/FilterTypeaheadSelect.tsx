@@ -78,8 +78,10 @@ const FilterTypeaheadSelect = <T extends string>({
       value={value}
       onChange={(event) => onChange(event.target.value as T)}
       onKeyDown={handleKeyDown}
-      InputLabelProps={shrinkLabel ? { shrink: true } : undefined}
       sx={sx}
+      slotProps={{
+        inputLabel: shrinkLabel ? { shrink: true } : undefined,
+      }}
     >
       {options.map((option) => (
         <MenuItem key={option.value} value={option.value}>

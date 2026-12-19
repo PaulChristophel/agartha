@@ -43,15 +43,18 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
   setDataFilter,
 }) => (
   <Box
-    display="flex"
-    flexWrap="wrap"
-    alignItems="center"
-    padding={2}
-    bgcolor="background.paper"
-    borderRadius={1}
-    boxShadow={1}
-    mb={2}
-    sx={{ columnGap: 2, rowGap: 2 }}
+    sx={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      padding: 2,
+      bgcolor: 'background.paper',
+      borderRadius: 1,
+      boxShadow: 1,
+      mb: 2,
+      columnGap: 2,
+      rowGap: 2,
+    }}
   >
     <Tooltip {...hoverHelpProps} title="Filter by event tag. Partial text is matched as a prefix.">
       <TextField
@@ -79,7 +82,9 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
         value={since}
         onChange={(event) => setSince(event.target.value)}
         sx={{ flex: '1 1 220px' }}
-        InputLabelProps={{ shrink: true }}
+        slotProps={{
+          inputLabel: { shrink: true },
+        }}
       />
     </Tooltip>
     <Tooltip
@@ -92,7 +97,9 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
         value={until}
         onChange={(event) => setUntil(event.target.value)}
         sx={{ flex: '1 1 220px' }}
-        InputLabelProps={{ shrink: true }}
+        slotProps={{
+          inputLabel: { shrink: true },
+        }}
       />
     </Tooltip>
     <DataFilterBuilder dataFilter={dataFilter} setDataFilter={setDataFilter} />

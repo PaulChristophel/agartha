@@ -77,11 +77,22 @@ export default function JobDetailsPanel({
 
   return (
     <Stack spacing={2} sx={{ p: 2 }}>
-      <Stack direction="row" spacing={2} alignItems="center">
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{
+          alignItems: 'center',
+        }}
+      >
         <Button onClick={() => void refetch()} disabled={isFetching}>
           Refresh
         </Button>
-        <Typography variant="body2" color="text.secondary">
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+          }}
+        >
           {isFetching
             ? 'Updating…'
             : autoRefresh && !error
@@ -90,7 +101,13 @@ export default function JobDetailsPanel({
         </Typography>
       </Stack>
       {isPending && (
-        <Stack direction="row" spacing={2} alignItems="center">
+        <Stack
+          direction="row"
+          spacing={2}
+          sx={{
+            alignItems: 'center',
+          }}
+        >
           <CircularProgress size={24} />
           <Typography>{submittedAt ? 'Waiting for job data…' : 'Loading job details…'}</Typography>
         </Stack>
@@ -104,7 +121,14 @@ export default function JobDetailsPanel({
       )}
       {data && (
         <>
-          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+          <Stack
+            direction="row"
+            useFlexGap
+            sx={{
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
+          >
             <Chip label={`Targeted: ${data.targeted_count ?? 'Unknown'}`} />
             <Chip label={`Returned: ${data.returned_count}`} />
             <Chip
@@ -148,7 +172,12 @@ export default function JobDetailsPanel({
             Job recorded: {timestamp(data.started_at)} · Last return recorded:{' '}
             {timestamp(data.last_return_at)}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Success reflects the stored return status. Missing returns do not indicate whether a
             minion is still running.
           </Typography>

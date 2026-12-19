@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { useParams, useNavigate } from 'react-router-dom';
 import React, { useMemo, useState, useEffect } from 'react';
 
@@ -135,7 +135,7 @@ const MinionDetailsView: React.FC = () => {
   const renderTabContent = (tab: { key: string; id?: string }) => {
     const { key } = tab;
     if (key === 'grains' || key === 'pillar') {
-      const yamlData = yaml.dump(minionData[key]);
+      const yamlData = dump(minionData[key]);
       return <DataViewer data={yamlData} />;
     }
     if (key === 'conformity') {
@@ -189,7 +189,12 @@ const MinionDetailsView: React.FC = () => {
   return (
     <Box sx={{ padding: 2 }}>
       <Grid container spacing={2}>
-        <Grid item xs={12} md={3}>
+        <Grid
+          size={{
+            xs: 12,
+            md: 3,
+          }}
+        >
           <>
             <Paper sx={{ padding: 2, marginBottom: 2 }}>
               <CommonDetails grainData={grains} />
@@ -202,7 +207,12 @@ const MinionDetailsView: React.FC = () => {
             </Paper>
           </>
         </Grid>
-        <Grid item xs={12} md={9}>
+        <Grid
+          size={{
+            xs: 12,
+            md: 9,
+          }}
+        >
           <Paper sx={{ padding: 2, marginBottom: 2 }}>
             <Tabs value={tabValue} onChange={handleTabChange}>
               {tabs.map((tab) => (

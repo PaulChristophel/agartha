@@ -260,15 +260,18 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
 
   return (
     <Box
-      display="flex"
-      flexWrap="wrap"
-      alignItems="center"
-      padding={2}
-      bgcolor="background.paper"
-      borderRadius={1}
-      boxShadow={1}
-      mb={2}
-      sx={{ columnGap: 2, rowGap: 2 }}
+      sx={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        padding: 2,
+        bgcolor: 'background.paper',
+        borderRadius: 1,
+        boxShadow: 1,
+        mb: 2,
+        columnGap: 2,
+        rowGap: 2,
+      }}
     >
       <TextField
         label="Minion ID"
@@ -290,25 +293,31 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
           setGrainPage(1); // Reset page when input changes
         }}
         onChange={handleGrainKeyChange}
-        ListboxProps={{
-          onScroll: handleGrainsScroll,
-        }}
-        renderTags={(value: string[], getTagProps) =>
+        renderValue={(value: string[], getItemProps) =>
           value.map((option: string, index: number) => (
-            <Chip variant="outlined" label={option} {...getTagProps({ index })} key={option} />
+            <Chip variant="outlined" label={option} {...getItemProps({ index })} key={option} />
           ))
         }
         renderInput={(params) => (
           <TextField
             {...params}
             label="SELECT Grain"
-            InputLabelProps={{
-              shrink: true,
-            }}
             error={Boolean(grainsError) && !hasMoreGrains}
             helperText={Boolean(grainsError) && !hasMoreGrains ? 'Failed to load grains keys' : ''}
+            slotProps={{
+              ...params.slotProps,
+
+              inputLabel: {
+                shrink: true,
+              },
+            }}
           />
         )}
+        slotProps={{
+          listbox: {
+            onScroll: handleGrainsScroll,
+          },
+        }}
       />
       <Autocomplete
         multiple
@@ -324,30 +333,49 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
           setPillarPage(1);
         }}
         onChange={handlePillarKeyChange}
-        ListboxProps={{
-          onScroll: handlePillarsScroll,
-        }}
-        renderTags={(value: string[], getTagProps) =>
+        renderValue={(value: string[], getItemProps) =>
           value.map((option: string, index: number) => (
-            <Chip variant="outlined" label={option} {...getTagProps({ index })} key={option} />
+            <Chip variant="outlined" label={option} {...getItemProps({ index })} key={option} />
           ))
         }
         renderInput={(params) => (
           <TextField
             {...params}
             label="SELECT Pillar"
-            InputLabelProps={{
-              shrink: true,
-            }}
             error={Boolean(pillarsError) && !hasMorePillars}
             helperText={
               Boolean(pillarsError) && !hasMorePillars ? 'Failed to load pillar keys' : ''
             }
+            slotProps={{
+              ...params.slotProps,
+
+              inputLabel: {
+                shrink: true,
+              },
+            }}
           />
         )}
+        slotProps={{
+          listbox: {
+            onScroll: handlePillarsScroll,
+          },
+        }}
       />
-      <Box display="flex" flexDirection="column" sx={{ flex: '1 1 100%', minWidth: 320 }}>
-        <Box display="flex" gap={1} mb={1}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          flex: '1 1 100%',
+          minWidth: 320,
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            mb: 1,
+          }}
+        >
           <Autocomplete
             freeSolo
             options={allGrainsKeys}
@@ -365,8 +393,12 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
                 {...params}
                 label="WHERE Grain"
                 placeholder="e.g. system:os"
-                InputLabelProps={{
-                  shrink: true,
+                slotProps={{
+                  ...params.slotProps,
+
+                  inputLabel: {
+                    shrink: true,
+                  },
                 }}
               />
             )}
@@ -384,15 +416,17 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             value={grainFilterValue}
             onChange={(e) => setGrainFilterValue(e.target.value)}
             placeholder={grainValuePlaceholder}
-            InputLabelProps={{
-              shrink: true,
-            }}
             sx={{ flex: 1 }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 handleAddGrainFilter();
               }
+            }}
+            slotProps={{
+              inputLabel: {
+                shrink: true,
+              },
             }}
           />
           <FilterTypeaheadSelect
@@ -407,14 +441,33 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             Add
           </Button>
         </Box>
-        <Box display="flex" flexWrap="wrap" gap={1}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
           {grainFilters.map((filter) => (
             <Chip key={filter} label={filter} onDelete={() => handleRemoveFilter(filter)} />
           ))}
         </Box>
       </Box>
-      <Box display="flex" flexDirection="column" sx={{ flex: '1 1 100%', minWidth: 320 }}>
-        <Box display="flex" gap={1} mb={1}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          flex: '1 1 100%',
+          minWidth: 320,
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            mb: 1,
+          }}
+        >
           <Autocomplete
             freeSolo
             options={allPillarKeys}
@@ -432,8 +485,12 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
                 {...params}
                 label="WHERE Pillar"
                 placeholder="e.g. role"
-                InputLabelProps={{
-                  shrink: true,
+                slotProps={{
+                  ...params.slotProps,
+
+                  inputLabel: {
+                    shrink: true,
+                  },
                 }}
               />
             )}
@@ -451,15 +508,17 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             value={pillarFilterValue}
             onChange={(e) => setPillarFilterValue(e.target.value)}
             placeholder={pillarValuePlaceholder}
-            InputLabelProps={{
-              shrink: true,
-            }}
             sx={{ flex: 1 }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 handleAddPillarFilter();
               }
+            }}
+            slotProps={{
+              inputLabel: {
+                shrink: true,
+              },
             }}
           />
           <FilterTypeaheadSelect
@@ -474,7 +533,13 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             Add
           </Button>
         </Box>
-        <Box display="flex" flexWrap="wrap" gap={1}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
           {pillarFilters.map((filter) => (
             <Chip key={filter} label={filter} onDelete={() => handleRemovePillarFilter(filter)} />
           ))}
@@ -486,8 +551,10 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
         value={since}
         onChange={handleSinceChange}
         sx={{ flex: '1 1 200px' }}
-        InputLabelProps={{
-          shrink: true,
+        slotProps={{
+          inputLabel: {
+            shrink: true,
+          },
         }}
       />
       <TextField
@@ -496,8 +563,10 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
         value={until}
         onChange={handleUntilChange}
         sx={{ flex: '1 1 200px' }}
-        InputLabelProps={{
-          shrink: true,
+        slotProps={{
+          inputLabel: {
+            shrink: true,
+          },
         }}
       />
       <Button

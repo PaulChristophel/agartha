@@ -5,7 +5,7 @@ import React, { useRef, useEffect } from 'react';
 
 const CLIView: React.FC = () => {
   const terminalRef = useRef<HTMLDivElement>(null);
-  const terminal = useRef<Terminal>();
+  const terminal = useRef<Terminal | null>(null);
   const fitAddon = useRef(new FitAddon());
 
   useEffect(() => {

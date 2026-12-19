@@ -1,4 +1,4 @@
-import jsYaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { Link } from 'react-router-dom';
 import { keymap } from '@codemirror/view';
 import { yaml } from '@codemirror/lang-yaml';
@@ -38,7 +38,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
 
   useEffect(() => {
     if (eventData) {
-      setFormattedLoad(jsYaml.dump(eventData));
+      setFormattedLoad(dump(eventData));
     }
   }, [eventData]);
 

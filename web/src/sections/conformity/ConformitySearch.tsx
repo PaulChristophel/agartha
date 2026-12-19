@@ -26,13 +26,15 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
   setUntil,
 }) => (
   <Box
-    display="flex"
-    alignItems="center"
-    padding={2}
-    bgcolor="background.paper"
-    borderRadius={1}
-    boxShadow={1}
-    mb={2}
+    sx={{
+      display: 'flex',
+      alignItems: 'center',
+      padding: 2,
+      bgcolor: 'background.paper',
+      borderRadius: 1,
+      boxShadow: 1,
+      mb: 2,
+    }}
   >
     <TextField
       label="Minion ID"
@@ -57,8 +59,10 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
       value={since}
       onChange={(e) => setSince(e.target.value)}
       sx={{ marginRight: 2, width: '20%' }}
-      InputLabelProps={{
-        shrink: true,
+      slotProps={{
+        inputLabel: {
+          shrink: true,
+        },
       }}
     />
     <TextField
@@ -67,8 +71,10 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
       value={until}
       onChange={(e) => setUntil(e.target.value)}
       sx={{ marginRight: 2, width: '20%' }}
-      InputLabelProps={{
-        shrink: true,
+      slotProps={{
+        inputLabel: {
+          shrink: true,
+        },
       }}
     />
   </Box>

@@ -193,15 +193,18 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
 
   return (
     <Box
-      display="flex"
-      flexWrap="wrap"
-      alignItems="center"
-      padding={2}
-      bgcolor="background.paper"
-      borderRadius={1}
-      boxShadow={1}
-      mb={2}
-      sx={{ columnGap: 2, rowGap: 2 }}
+      sx={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        padding: 2,
+        bgcolor: 'background.paper',
+        borderRadius: 1,
+        boxShadow: 1,
+        mb: 2,
+        columnGap: 2,
+        rowGap: 2,
+      }}
     >
       <Tooltip {...hoverHelpProps} title="Filter by the return row's job ID.">
         <TextField
@@ -243,22 +246,27 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
             setPage(1);
           }}
           onChange={handleFunChange}
-          ListboxProps={{ onScroll: handleScroll }}
-          renderTags={(value: string[], getTagProps) =>
+          renderValue={(value: string[], getItemProps) =>
             value.map((option: string, index: number) => (
-              <Chip variant="outlined" label={option} {...getTagProps({ index })} key={option} />
+              <Chip variant="outlined" label={option} {...getItemProps({ index })} key={option} />
             ))
           }
           renderInput={(params) => (
             <TextField
               {...params}
               label="SELECT Function"
-              InputLabelProps={{ shrink: true }}
               sx={{ width: '100%' }}
               error={Boolean(error) && !hasMore}
               helperText={Boolean(error) && !hasMore ? 'Failed to load function keys' : ''}
+              slotProps={{
+                ...params.slotProps,
+                inputLabel: { shrink: true },
+              }}
             />
           )}
+          slotProps={{
+            listbox: { onScroll: handleScroll },
+          }}
         />
       </Tooltip>
       <Tooltip {...hoverHelpProps} title="Filter by the success column: true, false, or all rows.">
@@ -284,7 +292,9 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           value={since}
           onChange={(event) => setSince(event.target.value)}
           sx={{ flex: '1 1 220px' }}
-          InputLabelProps={{ shrink: true }}
+          slotProps={{
+            inputLabel: { shrink: true },
+          }}
         />
       </Tooltip>
       <Tooltip
@@ -297,7 +307,9 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           value={until}
           onChange={(event) => setUntil(event.target.value)}
           sx={{ flex: '1 1 220px' }}
-          InputLabelProps={{ shrink: true }}
+          slotProps={{
+            inputLabel: { shrink: true },
+          }}
         />
       </Tooltip>
       <Tooltip {...hoverHelpProps} title="Reload the function dropdown from the returns table.">
@@ -318,8 +330,22 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
         </span>
       </Tooltip>
 
-      <Box display="flex" flexDirection="column" gap={1.5} sx={{ flex: '1 1 100%' }}>
-        <Box display="flex" alignItems="center" flexWrap="wrap" gap={1}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1.5,
+          flex: '1 1 100%',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
           <Typography variant="subtitle2">Return conditions</Typography>
           {draftReturnFilter.clauses.length > 1 && (
             <Tooltip
@@ -361,14 +387,16 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
         {draftReturnFilter.clauses.map((clause, index) => (
           <Box
             key={`return-clause-${index}`}
-            display="flex"
-            flexWrap="wrap"
-            alignItems="center"
-            gap={1}
-            padding={1}
-            border={1}
-            borderColor="divider"
-            borderRadius={1}
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 1,
+              padding: 1,
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1,
+            }}
           >
             <Tooltip
               {...hoverHelpProps}
@@ -486,7 +514,13 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           </Box>
         ))}
 
-        <Box display="flex" alignItems="center" gap={1}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+          }}
+        >
           <Button
             variant="outlined"
             disabled={!canApplyReturnFilter}

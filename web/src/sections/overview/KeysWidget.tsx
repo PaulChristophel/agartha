@@ -53,9 +53,20 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
                 <>
                   <TableRow>
                     <TableCell align="left">
-                      <Box display="flex" alignItems="center">
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
                         <CheckIcon />
-                        <Typography variant="body2" color="text.secondary" ml={1}>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: 'text.secondary',
+                            ml: 1,
+                          }}
+                        >
                           Accepted
                         </Typography>
                       </Box>
@@ -66,9 +77,20 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell align="left">
-                      <Box display="flex" alignItems="center">
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
                         <DoDisturbIcon />
-                        <Typography variant="body2" color="text.secondary" ml={1}>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: 'text.secondary',
+                            ml: 1,
+                          }}
+                        >
                           Rejected
                         </Typography>
                       </Box>
@@ -79,9 +101,20 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell align="left">
-                      <Box display="flex" alignItems="center">
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
                         <ThumbDownOffAltIcon />
-                        <Typography variant="body2" color="text.secondary" ml={1}>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: 'text.secondary',
+                            ml: 1,
+                          }}
+                        >
                           Denied
                         </Typography>
                       </Box>
@@ -92,9 +125,20 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell align="left">
-                      <Box display="flex" alignItems="center">
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
                         <PendingActionsIcon />
-                        <Typography variant="body2" color="text.secondary" ml={1}>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: 'text.secondary',
+                            ml: 1,
+                          }}
+                        >
                           Unaccepted
                         </Typography>
                       </Box>

@@ -1,6 +1,6 @@
-// handleRun.ts
-import yaml from 'js-yaml';
+import { loadPillar } from 'src/utils/yaml.ts';
 
+// handleRun.ts
 import { apiClient as axios } from 'src/api/client.ts';
 
 export const handleRun = async (
@@ -68,7 +68,7 @@ export const handleRun = async (
       if (pillarValue.trim().startsWith('{') || pillarValue.trim().startsWith('[')) {
         parsedPillar = JSON.parse(pillarValue);
       } else {
-        parsedPillar = yaml.load(pillarValue);
+        parsedPillar = loadPillar(pillarValue);
       }
       kwarg.pillar = parsedPillar;
     } catch (error) {

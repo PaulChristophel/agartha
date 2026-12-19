@@ -83,14 +83,16 @@ const LoginView: React.FC = () => {
           name="password"
           label="Password"
           type={showPassword ? 'text' : 'password'}
-          InputProps={{
-            endAdornment: (
-              <InputAdornment position="end">
-                <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
-                  <Iconify icon={showPassword ? 'eva:eye-fill' : 'eva:eye-off-fill'} />
-                </IconButton>
-              </InputAdornment>
-            ),
+          slotProps={{
+            input: {
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
+                    <Iconify icon={showPassword ? 'eva:eye-fill' : 'eva:eye-off-fill'} />
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
           }}
         />
 
@@ -98,7 +100,7 @@ const LoginView: React.FC = () => {
           value={effectiveAuthMethod}
           onChange={(e) => setSelectedAuthMethod(e.target.value)}
           displayEmpty
-          inputProps={{ 'aria-label': 'Select Auth Method' }}
+          slotProps={{ input: { 'aria-label': 'Select Auth Method' } }}
         >
           {authMethods.map((method) => (
             <MenuItem key={method} value={method}>
@@ -108,7 +110,14 @@ const LoginView: React.FC = () => {
         </Select>
       </Stack>
 
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ my: 3 }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          my: 3,
+        }}
+      >
         <Link variant="subtitle2" underline="hover" href={ForgotPasswordURL}>
           Forgot password?
         </Link>
@@ -150,7 +159,13 @@ const LoginView: React.FC = () => {
         }}
       />
 
-      <Stack alignItems="center" justifyContent="center" sx={{ height: 1 }}>
+      <Stack
+        sx={{
+          alignItems: 'center',
+          justifyContent: 'center',
+          height: 1,
+        }}
+      >
         <Card
           sx={{
             p: 5,
@@ -158,7 +173,13 @@ const LoginView: React.FC = () => {
             maxWidth: 420,
           }}
         >
-          <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
             <Typography variant="h4">Sign in to Agartha</Typography>
             <img src="/assets/logo.svg" alt="Agartha logo" style={{ width: 96, height: 96 }} />
           </Stack>

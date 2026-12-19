@@ -59,13 +59,20 @@ export function overrides(theme) {
     },
     MuiButton: {
       styleOverrides: {
-        containedInherit: {
-          color: theme.palette.common.white,
-          backgroundColor: theme.palette.grey[800],
-          '&:hover': {
-            color: theme.palette.common.white,
-            backgroundColor: theme.palette.grey[800],
-          },
+        root: {
+          variants: [
+            {
+              props: { variant: 'contained', color: 'inherit' },
+              style: {
+                color: theme.palette.common.white,
+                backgroundColor: theme.palette.grey[800],
+                '&:hover': {
+                  color: theme.palette.common.white,
+                  backgroundColor: theme.palette.grey[800],
+                },
+              },
+            },
+          ],
         },
         sizeLarge: {
           minHeight: 48,
@@ -84,8 +91,10 @@ export function overrides(theme) {
     },
     MuiCardHeader: {
       defaultProps: {
-        titleTypographyProps: { variant: 'h6' },
-        subheaderTypographyProps: { variant: 'body2' },
+        slotProps: {
+          title: { variant: 'h6' },
+          subheader: { variant: 'body2' },
+        },
       },
       styleOverrides: {
         root: {
@@ -127,9 +136,6 @@ export function overrides(theme) {
     },
     MuiTypography: {
       styleOverrides: {
-        paragraph: {
-          marginBottom: theme.spacing(2),
-        },
         gutterBottom: {
           marginBottom: theme.spacing(1),
         },

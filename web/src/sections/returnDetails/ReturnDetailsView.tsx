@@ -1,4 +1,4 @@
-import jsYaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import { useState, useEffect } from 'react';
 import { yaml } from '@codemirror/lang-yaml';
@@ -27,7 +27,7 @@ export default function ReturnDetailsPage() {
 
   useEffect(() => {
     if (fullRet) {
-      setFormattedLoad(jsYaml.dump(fullRet));
+      setFormattedLoad(dump(fullRet));
     }
   }, [fullRet]);
 

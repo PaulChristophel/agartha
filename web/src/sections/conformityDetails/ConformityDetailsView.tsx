@@ -1,4 +1,4 @@
-import jsYaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import { yaml } from '@codemirror/lang-yaml';
 import CodeMirror from '@uiw/react-codemirror';
@@ -234,7 +234,7 @@ const ConformityDetailsPage: React.FC = () => {
 
                   <AccordionDetails>
                     <CodeMirror
-                      value={jsYaml.dump(data)}
+                      value={dump(data)}
                       extensions={[
                         yaml(),
                         keymap.of([...foldKeymap, ...searchKeymap]),

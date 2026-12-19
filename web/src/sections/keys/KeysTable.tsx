@@ -149,7 +149,9 @@ export default function KeysTable({
                   indeterminate={selected.length > 0 && selected.length < totalRows}
                   checked={totalRows > 0 && selected.length === totalRows}
                   onChange={onSelectAllClick}
-                  inputProps={{ 'aria-label': 'select all minions' }}
+                  slotProps={{
+                    input: { 'aria-label': 'select all minions' },
+                  }}
                 />
               </TableCell>
               {headCells.map((headCell) => (
@@ -194,7 +196,9 @@ export default function KeysTable({
                     <Checkbox
                       color="primary"
                       checked={isSelected}
-                      inputProps={{ 'aria-labelledby': labelId }}
+                      slotProps={{
+                        input: { 'aria-labelledby': labelId },
+                      }}
                     />
                   </TableCell>
                   <TableCell component="th" id={labelId} scope="row" padding="none">

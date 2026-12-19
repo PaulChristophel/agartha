@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import { Link } from 'react-router-dom';
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 
@@ -112,7 +112,7 @@ const FormattedView: React.FC<{
       }
 
       // Convert the object to YAML with proper formatting
-      const outputYaml = yaml.dump(outputObj, { indent: 2, lineWidth: 80 });
+      const outputYaml = dump(outputObj, { indent: 2, lineWidth: 80 });
 
       setOutput({ output: outputYaml, status: 'success' });
     } catch (error: unknown) {
@@ -147,7 +147,7 @@ const FormattedView: React.FC<{
       }
 
       // Convert the object to YAML with proper formatting
-      const outputYaml = yaml.dump(outputObj, { indent: 2, lineWidth: 80 });
+      const outputYaml = dump(outputObj, { indent: 2, lineWidth: 80 });
 
       setOutput({ output: outputYaml, status: 'success' });
     } catch (error: unknown) {
@@ -157,9 +157,15 @@ const FormattedView: React.FC<{
   };
 
   return (
-    <Grid container spacing={2} alignItems="center">
+    <Grid
+      container
+      spacing={2}
+      sx={{
+        alignItems: 'center',
+      }}
+    >
       {submittedJob && (
-        <Grid item xs={12}>
+        <Grid size={12}>
           <Button
             component={Link}
             to={`/job/${encodeURIComponent(submittedJob.jid)}`}
@@ -169,7 +175,13 @@ const FormattedView: React.FC<{
           </Button>
         </Grid>
       )}
-      <Grid item xs={12} sm={6} md={3}>
+      <Grid
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 3,
+        }}
+      >
         <FormControl fullWidth variant="outlined">
           <InputLabel>Client Type</InputLabel>
           <Select
@@ -193,10 +205,11 @@ const FormattedView: React.FC<{
         </FormControl>
       </Grid>
       <Grid
-        item
-        xs={6}
-        sm={3}
         className={batchState !== '' || clientTypeState === 'ssh' ? 'hidden' : ''}
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
       >
         <FormControlLabel
           control={
@@ -218,9 +231,6 @@ const FormattedView: React.FC<{
         />
       </Grid>
       <Grid
-        item
-        xs={6}
-        sm={3}
         className={
           clientTypeState === 'runner' ||
           clientTypeState === 'wheel' ||
@@ -229,6 +239,10 @@ const FormattedView: React.FC<{
             ? 'hidden'
             : ''
         }
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
       >
         <Tooltip title="Execute the salt job in batch mode, pass either the number of minions to batch at a time, or the percentage of minions to have running.">
           <TextField
@@ -247,11 +261,12 @@ const FormattedView: React.FC<{
         </Tooltip>
       </Grid>
       <Grid
-        item
-        xs={12}
-        sm={6}
-        md={3}
         className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 3,
+        }}
       >
         <Tooltip title="Change the timeout, if applicable, for the running command (in seconds).">
           <TextField
@@ -270,11 +285,12 @@ const FormattedView: React.FC<{
         </Tooltip>
       </Grid>
       <Grid
-        item
-        xs={12}
-        sm={6}
-        md={1}
         className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 1,
+        }}
       >
         <Tooltip
           placement="top-end"
@@ -332,11 +348,12 @@ const FormattedView: React.FC<{
         </Tooltip>
       </Grid>
       <Grid
-        item
-        xs={12}
-        sm={6}
-        md={2}
         className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 2,
+        }}
       >
         <Tooltip title="Which minions to target for the execution. ">
           <TextField
@@ -349,7 +366,13 @@ const FormattedView: React.FC<{
           />
         </Tooltip>
       </Grid>
-      <Grid item xs={12} sm={6} md={2}>
+      <Grid
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 2,
+        }}
+      >
         <Tooltip title="The module and function to call on the specified minions of the form module.function. For example test.ping or grains.items.">
           <TextField
             label="Function"
@@ -361,7 +384,13 @@ const FormattedView: React.FC<{
           />
         </Tooltip>
       </Grid>
-      <Grid item xs={12} sm={6} md={2}>
+      <Grid
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 2,
+        }}
+      >
         <Tooltip title="A list of arguments to pass to the remote function. If the function takes no arguments arg may be omitted except when executing a compound command.">
           <TextField
             label="Arguments"
@@ -373,7 +402,13 @@ const FormattedView: React.FC<{
           />
         </Tooltip>
       </Grid>
-      <Grid item xs={12} sm={6} md={4}>
+      <Grid
+        size={{
+          xs: 12,
+          sm: 6,
+          md: 4,
+        }}
+      >
         <Tooltip title="Keyword arguments for the function.">
           <TextField
             label="Keyword Arguments"
@@ -386,18 +421,20 @@ const FormattedView: React.FC<{
         </Tooltip>
       </Grid>
       <Grid
-        item
-        xs={6}
-        sm={3}
         className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
       >
         <FormControlLabel control={<Switch />} label="Schedule" className="hidden" />
       </Grid>
       <Grid
-        item
-        xs={6}
-        sm={3}
         className={clientTypeState === 'runner' || clientTypeState === 'wheel' ? 'hidden' : ''}
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
       >
         <Tooltip title="YAML or JSON pillar data to override the default for the tgt.">
           <FormControlLabel
@@ -414,10 +451,20 @@ const FormattedView: React.FC<{
           />
         </Tooltip>
       </Grid>
-      <Grid item xs={6} sm={3}>
+      <Grid
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
+      >
         <FormControlLabel control={<Switch />} label="Save as Template" className="hidden" />
       </Grid>
-      <Grid item xs={12} sm={3}>
+      <Grid
+        size={{
+          xs: 12,
+          sm: 3,
+        }}
+      >
         <Button
           variant="contained"
           color="primary"
@@ -437,8 +484,18 @@ const FormattedView: React.FC<{
           Test
         </Button>
       </Grid>
-      <Grid item xs={6} sm={3} />
-      <Grid item xs={6} sm={3}>
+      <Grid
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
+      />
+      <Grid
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
+      >
         {pillarVisible && (
           <Suspense fallback={<div>Loading editor…</div>}>
             <PillarEditor
@@ -449,7 +506,12 @@ const FormattedView: React.FC<{
           </Suspense>
         )}{' '}
       </Grid>
-      <Grid item xs={6} sm={3} />
+      <Grid
+        size={{
+          xs: 6,
+          sm: 3,
+        }}
+      />
     </Grid>
   );
 };

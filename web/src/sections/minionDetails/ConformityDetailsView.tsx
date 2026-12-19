@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import React, { useMemo } from 'react';
 import { keymap } from '@codemirror/view';
 import { useParams } from 'react-router-dom';
@@ -27,7 +27,7 @@ const ConformityDetailsPage: React.FC = () => {
         // Create a new object to reorder the keys
         const { return: returnValue, ...rest } = fullRet;
         const reorderedObject = { ...rest, return: returnValue };
-        return yaml.dump(reorderedObject);
+        return dump(reorderedObject);
       }
       return '';
     } catch (e) {

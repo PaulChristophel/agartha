@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import React, { useMemo } from 'react';
 import { keymap } from '@codemirror/view';
 import CodeMirror from '@uiw/react-codemirror';
@@ -19,7 +19,7 @@ const CodeView: React.FC<CodeViewComponentProps> = ({ cacheID }) => {
 
   const yamlData = useMemo(() => {
     try {
-      return yaml.dump(cacheData);
+      return dump(cacheData);
     } catch (e) {
       console.error('Failed to convert data to YAML:', e);
       return '';

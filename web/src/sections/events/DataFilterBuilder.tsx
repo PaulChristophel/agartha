@@ -133,8 +133,22 @@ const DataFilterBuilder: React.FC<DataFilterBuilderProps> = ({
   };
 
   return (
-    <Box display="flex" flexDirection="column" gap={1.5} sx={{ flex: '1 1 100%' }}>
-      <Box display="flex" alignItems="center" flexWrap="wrap" gap={1}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+        flex: '1 1 100%',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 1,
+        }}
+      >
         <Typography variant="subtitle2">{fieldLabel} conditions</Typography>
         {draftDataFilter.clauses.length > 1 && (
           <Tooltip
@@ -176,14 +190,16 @@ const DataFilterBuilder: React.FC<DataFilterBuilderProps> = ({
       {draftDataFilter.clauses.map((clause, index) => (
         <Box
           key={`data-clause-${index}`}
-          display="flex"
-          flexWrap="wrap"
-          alignItems="center"
-          gap={1}
-          padding={1}
-          border={1}
-          borderColor="divider"
-          borderRadius={1}
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+            padding: 1,
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 1,
+          }}
         >
           <Tooltip
             {...hoverHelpProps}
@@ -318,7 +334,13 @@ const DataFilterBuilder: React.FC<DataFilterBuilderProps> = ({
         </Box>
       ))}
 
-      <Box display="flex" alignItems="center" gap={1}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+        }}
+      >
         <Button
           variant="outlined"
           disabled={!canApplyDataFilter}

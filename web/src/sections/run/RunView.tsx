@@ -76,7 +76,7 @@ const RunView: React.FC = () => {
 
   return (
     <Grid container spacing={2}>
-      <Grid container item spacing={1}>
+      <Grid container size={12} spacing={1}>
         <Box sx={{ p: 3, borderRadius: 1, border: '1px solid #444', width: '100%' }}>
           <Fab
             color="primary"
@@ -95,7 +95,17 @@ const RunView: React.FC = () => {
             <Tab label="Formatted" />
             <Tab label="CLI" className="hidden" />
           </Tabs>
-          <Suspense fallback={<Typography color="text.secondary">Loading run tools…</Typography>}>
+          <Suspense
+            fallback={
+              <Typography
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
+                Loading run tools…
+              </Typography>
+            }
+          >
             {tab === 0 ? (
               <FormattedView
                 clientType={clientType}
@@ -115,7 +125,7 @@ const RunView: React.FC = () => {
           </Suspense>
         </Box>
       </Grid>
-      <Grid container item spacing={1}>
+      <Grid container size={12} spacing={1}>
         <OutputView output={output.join('\n')} clearOutput={clearOutput} />
       </Grid>
       {alertStatus && (
