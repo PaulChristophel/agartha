@@ -1,0 +1,40 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+
+import { Stack, Button } from '@mui/material';
+
+import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
+
+import { runPath } from '../run/form.ts';
+import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
+import { commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
+
+/** Lets a past job be run again, retried where it didn't succeed, or saved. */
+export default function JobActions({ job }: { job: JobDetails }) {
+  const [saving, setSaving] = useState(false);
+  const command = commandFromLoad(job.load);
+  if (!command) return null;
+
+  const retry = unsuccessfulMinions(job);
+  return (
+    <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
+      <Button size="small" variant="outlined" component={Link} to={runPath(command)}>
+        Run again…
+      </Button>
+      {retry.length > 0 && (
+        <Button
+          size="small"
+          variant="outlined"
+          component={Link}
+          to={runPath({ ...command, tgt: retry.join(','), tgtType: 'list' })}
+        >
+          Retry {retry.length} unsuccessful…
+        </Button>
+      )}
+      <Button size="small" variant="outlined" onClick={() => setSaving(true)}>
+        Save job
+      </Button>
+      {saving && <SaveJobDialog command={command} onClose={() => setSaving(false)} />}
+    </Stack>
+  );
+}

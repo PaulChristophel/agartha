@@ -26,6 +26,8 @@ import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutp
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
+import JobActions from './JobActions.tsx';
+
 function timestamp(value: string | null) {
   if (!value) return 'Unknown';
   const date = new Date(value);
@@ -119,6 +121,7 @@ export default function JobDetailsPanel({
       )}
       {data && (
         <>
+          <JobActions job={data} />
           <Stack
             direction="row"
             useFlexGap

@@ -14,6 +14,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
+import { readForm, writeForm, type FormState } from './form.ts';
 import {
   hasTarget,
   parsePillar,
@@ -41,66 +42,6 @@ const CLIENT_LABELS: Record<ClientType, string> = {
   wheel: 'Wheel (salt-key)',
 };
 
-interface FormState {
-  client: ClientType;
-  async: boolean;
-  batch: string;
-  timeout: string;
-  tgt: string;
-  tgtType: string;
-  fun: string;
-  args: string;
-  kwargs: string;
-  pillar: string;
-  pillarVisible: boolean;
-}
-
-const readForm = (): FormState => {
-  const params = new URLSearchParams(window.location.search);
-  const client = params.get('client') as ClientType;
-  const tgtType = params.get('tgt_type') ?? '';
-  const batch = params.get('batch') ?? '';
-  return {
-    client: CLIENT_TYPES.includes(client) ? client : 'local',
-    async: params.get('async') === 'true',
-    batch: BATCH_PATTERN.test(batch) ? batch : '',
-    timeout: params.get('timeout') ?? '',
-    tgt: params.get('tgt') ?? '',
-    tgtType: TARGET_TYPES.includes(tgtType) ? tgtType : 'glob',
-    fun: params.get('fun') ?? '',
-    args: params.get('args') ?? '',
-    kwargs: params.get('kwargs') ?? '',
-    pillar: params.get('pillar') ?? '',
-    pillarVisible: params.has('pillar'),
-  };
-};
-
-const writeForm = (form: FormState) => {
-  const params = new URLSearchParams(window.location.search);
-  const values: Record<string, string> = {
-    client: form.client === 'local' ? '' : form.client,
-    async: form.async ? 'true' : '',
-    batch: form.batch,
-    timeout: form.timeout,
-    tgt: form.tgt,
-    tgt_type: form.tgtType === 'glob' ? '' : form.tgtType,
-    fun: form.fun,
-    args: form.args,
-    kwargs: form.kwargs,
-    pillar: form.pillarVisible ? form.pillar : '',
-  };
-  Object.entries(values).forEach(([key, value]) => {
-    if (value) params.set(key, value);
-    else params.delete(key);
-  });
-  const search = params.toString();
-  window.history.replaceState(
-    window.history.state,
-    '',
-    `${window.location.pathname}${search ? `?${search}` : ''}`
-  );
-};
-
 const previewPillar = (value: string): { text: string; error: boolean } => {
   try {
     return { text: JSON.stringify(parsePillar(value) ?? {}), error: false };
@@ -109,7 +50,10 @@ const previewPillar = (value: string): { text: string; error: boolean } => {
   }
 };
 
-const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onRun }) => {
+const FormattedView: React.FC<{
+  onRun: (command: RunCommand) => void;
+  onSave: (command: RunCommand) => void;
+}> = ({ onRun, onSave }) => {
   const [form, setForm] = useState(readForm);
   const [scheduled, setScheduled] = useState(false);
   const [schedule, setSchedule] = useState<Schedule>({
@@ -142,7 +86,7 @@ const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onR
     (!targeted || form.tgt.trim() !== '') &&
     (!scheduling || scheduleReady);
 
-  const submit = (test: boolean) => {
+  const submit = (action: 'run' | 'test' | 'save') => {
     try {
       const kwargs = parseFormKwargs(form.kwargs);
       if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
@@ -159,9 +103,10 @@ const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onR
         kwargs,
       };
       if (scheduling) command = scheduleCommand(command, schedule);
-      if (test) command.kwargs.test = true;
+      if (action === 'test') command.kwargs.test = true;
       setError(null);
-      onRun(command);
+      if (action === 'save') onSave(command);
+      else onRun(command);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }
@@ -359,18 +304,23 @@ const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onR
       {error && <Alert severity="error">{error}</Alert>}
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+        {!scheduling && (
+          <Button disabled={!ready || pillar?.error} onClick={() => submit('save')}>
+            Save job
+          </Button>
+        )}
         <Button
           variant="contained"
           color="warning"
           disabled={!ready || pillar?.error}
-          onClick={() => submit(true)}
+          onClick={() => submit('test')}
         >
           Test
         </Button>
         <Button
           variant="contained"
           disabled={!ready || pillar?.error}
-          onClick={() => submit(false)}
+          onClick={() => submit('run')}
         >
           {scheduling ? 'Schedule' : 'Run'}
         </Button>
