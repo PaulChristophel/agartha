@@ -7,7 +7,12 @@ export interface PlaybookInput {
   name: string;
   description: string;
   shared: boolean;
+  /** A single-file playbook, or the one that a project starts with. */
   content: string;
+  /** A zip file in base64 with the whole project, or empty. */
+  archive: string;
+  /** The path of the playbook in the project. */
+  entry: string;
 }
 
 export interface Playbook {
@@ -25,8 +30,24 @@ export interface Playbook {
 export interface PlaybookDetail extends Playbook {
   content_version: number;
   content: string;
+  archive: string | null;
+  entry: string;
+  entries: string[];
+  files: string[];
   checksum: string;
+  groups: string[];
   warnings: string[];
+}
+
+/** A playbook or project that was read but isn't stored yet. */
+export interface ImportedPlaybook {
+  name: string;
+  content: string;
+  archive: string | null;
+  entry: string;
+  entries: string[] | null;
+  files: string[] | null;
+  warnings: string[] | null;
 }
 
 export interface PlaybookVersion {
@@ -97,6 +118,6 @@ export function useDeletePlaybook() {
 
 export const useImportPlaybook = () =>
   useMutation({
-    mutationFn: async (url: string) =>
-      (await apiClient.post<{ name: string; content: string }>(`${URL}/import`, { url })).data,
+    mutationFn: async (source: { url: string } | { archive: string }) =>
+      (await apiClient.post<ImportedPlaybook>(`${URL}/import`, source)).data,
   });

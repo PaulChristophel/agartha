@@ -21,13 +21,17 @@ func (Playbook) TableName() string {
 
 // PlaybookVersion holds the contents that a playbook had at one time. Versions never change.
 type PlaybookVersion struct {
-	PlaybookID uint      `gorm:"primaryKey;autoIncrement:false"`
-	Playbook   Playbook  `gorm:"foreignKey:PlaybookID;references:ID;constraint:OnDelete:CASCADE"`
-	Version    int       `gorm:"primaryKey;autoIncrement:false"`
-	Content    string    `gorm:"type:text;not null"`
-	UserID     uint      `gorm:"not null"`
-	User       AuthUser  `gorm:"foreignKey:UserID;references:ID"`
-	CreatedAt  time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	PlaybookID uint     `gorm:"primaryKey;autoIncrement:false"`
+	Playbook   Playbook `gorm:"foreignKey:PlaybookID;references:ID;constraint:OnDelete:CASCADE"`
+	Version    int      `gorm:"primaryKey;autoIncrement:false"`
+	Content    string   `gorm:"type:text;not null"`
+	// Archive is a zip file with a whole project, in which Entry is the path of the playbook. Both
+	// are empty for a playbook in a single file.
+	Archive   []byte    `gorm:"type:bytea"`
+	Entry     string    `gorm:"type:text;not null;default:''"`
+	UserID    uint      `gorm:"not null"`
+	User      AuthUser  `gorm:"foreignKey:UserID;references:ID"`
+	CreatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (PlaybookVersion) TableName() string {

@@ -1,7 +1,11 @@
 package playbooks
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -70,7 +74,7 @@ func TestUpdatePlaybook(t *testing.T) {
 				} else {
 					if test.content != oldYAML {
 						mock.ExpectQuery(`INSERT INTO "playbook_versions"`).
-							WithArgs(3, 3, newYAML, callerID).
+							WithArgs(3, 3, newYAML, sqlmock.AnyArg(), "", callerID).
 							WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 					}
 					mock.ExpectCommit()
@@ -109,21 +113,134 @@ func TestParse(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestWarnings(t *testing.T) {
-	require.Empty(t, warnings("- hosts: all\n- hosts: [web, localhost]\n- hosts: '{{ target }}'\n- hosts: web:all\n"))
-	found := warnings("- hosts: webservers\n  roles: [nginx]\n- import_playbook: other.yml\n")
-	require.Len(t, found, 3)
-	require.Contains(t, found[0], "hosts must be all or localhost")
-	require.Contains(t, found[1], "roles")
-	require.Contains(t, found[2], "imports another playbook")
+func TestAnalyze(t *testing.T) {
+	found := analyze("", "- hosts: all\n- hosts: [web, localhost]\n- hosts: 'db:!old,web'\n", nil)
+	require.Equal(t, []string{"web", "db", "old"}, found.groups)
+	require.Empty(t, found.warnings)
+
+	found = analyze("", "- hosts: '{{ target }}'\n  roles: [nginx]\n- import_playbook: other.yml\n- hosts: web*\n", nil)
+	require.Empty(t, found.groups)
+	require.Len(t, found.warnings, 4)
+	require.Contains(t, found.warnings[0], "Line 1: Agartha can't tell")
+	require.Contains(t, found.warnings[1], "roles aren't copied")
+	require.Contains(t, found.warnings[2], "Upload the whole project")
+
+	site := "- import_playbook: plays/db.yml\n- import_playbook: gone.yml\n- hosts: web\n  roles: [nginx]\n"
+	files := &project{files: map[string]projectFile{
+		"site.yml":         {data: []byte(site)},
+		"plays/db.yml":     {data: []byte("- hosts: db\n- import_playbook: ../site.yml\n")},
+		"requirements.yml": {data: []byte("[]")},
+	}}
+	found = analyze("site.yml", site, files)
+	require.Equal(t, []string{"db", "web"}, found.groups)
+	require.Len(t, found.warnings, 2)
+	require.Contains(t, found.warnings[0], "site.yml, line 2: the imported playbook isn't in the project")
+	require.Contains(t, found.warnings[1], "requirements.yml isn't installed")
+}
+
+func TestProject(t *testing.T) {
+	role := "- template: {src: t.j2, dest: /tmp/t}\n"
+	imported, err := importProject("repo", zipFile(t, map[string]string{
+		"repo-abc/":                         "",
+		"repo-abc/other.yml":                oldYAML,
+		"repo-abc/site.yml":                 newYAML,
+		"repo-abc/with space.yml":           newYAML,
+		"repo-abc/roles/web/tasks/main.yml": role,
+		"repo-abc/.git/config":              "x",
+		"repo-abc/link@":                    "/etc/passwd",
+	}), "")
+	require.NoError(t, err)
+	require.Equal(t, "site.yml", imported.Entry)
+	require.Equal(t, newYAML, imported.Content)
+	require.Equal(t, []string{"site.yml", "other.yml"}, imported.Entries)
+	require.Equal(t, []string{"other.yml", "roles/web/tasks/main.yml", "site.yml", "with space.yml"}, imported.Files)
+	require.Contains(t, imported.Warnings[0], "Left out 1 symbolic links")
+
+	input := Input{Archive: imported.Archive, Entry: "other.yml", Content: "ignored"}
+	require.NoError(t, input.normalize())
+	require.Equal(t, oldYAML, input.Content)
+	require.Equal(t, imported.Archive, input.Archive, "saving must not change the archive")
+	for _, entry := range []string{"", "gone.yml", "with space.yml", "roles/web/tasks/main.yml"} {
+		input.Entry = entry
+		require.Error(t, input.normalize(), entry)
+	}
+
+	// A folder that holds everything stays when the project is saved.
+	nested, err := importProject("", zipFile(t, map[string]string{"top/ansible/site.yml": oldYAML}), "")
+	require.NoError(t, err)
+	require.Equal(t, "ansible/site.yml", nested.Entry)
+	require.NoError(t, (&Input{Archive: nested.Archive, Entry: nested.Entry}).normalize())
+	nested, err = importProject("", zipFile(t, map[string]string{"top/ansible/site.yml": oldYAML, "top/x": "x"}), "/ansible/")
+	require.NoError(t, err)
+	require.Equal(t, []string{"site.yml"}, nested.Files)
+
+	noise := make([]byte, maxArchiveSize+1)
+	_, err = rand.Read(noise)
+	require.NoError(t, err)
+	for message, files := range map[string]map[string]string{
+		"unsafe path":             {"../site.yml": oldYAML, "x": ""},
+		"holds no playbook":       {"tasks.yml": role},
+		"at most 300 KB":          {"site.yml": oldYAML, "big": string(noise)},
+		"is larger than 10 MB":    {"site.yml": oldYAML, "zeros": strings.Repeat("0", maxProjectSize)},
+		"no files in that folder": {},
+	} {
+		_, err := importProject("", zipFile(t, files), "")
+		require.ErrorContains(t, err, message)
+	}
+	_, err = importProject("", []byte("text"), "")
+	require.ErrorContains(t, err, "not a valid zip archive")
+}
+
+// zipFile makes an archive. Names that end in @ become symbolic links.
+func zipFile(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, content := range files {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		if strings.HasSuffix(name, "@") {
+			header.SetMode(fs.ModeSymlink | 0o777)
+		}
+		file, err := writer.CreateHeader(header)
+		require.NoError(t, err)
+		_, err = file.Write([]byte(content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+	return buffer.Bytes()
+}
+
+func TestRepositoryArchive(t *testing.T) {
+	for source, want := range map[string]string{
+		"https://github.com/o/r":                        "/o/r/archive/HEAD.zip ",
+		"https://github.com/o/r.git":                    "/o/r/archive/HEAD.zip ",
+		"https://github.com/o/r/tree/main/a/b":          "/o/r/archive/main.zip /a/b",
+		"https://gitlab.com/g/s/p":                      "/g/s/p/-/archive/HEAD/p.zip ",
+		"https://gitlab.com/g/s/p/-/tree/v1/a":          "/g/s/p/-/archive/v1/p.zip /a",
+		"https://git.example.test/g/p/-/tree/v1":        "/g/p/-/archive/v1/p.zip ",
+		"https://github.com/o/r/blob/main/site.yml":     "",
+		"https://raw.githubusercontent.com/o/r/m/s.yml": "",
+		"https://github.com/o":                          "",
+	} {
+		address, err := url.Parse(source)
+		require.NoError(t, err)
+		got := ""
+		if archive := repositoryArchive(address); archive != nil {
+			got = archive.address.Path + " " + archive.folder
+		}
+		require.Equal(t, want, got, source)
+	}
 }
 
 func TestImporter(t *testing.T) {
 	var server *httptest.Server
+	archive := zipFile(t, map[string]string{"repo-main/README": "x", "repo-main/deploy/site.yml": oldYAML})
 	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/owner/repo/raw/main/site.yml":
 			_, _ = w.Write([]byte(oldYAML))
+		case "/owner/repo/archive/main.zip":
+			_, _ = w.Write(archive)
 		case "/away":
 			http.Redirect(w, r, "https://169.254.169.254/latest", http.StatusFound)
 		case "/plain":
@@ -140,10 +257,14 @@ func TestImporter(t *testing.T) {
 	i := newImporter([]string{address.Host})
 	i.client.Transport = server.Client().Transport
 
-	name, content, err := i.download(t.Context(), server.URL+"/owner/repo/blob/main/site.yml#L3")
+	imported, err := i.load(t.Context(), server.URL+"/owner/repo/blob/main/site.yml#L3")
 	require.NoError(t, err)
-	require.Equal(t, "site", name)
-	require.Equal(t, oldYAML, content)
+	require.Equal(t, Imported{Name: "site", Content: oldYAML}, imported)
+
+	imported, err = i.load(t.Context(), server.URL+"/owner/repo/tree/main/deploy")
+	require.NoError(t, err)
+	require.Equal(t, "repo", imported.Name)
+	require.Equal(t, []string{"site.yml"}, imported.Files)
 
 	for source, message := range map[string]string{
 		server.URL + "/away":                                 "importing from 169.254.169.254 is not allowed",
@@ -154,10 +275,10 @@ func TestImporter(t *testing.T) {
 		"file:///etc/passwd":                                 "must start with https://",
 		strings.Replace(server.URL, "://", "://user:pw@", 1): "no credentials",
 	} {
-		_, _, err := i.download(t.Context(), source)
+		_, err := i.load(t.Context(), source)
 		require.ErrorContains(t, err, message, source)
 	}
-	_, _, err = newImporter(nil).download(t.Context(), server.URL)
+	_, err = newImporter(nil).load(t.Context(), server.URL)
 	require.ErrorContains(t, err, "turned off")
 }
 

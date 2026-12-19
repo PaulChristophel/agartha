@@ -1,14 +1,14 @@
 import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 
-import { isDict } from 'src/utils/saltOutput.ts';
+import { isDict } from 'src/utils/ansi.ts';
 
-import { apiClient } from 'src/api/client.ts';
-
-import { buildPayload, type RunCommand } from '../run/command.ts';
+import { send, command } from './salt.ts';
 
 export interface PlaybookRun {
   tgt: string;
   tgtType: string;
+  /** The inventory groups that the minions belong to. */
+  groups: string[];
   variables: Record<string, unknown>;
   tags: string;
   skipTags: string;
@@ -20,122 +20,175 @@ export interface Problem {
   message: string;
 }
 
-// Only root can write below this folder, so nobody else on a minion can swap the file before it runs.
+// Only root can write below this folder, so nobody else on a minion can swap files before they run.
 const FOLDER = '/var/cache/salt/agartha/playbooks';
 
 /** The name holds the playbook's ID and version, so that a job shows exactly what it ran. */
-const pathOf = ({ id, content_version, checksum }: PlaybookDetail) =>
-  `${FOLDER}/${id}-v${content_version}-${checksum.slice(0, 12)}.yml`;
+const baseOf = ({ id, content_version, checksum }: PlaybookDetail) =>
+  `${FOLDER}/${id}-v${content_version}-${checksum.slice(0, 12)}`;
 
-/** Finds the stored playbook behind a path made by pathOf. */
+/** Finds the stored playbook behind a path on a minion. */
 export function playbookFromPath(path: unknown): { id: string; version: string } | null {
   const match =
     typeof path === 'string' && path.startsWith(`${FOLDER}/`)
-      ? /\/(\d+)-v(\d+)-[0-9a-f]{12}\.yml$/.exec(path)
+      ? /^(\d+)-v(\d+)-[0-9a-f]{12}(?:\.yml$|\/)/.exec(path.slice(FOLDER.length + 1))
       : null;
   return match && { id: match[1], version: match[2] };
 }
 
-const command = (change: Partial<RunCommand>): RunCommand => ({
-  client: 'local',
-  async: false,
-  batch: '',
-  timeout: '',
-  tgt: '',
-  tgtType: 'glob',
-  fun: '',
-  args: [],
-  kwargs: {},
-  ...change,
-});
-
-async function send(value: RunCommand): Promise<Record<string, unknown>> {
-  const { data } = await apiClient.post<{ return: unknown[] }>('/api/v1/netapi/', [
-    buildPayload(value),
-  ]);
-  const [returned] = data.return;
-  return isDict(returned) ? returned : {};
-}
-
-/** Splits the minions by whether they can run playbooks. */
+/** Sorts the minions by whether they can run playbooks. */
 export async function checkMinions(tgt: string, tgtType: string) {
   const returned = await send(
     command({ tgt, tgtType, fun: 'sys.list_functions', args: ['ansible.playbooks'] })
   );
   const able: string[] = [];
   const unable: string[] = [];
-  Object.entries(returned).forEach(([minion, functions]) =>
-    (Array.isArray(functions) && functions.includes('ansible.playbooks') ? able : unable).push(
-      minion
-    )
-  );
-  return { able: able.sort(), unable: unable.sort() };
+  const silent: string[] = [];
+  Object.entries(returned).forEach(([minion, functions]) => {
+    if (!Array.isArray(functions)) silent.push(minion);
+    else if (functions.includes('ansible.playbooks')) able.push(minion);
+    else unable.push(minion);
+  });
+  return { able: able.sort(), unable: unable.sort(), silent: silent.sort() };
 }
 
-/** Copies the playbook to the minions and reports those that didn't get it. */
-async function copy(playbook: PlaybookDetail, { tgt, tgtType }: PlaybookRun) {
-  const returned = await send(
+interface Target {
+  tgt: string;
+  tgtType: string;
+}
+
+const listOf = (minions: string[]): Target => ({ tgt: minions.join(','), tgtType: 'list' });
+
+/** Runs a step of the copy. Minions where it fails are reported and left out of the next steps. */
+async function step(
+  target: Target,
+  fun: string,
+  args: unknown[],
+  kwargs: Record<string, unknown>,
+  succeeded: (result: unknown) => boolean,
+  problems: Problem[]
+): Promise<string[]> {
+  const returned = await send(command({ ...target, fun, args, kwargs }));
+  const ready: string[] = [];
+  Object.entries(returned).forEach(([minion, result]) => {
+    if (succeeded(result)) {
+      ready.push(minion);
+      return;
+    }
+    const message = isDict(result) ? result.comment : result;
+    problems.push({
+      minion,
+      message: typeof message === 'string' && message ? message : 'The minion did not answer.',
+    });
+  });
+  return ready;
+}
+
+const writeFile = (target: Target, path: string, contents: string, problems: Problem[]) =>
+  step(
+    target,
+    'file.manage_file',
+    [path],
+    {
+      sfn: '',
+      ret: null,
+      source: null,
+      source_sum: null,
+      user: null,
+      group: null,
+      mode: '0600',
+      attrs: null,
+      saltenv: 'base',
+      backup: '',
+      makedirs: true,
+      dir_mode: '0700',
+      contents,
+      show_changes: false,
+    },
+    (result) => isDict(result) && result.result === true,
+    problems
+  );
+
+/** Puts the project's archive on the minions that don't have it yet, and unpacks it. */
+async function copyProject(playbook: PlaybookDetail, minions: string[], problems: Problem[]) {
+  const base = baseOf(playbook);
+  const archive = `${base}.zip`;
+  const content = playbook.archive ?? '';
+  // Salt repeats the arguments of a job in every return, so the archive is sent only where needed.
+  const present = await send(
     command({
-      tgt,
-      tgtType,
-      fun: 'file.manage_file',
-      args: [pathOf(playbook)],
+      ...listOf(minions),
+      fun: 'file.find',
+      args: [FOLDER],
+      // The name holds the checksum. The size tells whether the file is complete.
       kwargs: {
-        sfn: '',
-        ret: null,
-        source: null,
-        source_sum: null,
-        user: null,
-        group: null,
-        mode: '0600',
-        attrs: null,
-        saltenv: 'base',
-        backup: '',
-        makedirs: true,
-        dir_mode: '0700',
-        contents: playbook.content,
-        show_changes: false,
+        name: archive.slice(FOLDER.length + 1),
+        type: 'f',
+        size: `${atob(content).length}b`,
+        maxdepth: 1,
       },
     })
   );
-  const ready: string[] = [];
-  const problems: Problem[] = [];
-  Object.entries(returned).forEach(([minion, result]) => {
-    if (isDict(result) && result.result === true) ready.push(minion);
-    else {
-      const message = isDict(result) ? result.comment : result;
-      problems.push({
-        minion,
-        message: typeof message === 'string' && message ? message : 'The minion did not answer.',
-      });
-    }
-  });
-  return { ready, problems };
+  const has = (minion: string) => {
+    const found = present[minion];
+    return Array.isArray(found) && found.includes(archive);
+  };
+  const missing = minions.filter((minion) => !has(minion));
+  let ready = minions;
+  if (missing.length > 0) {
+    const received = await step(
+      listOf(missing),
+      'hashutil.base64_decodefile',
+      [],
+      { instr: content, outfile: archive },
+      (result) => result === true,
+      problems
+    );
+    ready = minions.filter((minion) => has(minion) || received.includes(minion));
+  }
+  if (ready.length === 0) return [];
+  return step(listOf(ready), 'archive.unzip', [archive, base], {}, Array.isArray, problems);
 }
+
+const inventoryOf = (groups: string[]) =>
+  ['localhost ansible_connection=local', ...groups.flatMap((name) => [`[${name}]`, 'localhost'])]
+    .map((line) => `${line}\n`)
+    .join('');
 
 /**
  * Copies a playbook to the minions and starts it on those that received it. Each minion runs the
- * playbook on itself.
+ * playbook on itself, as a member of the chosen groups.
  */
 export async function runPlaybook(
   playbook: PlaybookDetail,
   run: PlaybookRun
 ): Promise<{ jid?: string; problems: Problem[] }> {
-  const { ready, problems } = await copy(playbook, run);
-  if (ready.length === 0) {
-    if (problems.length === 0) throw new Error('No minions matched the target.');
-    return { problems };
+  const problems: Problem[] = [];
+  const groups = [...new Set(run.groups)].sort();
+  const base = baseOf(playbook);
+  const inventory = `${FOLDER}/inventory${groups.map((name) => `+${name}`).join('')}.ini`;
+  const path = playbook.archive ? `${base}/${playbook.entry}` : `${base}.yml`;
+
+  // This also creates the folder.
+  let ready = await writeFile(run, inventory, inventoryOf(groups), problems);
+  if (ready.length === 0 && problems.length === 0)
+    throw new Error('No minions matched the target.');
+  if (ready.length > 0) {
+    ready = playbook.archive
+      ? await copyProject(playbook, ready, problems)
+      : await writeFile(listOf(ready), path, playbook.content, problems);
   }
+  if (ready.length === 0) return { problems };
+
   const returned = await send(
     command({
+      ...listOf(ready),
       async: true,
-      tgt: ready.join(','),
-      tgtType: 'list',
       fun: 'ansible.playbooks',
-      args: [pathOf(playbook)],
+      args: [path],
       kwargs: {
-        inventory: 'localhost,',
-        playbook_kwargs: { connection: 'local' },
+        inventory,
+        ...(playbook.archive && { rundir: base }),
         ...(Object.keys(run.variables).length > 0 && { extra_vars: run.variables }),
         ...(run.tags && { tags: run.tags }),
         ...(run.skipTags && { skip_tags: run.skipTags }),

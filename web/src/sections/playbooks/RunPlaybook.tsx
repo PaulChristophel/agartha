@@ -10,6 +10,7 @@ import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import Autocomplete from '@mui/material/Autocomplete';
 import LinearProgress from '@mui/material/LinearProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
@@ -20,14 +21,19 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import CapableMinions from './CapableMinions.tsx';
 import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
 import { parsePillar, TARGET_TYPES } from '../run/command.ts';
-import { runPlaybook, checkMinions, type PlaybookRun } from './runPlaybook.ts';
+import { runPlaybook, type PlaybookRun } from './runPlaybook.ts';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
 // ansible.playbooks doesn't quote these, so anything else could add options to the command.
 const TAGS = /^[\w.,-]*$/;
+
+// The groups become section names in an inventory file, and part of its name.
+const GROUP = /^\w[\w.-]*$/;
+const MAX_GROUPS_LENGTH = 200;
 
 function parseVariables(text: string): { variables: Record<string, unknown>; error: string } {
   try {
@@ -45,15 +51,15 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
 }) => {
   const [tgt, setTgt] = useState('');
   const [tgtType, setTgtType] = useState('glob');
+  // With one group there is nothing to choose: without it, nothing would run.
+  const [groups, setGroups] = useState(playbook.groups.length === 1 ? playbook.groups : []);
+  const [groupText, setGroupText] = useState('');
   const [variableText, setVariableText] = useState('');
   const [tags, setTags] = useState('');
   const [skipTags, setSkipTags] = useState('');
   const [check, setCheck] = useState(true);
   const [confirming, setConfirming] = useState(false);
 
-  const minions = useMutation({
-    mutationFn: () => checkMinions(tgt.trim(), tgtType),
-  });
   const run = useMutation({
     mutationFn: async (options: PlaybookRun) => ({
       ...(await runPlaybook(playbook, options)),
@@ -64,19 +70,30 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   const { variables, error } = parseVariables(variableText);
   const tagsValid = TAGS.test(tags) && !tags.startsWith('-');
   const skipTagsValid = TAGS.test(skipTags) && !skipTags.startsWith('-');
+  const groupsValid =
+    groups.every((name) => GROUP.test(name)) && groups.join('+').length <= MAX_GROUPS_LENGTH;
+  const leftOut = playbook.groups.filter((name) => !groups.includes(name));
   const ready =
-    !disabled && tgt.trim() !== '' && !error && tagsValid && skipTagsValid && !run.isPending;
+    !disabled &&
+    groupsValid &&
+    !groupText.trim() &&
+    tgt.trim() !== '' &&
+    !error &&
+    tagsValid &&
+    skipTagsValid &&
+    !run.isPending;
   const start = () => {
     setConfirming(false);
-    run.mutate({ tgt: tgt.trim(), tgtType, variables, tags, skipTags, check });
+    run.mutate({ tgt: tgt.trim(), tgtType, groups, variables, tags, skipTags, check });
   };
 
   return (
     <Stack spacing={2}>
       <Typography variant="h5">Run version {playbook.content_version}</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Agartha copies the playbook to each minion, which then runs it on itself. The minions need
-        Ansible; no SSH keys are involved.
+        Agartha copies the playbook to each minion, which then runs it on itself. No SSH keys are
+        involved. Minions don’t wait for each other, so a playbook can’t coordinate steps between
+        servers.
       </Typography>
       {playbook.warnings.length > 0 && (
         <Alert severity="warning">
@@ -92,10 +109,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
             fullWidth
             label="Target Type"
             value={tgtType}
-            onChange={(event) => {
-              setTgtType(event.target.value);
-              minions.reset();
-            }}
+            onChange={(event) => setTgtType(event.target.value)}
           >
             {TARGET_TYPES.map((type) => (
               <MenuItem key={type} value={type}>
@@ -110,10 +124,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
             label="Target"
             placeholder={tgtType === 'list' ? 'minion1,minion2' : undefined}
             value={tgt}
-            onChange={(event) => {
-              setTgt(event.target.value);
-              minions.reset();
-            }}
+            onChange={(event) => setTgt(event.target.value)}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -137,6 +148,29 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
           />
         </Grid>
       </Grid>
+      <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
+      <Autocomplete
+        multiple
+        freeSolo
+        options={playbook.groups}
+        value={groups}
+        inputValue={groupText}
+        onInputChange={(_event, value) => setGroupText(value)}
+        onChange={(_event, value) => setGroups(value.map((name) => name.trim()).filter(Boolean))}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            label="Groups that the targeted minions belong to"
+            error={!groupsValid}
+            helperText={
+              (groupText.trim() && 'Press Enter to add this group.') ||
+              (leftOut.length > 0 &&
+                `Plays that are only for ${leftOut.join(', ')} will be skipped.`) ||
+              'Choose from the playbook’s groups, or type a name and press Enter.'
+            }
+          />
+        )}
+      />
       <Box>
         <Typography variant="subtitle2">Variables (YAML or JSON)</Typography>
         <Suspense fallback={<div>Loading editor…</div>}>
@@ -151,9 +185,6 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
         label="Check only: show what would change without changing it"
       />
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-        <Button disabled={!tgt.trim() || minions.isPending} onClick={() => minions.mutate()}>
-          Find capable minions
-        </Button>
         <Button
           variant="contained"
           color={check ? 'warning' : 'primary'}
@@ -164,20 +195,6 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
         </Button>
       </Stack>
       {disabled && <Typography variant="body2">Save your changes to run them.</Typography>}
-
-      {minions.isPending && <LinearProgress aria-label="Asking the minions" />}
-      {minions.error && <Alert severity="error">{errorMessage(minions.error)}</Alert>}
-      {minions.data && (
-        <Alert severity={minions.data.able.length > 0 ? 'info' : 'warning'}>
-          <div>Can run playbooks: {minions.data.able.join(', ') || 'none'}</div>
-          {minions.data.unable.length > 0 && (
-            <div>
-              Can’t, or didn’t answer: {minions.data.unable.join(', ')}. They need Ansible and a
-              UTF-8 locale.
-            </div>
-          )}
-        </Alert>
-      )}
 
       {run.isPending && <LinearProgress aria-label="Starting the playbook" />}
       {run.error && <Alert severity="error">{errorMessage(run.error)}</Alert>}
@@ -203,7 +220,8 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
           onConfirm={start}
         >
           <Typography>
-            This changes the minions that match {tgtType} “{tgt.trim()}”.
+            This changes the minions that match {tgtType} “{tgt.trim()}”
+            {groups.length > 0 && `, as members of ${groups.join(', ')}`}.
           </Typography>
         </ConfirmDialog>
       )}

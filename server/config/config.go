@@ -93,7 +93,7 @@ func NewConfig() *Config {
 			LogoutPath:   "/logout",
 		},
 		Playbooks: PlaybookOptions{
-			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "gitlab.com"},
+			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
 		},
 	}
 }

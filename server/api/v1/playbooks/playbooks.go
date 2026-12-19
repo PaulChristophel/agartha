@@ -1,9 +1,11 @@
 package playbooks
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,10 +39,18 @@ type Playbook struct {
 // Detail is a playbook with one version of its contents.
 type Detail struct {
 	Playbook
-	ContentVersion int      `json:"content_version"`
-	Content        string   `json:"content"`
-	Checksum       string   `json:"checksum"`
-	Warnings       []string `json:"warnings"`
+	ContentVersion int    `json:"content_version"`
+	Content        string `json:"content"`
+	// Archive is a zip file with the whole project, or empty for a single-file playbook.
+	Archive []byte `json:"archive" swaggertype:"string" format:"base64"`
+	// Entry is the path of the playbook in the archive.
+	Entry    string   `json:"entry"`
+	Entries  []string `json:"entries"`
+	Files    []string `json:"files"`
+	Checksum string   `json:"checksum"`
+	// Groups lists the inventory groups and hosts that the plays name.
+	Groups   []string `json:"groups"`
+	Warnings []string `json:"warnings"`
 }
 
 // Version describes one version of a playbook.
@@ -55,20 +65,32 @@ type Input struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Shared      bool   `json:"shared"`
-	Content     string `json:"content"`
+	// Content holds a single-file playbook. A project takes it from its archive.
+	Content string `json:"content"`
+	// Archive is a zip file with a whole project.
+	Archive []byte `json:"archive" swaggertype:"string" format:"base64"`
+	// Entry is the path of the playbook in the archive.
+	Entry string `json:"entry"`
 	// Version is the latest version that the client knows. Only changes need it.
 	Version int `json:"version"`
 }
 
-// ImportInput names the file to download.
+// ImportInput holds either an address to download or an uploaded zip file.
 type ImportInput struct {
-	URL string `json:"url" example:"https://github.com/owner/repository/blob/main/site.yml"`
+	// URL is the address of a playbook, a repository, or a folder in a repository.
+	URL     string `json:"url" example:"https://github.com/owner/repository"`
+	Archive []byte `json:"archive" swaggertype:"string" format:"base64"`
 }
 
-// Imported is a downloaded playbook, which isn't stored yet.
+// Imported is a playbook or project that isn't stored yet. Archive is empty for a single file.
 type Imported struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
+	Name     string   `json:"name"`
+	Content  string   `json:"content"`
+	Archive  []byte   `json:"archive" swaggertype:"string" format:"base64"`
+	Entry    string   `json:"entry"`
+	Entries  []string `json:"entries"`
+	Files    []string `json:"files"`
+	Warnings []string `json:"warnings"`
 }
 
 type handler struct {
@@ -193,7 +215,7 @@ func (h handler) versions(c *gin.Context) {
 // create stores a playbook.
 //
 // @Summary Store a playbook.
-// @Description Stores a single-file Ansible playbook as version 1. It does not run the playbook.
+// @Description Stores an Ansible playbook as version 1, either a single file or a project with roles and other files. It does not run the playbook.
 // @Tags Playbooks
 // @Accept json
 // @Produce json
@@ -217,7 +239,9 @@ func (h handler) create(c *gin.Context) {
 	playbook := model.Playbook{
 		Name: input.Name, Description: input.Description, Shared: input.Shared, UserID: user.ID, Version: 1,
 	}
-	version := model.PlaybookVersion{Version: 1, Content: input.Content, UserID: user.ID}
+	version := model.PlaybookVersion{
+		Version: 1, Content: input.Content, Archive: input.Archive, Entry: input.Entry, UserID: user.ID,
+	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("User").Create(&playbook).Error; err != nil {
 			return err
@@ -266,7 +290,7 @@ func (h handler) update(c *gin.Context) {
 			return err
 		}
 		playbook.Name, playbook.Description, playbook.Shared = input.Name, input.Description, input.Shared
-		changed := version.Content != input.Content
+		changed := version.Content != input.Content || version.Entry != input.Entry || !bytes.Equal(version.Archive, input.Archive)
 		if changed {
 			playbook.Version++
 		}
@@ -283,7 +307,10 @@ func (h handler) update(c *gin.Context) {
 		if !changed {
 			return nil
 		}
-		version = model.PlaybookVersion{PlaybookID: playbook.ID, Version: playbook.Version, Content: input.Content, UserID: user.ID}
+		version = model.PlaybookVersion{
+			PlaybookID: playbook.ID, Version: playbook.Version,
+			Content: input.Content, Archive: input.Archive, Entry: input.Entry, UserID: user.ID,
+		}
 		return tx.Omit("User", "Playbook").Create(&version).Error
 	})
 	if errors.Is(err, errConflict) {
@@ -322,14 +349,14 @@ func (h handler) remove(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// importURL downloads a playbook.
+// importURL reads a playbook or project.
 //
-// @Summary Download a playbook.
-// @Description Downloads a playbook from an allowed Git host and returns it without storing it.
+// @Summary Download or unpack a playbook.
+// @Description Reads a playbook or a whole project from an allowed Git host or from an uploaded zip file. Returns it without storing it.
 // @Tags Playbooks
 // @Accept json
 // @Produce json
-// @Param source body ImportInput true "File to download"
+// @Param source body ImportInput true "Address or zip file"
 // @Success 200 {object} Imported
 // @Failure 400 {object} httputil.HTTPError400
 // @Failure 401 {object} httputil.HTTPError401
@@ -338,17 +365,25 @@ func (h handler) remove(c *gin.Context) {
 // @Security Bearer
 func (h handler) importURL(c *gin.Context) {
 	var input ImportInput
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2*maxUploadSize)
 	if err := c.ShouldBindJSON(&input); err != nil {
-		httputil.NewError(c, http.StatusBadRequest, "The address is not valid.")
+		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("The file is larger than %d MB or the request is not valid JSON.", maxUploadSize>>20))
 		return
 	}
-	name, content, err := h.importer.download(c.Request.Context(), input.URL)
+	var imported Imported
+	var err error
+	if len(input.Archive) > maxUploadSize {
+		err = fmt.Errorf("the file is larger than %d MB", maxUploadSize>>20)
+	} else if len(input.Archive) > 0 {
+		imported, err = importProject("", input.Archive, "")
+	} else {
+		imported, err = h.importer.load(c.Request.Context(), input.URL)
+	}
 	if err != nil {
 		httputil.NewError(c, http.StatusBadRequest, sentence(err))
 		return
 	}
-	c.JSON(http.StatusOK, Imported{Name: name, Content: content})
+	c.JSON(http.StatusOK, imported)
 }
 
 // find loads the requested playbook. One that the caller can't see looks like a missing one.
@@ -417,11 +452,29 @@ func bindInput(c *gin.Context) (Input, bool) {
 		httputil.NewError(c, http.StatusBadRequest, "The name can't be longer than 255 characters.")
 		return input, false
 	}
-	if _, err := parse(input.Content); err != nil {
+	if err := input.normalize(); err != nil {
 		httputil.NewError(c, http.StatusBadRequest, sentence(err))
 		return input, false
 	}
 	return input, true
+}
+
+// normalize checks the playbook and, for a project, stores its archive in a uniform way.
+func (input *Input) normalize() error {
+	if len(input.Archive) == 0 {
+		input.Archive, input.Entry = nil, ""
+		_, err := parse(input.Content)
+		return err
+	}
+	files, err := readProject(input.Archive, false, "")
+	if err != nil {
+		return err
+	}
+	if input.Content, err = files.content(input.Entry); err != nil {
+		return err
+	}
+	input.Archive, err = files.pack()
+	return err
 }
 
 func toPlaybook(playbook model.Playbook, user model.AuthUser) Playbook {
@@ -439,14 +492,30 @@ func toPlaybook(playbook model.Playbook, user model.AuthUser) Playbook {
 }
 
 func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model.AuthUser) Detail {
-	checksum := sha256.Sum256([]byte(version.Content))
-	return Detail{
+	detail := Detail{
 		Playbook:       toPlaybook(playbook, user),
 		ContentVersion: version.Version,
 		Content:        version.Content,
-		Checksum:       hex.EncodeToString(checksum[:]),
-		Warnings:       warnings(version.Content),
+		Archive:        version.Archive,
+		Entry:          version.Entry,
+		Entries:        []string{},
+		Files:          []string{},
 	}
+	var files *project
+	checksum := sha256.Sum256([]byte(version.Content))
+	if len(version.Archive) > 0 {
+		checksum = sha256.Sum256(version.Archive)
+		var err error
+		if files, err = readProject(version.Archive, false, ""); err != nil {
+			logger.GetLogger().Error("Failed to read a stored project", zap.Uint("playbook", playbook.ID), zap.Error(err))
+		} else {
+			detail.Entries, detail.Files = files.entries(), files.names()
+		}
+	}
+	detail.Checksum = hex.EncodeToString(checksum[:])
+	found := analyze(version.Entry, version.Content, files)
+	detail.Groups, detail.Warnings = found.groups, found.warnings
+	return detail
 }
 
 func sentence(err error) string {

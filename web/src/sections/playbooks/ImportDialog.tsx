@@ -8,12 +8,12 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
-import { useImportPlaybook } from 'src/hooks/playbooks/usePlaybooks.ts';
+import { useImportPlaybook, type ImportedPlaybook } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 interface ImportDialogProps {
-  onImport: (playbook: { name: string; content: string }) => void;
+  onImport: (playbook: ImportedPlaybook) => void;
   onClose: () => void;
 }
 
@@ -23,12 +23,15 @@ const ImportDialog: React.FC<ImportDialogProps> = ({ onImport, onClose }) => {
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
-    importPlaybook.mutate(url.trim(), {
-      onSuccess: (playbook) => {
-        onImport(playbook);
-        onClose();
-      },
-    });
+    importPlaybook.mutate(
+      { url: url.trim() },
+      {
+        onSuccess: (playbook) => {
+          onImport(playbook);
+          onClose();
+        },
+      }
+    );
   };
 
   return (
@@ -39,9 +42,9 @@ const ImportDialog: React.FC<ImportDialogProps> = ({ onImport, onClose }) => {
           <TextField
             autoFocus
             fullWidth
-            label="File address"
-            placeholder="https://github.com/owner/repository/blob/main/site.yml"
-            helperText="A public playbook file on GitHub or GitLab. Nothing is stored until you save."
+            label="Address"
+            placeholder="https://github.com/owner/repository"
+            helperText="A public repository, a folder in one, or a single playbook file, on GitHub or GitLab. Nothing is stored until you save."
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             sx={{ my: 1 }}
