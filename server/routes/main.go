@@ -26,6 +26,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
 	"github.com/PaulChristophel/agartha/server/api/v1/jobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/netapi"
+	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltCache"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltEvent"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
@@ -51,14 +52,15 @@ import (
 )
 
 var (
-	router       *gin.Engine
-	saltDBTables config.SaltDBTables
-	options      config.HTTPOptions
-	ldapOptions  config.LDAPOptions
-	casOptions   config.CASOptions
-	saltOptions  config.SaltOptions
-	authMethods  []string
-	log          *zap.Logger
+	router          *gin.Engine
+	saltDBTables    config.SaltDBTables
+	options         config.HTTPOptions
+	ldapOptions     config.LDAPOptions
+	casOptions      config.CASOptions
+	saltOptions     config.SaltOptions
+	playbookOptions config.PlaybookOptions
+	authMethods     []string
+	log             *zap.Logger
 )
 
 func Router(frontend embed.FS, agarthaOptions config.Config) error {
@@ -66,6 +68,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	ldapOptions = agarthaOptions.LDAP
 	casOptions = agarthaOptions.CAS
 	saltOptions = agarthaOptions.Salt
+	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
@@ -252,6 +255,7 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
+	playbooks.AddRoutes(saltOperational, db.DB, playbookOptions.ImportHosts)
 	validate.AddRoutes(grpV1)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())
