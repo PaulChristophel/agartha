@@ -22,6 +22,7 @@ import {
   type Schedule,
   supportsAsync,
   supportsBatch,
+  BATCH_TIMEOUT,
   BATCH_PATTERN,
   parseFormArgs,
   type ClientType,
@@ -221,6 +222,11 @@ const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onR
               <TextField
                 fullWidth
                 label="Timeout"
+                helperText={
+                  form.batch && supportsBatch(form.client)
+                    ? `Defaults to ${BATCH_TIMEOUT} seconds for a batch.`
+                    : undefined
+                }
                 value={form.timeout}
                 onChange={(event) => {
                   const { value } = event.target;
@@ -234,7 +240,7 @@ const FormattedView: React.FC<{ onRun: (command: RunCommand) => void }> = ({ onR
           <Grid size={12}>
             <Alert severity="info">
               This runs as a background batch. Keep this page open to see the results: salt-api
-              can&apos;t hand a batch off to the master, so there is no single job ID to follow.
+              returns them only when the whole batch has finished.
             </Alert>
           </Grid>
         )}

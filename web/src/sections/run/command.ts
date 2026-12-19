@@ -37,6 +37,11 @@ export const supportsAsync = (client: ClientType) => client !== 'ssh';
 export const supportsBatch = (client: ClientType) => client === 'local';
 
 /**
+ * Salt's default of 5 seconds can make a batch give up on slow minions and leave their results out.
+ */
+export const BATCH_TIMEOUT = '30';
+
+/**
  * Salt 3008 can run a batch asynchronously, but only through the `salt` command line. Over salt-api,
  * local_async accepts and then ignores `batch`, which would publish to every target at once. A batch
  * therefore always uses local_batch, and the page waits for it in the background.
@@ -63,7 +68,7 @@ export function buildPayload(command: RunCommand): Record<string, unknown> {
         : command.tgt;
     payload.tgt_type = command.tgtType;
 
-    const timeout = parseInt(command.timeout, 10);
+    const timeout = parseInt(command.timeout || (batch !== '' ? BATCH_TIMEOUT : ''), 10);
     if (!Number.isNaN(timeout)) payload.timeout = timeout;
   }
 

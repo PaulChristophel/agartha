@@ -351,10 +351,26 @@ func addStaticRoutes(router *gin.Engine, frontend embed.FS) {
 			return
 		}
 
+		// Gin presets 404 here, but the frontend routes its own pages. Unknown API paths stay 404.
+		if isFrontendPage(c.Request) {
+			c.Status(http.StatusOK)
+		}
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		if err := tmpl.Execute(c.Writer, config); err != nil {
 			log.Error("failed to execute template", zap.Error(err))
 			c.Status(http.StatusInternalServerError)
 		}
 	})
+}
+
+func isFrontendPage(request *http.Request) bool {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		return false
+	}
+	for _, prefix := range []string{"/api/", "/auth/", "/docs/"} {
+		if strings.HasPrefix(request.URL.Path+"/", prefix) {
+			return false
+		}
+	}
+	return true
 }
