@@ -16,21 +16,21 @@ func TestBuildJSONPathSelect(t *testing.T) {
 		{
 			name:  "single path",
 			paths: []string{"grains.os"},
-			sql:   "jsonb_build_object(?::text, jsonb_path_query(data, ?::jsonpath)) AS data",
+			sql:   "jsonb_build_object(?::text, jsonb_path_query_first(data, ?::jsonpath)) AS data",
 			vars:  []any{"os", `$."grains"."os"`},
 		},
 		{
 			name:  "multiple paths",
 			paths: []string{"os", `store."book.author"`},
-			sql: "jsonb_build_object(?::text, jsonb_path_query(data, ?::jsonpath), " +
-				"?::text, jsonb_path_query(data, ?::jsonpath)) AS data",
+			sql: "jsonb_build_object(?::text, jsonb_path_query_first(data, ?::jsonpath), " +
+				"?::text, jsonb_path_query_first(data, ?::jsonpath)) AS data",
 			vars: []any{"os", `$."os"`, "book.author", `$."store"."book.author"`},
 		},
 		{
 			name:  "special characters stay in the bound parameters",
 			paths: []string{`config.it's`, `config.a"b?`},
-			sql: "jsonb_build_object(?::text, jsonb_path_query(data, ?::jsonpath), " +
-				"?::text, jsonb_path_query(data, ?::jsonpath)) AS data",
+			sql: "jsonb_build_object(?::text, jsonb_path_query_first(data, ?::jsonpath), " +
+				"?::text, jsonb_path_query_first(data, ?::jsonpath)) AS data",
 			vars: []any{"it's", `$."config"."it's"`, `a"b?`, `$."config"."a\"b?"`},
 		},
 	} {

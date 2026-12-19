@@ -23,6 +23,11 @@ interface RowProps {
   onDeselect: (id: string) => void;
 }
 
+const formatCell = (value: unknown) => {
+  if (value === null || value === undefined) return '';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+};
+
 const Row: React.FC<RowProps> = ({ row, selected, onSelect, onDeselect }) => {
   const handleSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.checked) {
@@ -57,14 +62,10 @@ const Row: React.FC<RowProps> = ({ row, selected, onSelect, onDeselect }) => {
         <Link to={`/minion/${row.minion_id}/`}>{row.minion_id}</Link>
       </TableCell>
       {grainEntries.map(([key, value]) => (
-        <TableCell key={key}>
-          {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-        </TableCell>
+        <TableCell key={key}>{formatCell(value)}</TableCell>
       ))}
       {pillarEntries.map(([key, value]) => (
-        <TableCell key={key}>
-          {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-        </TableCell>
+        <TableCell key={key}>{formatCell(value)}</TableCell>
       ))}
       <TableCell>{formatTime(row.alter_time)}</TableCell>
       {/* <TableCell sx={{ width: '50px' }}>

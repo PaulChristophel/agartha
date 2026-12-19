@@ -7,7 +7,8 @@ import (
 )
 
 // BuildJSONPathSelect builds a select expression that collects the values at jsonPaths into one
-// JSON object named after the column. Each value is keyed by the last part of its path.
+// JSON object named after the column. Each value is keyed by the last part of its path, and is null
+// when the row doesn't have it.
 //
 // Paths are dotted, and a key that contains a period must be double-quoted. They come from the
 // request, so they are only ever passed as bound parameters. The column is written into the SQL
@@ -24,7 +25,7 @@ func BuildJSONPathSelect(jsonPaths []string, column string) (clause.Expr, error)
 		if err != nil {
 			return clause.Expr{}, err
 		}
-		parts = append(parts, "?::text, jsonb_path_query("+column+", ?::jsonpath)")
+		parts = append(parts, "?::text, jsonb_path_query_first("+column+", ?::jsonpath)")
 		vars = append(vars, keys[len(keys)-1], jsonPath)
 	}
 
@@ -34,14 +35,22 @@ func BuildJSONPathSelect(jsonPaths []string, column string) (clause.Expr, error)
 	}, nil
 }
 
-// BuildJSONPathOrder builds the expression that sorts by the value at path. The path is bound,
-// as in BuildJSONPathSelect. It also returns the last key of the path, which names the field.
+// BuildJSONPathOrder builds the expression that sorts by the value at path. It keeps the JSON type,
+// so numbers sort as numbers, and treats a JSON null like a missing value. The path is bound, as in
+// BuildJSONPathSelect. It also returns the last key of the path, which names the field.
 func BuildJSONPathOrder(path string, column string) (string, clause.Expr, error) {
 	keys, err := splitPath(path)
 	if err != nil {
 		return "", clause.Expr{}, err
 	}
-	return keys[len(keys)-1], textAccessor(column, keys), nil
+	jsonPath, err := toJSONPath(keys)
+	if err != nil {
+		return "", clause.Expr{}, err
+	}
+	return keys[len(keys)-1], clause.Expr{
+		SQL:  "NULLIF(jsonb_path_query_first(" + column + ", ?::jsonpath), 'null'::jsonb)",
+		Vars: []any{jsonPath},
+	}, nil
 }
 
 // textAccessor reads the value at keys as text.
