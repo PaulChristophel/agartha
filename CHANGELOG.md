@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.22.3](https://github.com/PaulChristophel/agartha/compare/v0.22.2...v0.22.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* login, icon, page status and batch timeout bugs ([ffae05c](https://github.com/PaulChristophel/agartha/commit/ffae05cde908acedc77f272e12d14e705d506f26))
+* serve frontend pages with status 200 instead of 404 ([f2a2df3](https://github.com/PaulChristophel/agartha/commit/f2a2df31f7af81ef97ca2c3b76cc82bf8c2186d7))
+* show blocked icons and sign in when Enter is pressed ([0bf8228](https://github.com/PaulChristophel/agartha/commit/0bf82287a4558f151f5204db8d577be1f98e35ec))
+* wait 30 seconds for slow minions in a batch by default ([49a004e](https://github.com/PaulChristophel/agartha/commit/49a004e80d38aa6f0a429bffb2da969f8fbf0af8))
+
 ## [0.22.2](https://github.com/PaulChristophel/agartha/compare/v0.22.1...v0.22.2) (2026-12-19)
 
 
