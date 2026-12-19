@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.23.0](https://github.com/PaulChristophel/agartha/compare/v0.22.5...v0.23.0) (2026-12-19)
+
+
+### Features
+
+* save Salt jobs and run past jobs again ([0dad565](https://github.com/PaulChristophel/agartha/commit/0dad56539bd19f5fcbd477e19a1ef454587ba315))
+* save Salt jobs and run past jobs again ([301591f](https://github.com/PaulChristophel/agartha/commit/301591fcd8d6e0e8869bcb122ceccb10b4f608cd))
+* store Ansible playbooks and run them through Salt ([29eac7a](https://github.com/PaulChristophel/agartha/commit/29eac7a3bb9b0dbe44b310ac77c2f7a7e3a1fc78))
+* store Ansible playbooks and run them through Salt ([a8ec41a](https://github.com/PaulChristophel/agartha/commit/a8ec41a02f8bcc0e4fadd9f04e8850d6a84cf839))
+
 ## [0.22.5](https://github.com/PaulChristophel/agartha/compare/v0.22.4...v0.22.5) (2026-12-19)
 
 
