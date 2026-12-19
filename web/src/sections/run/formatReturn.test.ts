@@ -44,6 +44,12 @@ describe('formatReturn', () => {
     );
   });
 
+  it('prints nothing for an empty string, like Salt', () => {
+    expect(plain({}, [{ web1: { domain: '', os: 'Debian' } }])).toBe(
+      ['web1:', '    ----------', '    domain:', '    os:', '        Debian'].join('\n')
+    );
+  });
+
   it('merges the returns of a batch and reports an unmatched target', () => {
     expect(plain({ batch: '1', async: true }, [{ web1: true }, { web2: true }])).toBe(
       'web1:\n    True\nweb2:\n    True'
