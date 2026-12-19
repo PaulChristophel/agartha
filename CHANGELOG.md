@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/PaulChristophel/agartha/compare/v0.22.0...v0.22.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* stop the account menu from crashing the app ([4d6eb8c](https://github.com/PaulChristophel/agartha/commit/4d6eb8cf54e1c00ec2f340120caf65704d676d03))
+
 ## [0.22.0](https://github.com/PaulChristophel/agartha/compare/v0.21.0...v0.22.0) (2026-12-19)
 
 
