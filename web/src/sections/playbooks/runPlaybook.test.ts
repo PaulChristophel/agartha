@@ -14,7 +14,8 @@ const playbook = {
   archive: null,
   entry: '',
   checksum: 'abcdef0123456789',
-} as PlaybookDetail;
+  requirements: [],
+} as unknown as PlaybookDetail;
 const project = { ...playbook, archive: 'UEs=', entry: 'plays/site.yml' };
 const options = {
   tgt: 'web*',

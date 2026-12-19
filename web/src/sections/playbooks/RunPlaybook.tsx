@@ -82,6 +82,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
     tagsValid &&
     skipTagsValid &&
     !run.isPending;
+  const requirementFiles = [...new Set(playbook.requirements.map(({ file }) => file))];
   const start = () => {
     setConfirming(false);
     run.mutate({ tgt: tgt.trim(), tgtType, groups, variables, tags, skipTags, check });
@@ -197,10 +198,16 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
       {disabled && <Typography variant="body2">Save your changes to run them.</Typography>}
 
       {run.isPending && <LinearProgress aria-label="Starting the playbook" />}
+      {run.isPending && playbook.requirements.length > 0 && (
+        <Typography variant="body2">
+          The minions first install what {requirementFiles.join(' and ')} lists, which can take
+          minutes. Keep this page open until the playbook starts.
+        </Typography>
+      )}
       {run.error && <Alert severity="error">{errorMessage(run.error)}</Alert>}
       {run.data && run.data.problems.length > 0 && (
         <Alert severity="error">
-          The playbook could not be copied to these minions, so it doesn’t run there:
+          These minions could not be prepared, so the playbook doesn’t run there:
           {run.data.problems.map(({ minion, message }) => (
             <div key={minion}>
               {minion}: {message}

@@ -48,13 +48,14 @@ var (
 // analysis tells what running a playbook takes when every minion runs it on itself.
 type analysis struct {
 	// groups lists the inventory groups and hosts that the plays name.
-	groups   []string
-	warnings []string
+	groups       []string
+	requirements []Requirement
+	warnings     []string
 }
 
 // analyze inspects a stored playbook. Files is nil unless the playbook belongs to a project.
 func analyze(entry, content string, files *project) analysis {
-	result := analysis{groups: []string{}, warnings: []string{}}
+	result := analysis{groups: []string{}, requirements: []Requirement{}, warnings: []string{}}
 	visited := map[string]bool{}
 	var visit func(name, content string)
 	visit = func(name, content string) {
@@ -104,11 +105,9 @@ func analyze(entry, content string, files *project) analysis {
 	}
 	visit(entry, content)
 	if files != nil {
-		for _, name := range files.names() {
-			if base := path.Base(name); base == "requirements.yml" || base == "requirements.yaml" {
-				result.warnings = append(result.warnings, name+" isn't installed. The minions must already have what it lists.")
-			}
-		}
+		requirements, warnings := files.requirements(entry)
+		result.requirements = requirements
+		result.warnings = append(result.warnings, warnings...)
 		result.warnings = append(result.warnings, files.warnings...)
 	}
 	return result

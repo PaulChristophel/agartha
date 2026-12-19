@@ -36,6 +36,8 @@ export interface PlaybookDetail extends Playbook {
   files: string[];
   checksum: string;
   groups: string[];
+  /** The files whose contents must be installed before the playbook runs. */
+  requirements: { file: string; type: 'role' | 'collection' }[];
   warnings: string[];
 }
 

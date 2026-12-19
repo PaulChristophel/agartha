@@ -127,15 +127,25 @@ func TestAnalyze(t *testing.T) {
 
 	site := "- import_playbook: plays/db.yml\n- import_playbook: gone.yml\n- hosts: web\n  roles: [nginx]\n"
 	files := &project{files: map[string]projectFile{
-		"site.yml":         {data: []byte(site)},
-		"plays/db.yml":     {data: []byte("- hosts: db\n- import_playbook: ../site.yml\n")},
-		"requirements.yml": {data: []byte("[]")},
+		"site.yml":                     {data: []byte(site)},
+		"plays/db.yml":                 {data: []byte("- hosts: db\n- import_playbook: ../site.yml\n")},
+		"requirements.yml":             {data: []byte("collections: [{name: a.b}]\nroles: [{src: c.d}]\n")},
+		"plays/roles/requirements.yml": {data: []byte("- src: e.f\n")},
+		"roles/requirements.yaml":      {data: []byte("collections: []\n")},
+		"roles/web/requirements.yml":   {data: []byte("- src: g.h\n")},
+		"collections/requirements.yml": {data: []byte(": [")},
 	}}
 	found = analyze("site.yml", site, files)
 	require.Equal(t, []string{"db", "web"}, found.groups)
-	require.Len(t, found.warnings, 2)
+	require.Equal(t, []Requirement{{"requirements.yml", "role"}, {"requirements.yml", "collection"}}, found.requirements)
+	require.Len(t, found.warnings, 4)
 	require.Contains(t, found.warnings[0], "site.yml, line 2: the imported playbook isn't in the project")
-	require.Contains(t, found.warnings[1], "requirements.yml isn't installed")
+	require.Contains(t, found.warnings[1], "collections/requirements.yml isn't installed, because it's not valid YAML")
+	require.Contains(t, found.warnings[2], "plays/roles/requirements.yml isn't installed, because it's neither")
+	require.Contains(t, found.warnings[3], "roles/web/requirements.yml isn't installed, because it's neither")
+
+	requirements, _ := files.requirements("plays/db.yml")
+	require.Equal(t, Requirement{"plays/roles/requirements.yml", "role"}, requirements[0])
 }
 
 func TestProject(t *testing.T) {

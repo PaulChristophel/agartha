@@ -49,8 +49,10 @@ type Detail struct {
 	Files    []string `json:"files"`
 	Checksum string   `json:"checksum"`
 	// Groups lists the inventory groups and hosts that the plays name.
-	Groups   []string `json:"groups"`
-	Warnings []string `json:"warnings"`
+	Groups []string `json:"groups"`
+	// Requirements lists the files whose contents must be installed before the playbook runs.
+	Requirements []Requirement `json:"requirements"`
+	Warnings     []string      `json:"warnings"`
 }
 
 // Version describes one version of a playbook.
@@ -514,7 +516,7 @@ func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model
 	}
 	detail.Checksum = hex.EncodeToString(checksum[:])
 	found := analyze(version.Entry, version.Content, files)
-	detail.Groups, detail.Warnings = found.groups, found.warnings
+	detail.Groups, detail.Requirements, detail.Warnings = found.groups, found.requirements, found.warnings
 	return detail
 }
 

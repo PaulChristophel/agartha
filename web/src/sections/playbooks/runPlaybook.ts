@@ -3,6 +3,7 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { isDict } from 'src/utils/ansi.ts';
 
 import { send, command } from './salt.ts';
+import { installRequirements } from './installRequirements.ts';
 
 export interface PlaybookRun {
   tgt: string;
@@ -177,6 +178,11 @@ export async function runPlaybook(
     ready = playbook.archive
       ? await copyProject(playbook, ready, problems)
       : await writeFile(listOf(ready), path, playbook.content, problems);
+  }
+  if (ready.length > 0 && playbook.archive && playbook.requirements.length > 0) {
+    const { ready: complete, problems: failed } = await installRequirements(playbook, base, ready);
+    ready = complete;
+    problems.push(...failed);
   }
   if (ready.length === 0) return { problems };
 
