@@ -149,7 +149,7 @@ const ConformityDetailsPage: React.FC = () => {
         Minion ID: <Link to={`/minion/${returnId}`}>{returnId}</Link>
       </div>
       <div style={{ marginBottom: '10px' }}>
-        Job ID: <Link to={`/returns/?jid=${returnJid}`}>{returnJid}</Link>
+        Job ID: <Link to={`/job/${encodeURIComponent(returnJid)}`}>{returnJid}</Link>
       </div>
       <div style={{ marginBottom: '10px' }}>
         Function: <Link to={`/returns/?fun=${fun}`}>{fun}</Link>
