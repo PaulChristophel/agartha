@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.1](https://github.com/PaulChristophel/agartha/compare/v0.24.0...v0.24.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* keep migrations from locking Salt's cache table and failing on busy databases ([83a2842](https://github.com/PaulChristophel/agartha/commit/83a2842c1d219042d978e5b2c7aeb214b839f45f))
+* keep migrations from locking Salt's cache table and failing on busy databases ([262e2da](https://github.com/PaulChristophel/agartha/commit/262e2daa28969213c45ae180f7ac31cc9e18d43d))
+
 ## [0.24.0](https://github.com/PaulChristophel/agartha/compare/v0.23.0...v0.24.0) (2026-12-19)
 
 
