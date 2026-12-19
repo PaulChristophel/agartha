@@ -1,0 +1,140 @@
+import { red, cyan, clean, green, isDict, scalar, type Dict, lightYellow } from './ansi.ts';
+
+/** Formats the JSON that ansible.playbooks returns like the ansible-playbook command does. */
+
+interface PlaybookReturn extends Dict {
+  plays: Dict[];
+  stats: Record<string, unknown>;
+}
+
+export const isPlaybookReturn = (value: unknown): value is PlaybookReturn =>
+  isDict(value) && Array.isArray(value.plays) && value.plays.every(isDict) && isDict(value.stats);
+
+const heading = (text: string) => `${text} ${'*'.repeat(Math.max(3, 60 - text.length))}`;
+const nameOf = (item: unknown) => (isDict(item) && item.name ? scalar(item.name) : 'unnamed');
+const dicts = (value: unknown): Dict[] => (Array.isArray(value) ? value.filter(isDict) : []);
+const colored = (text: string, color: (line: string) => string) =>
+  text
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => color(line))
+    .join('\n');
+
+const linesOf = (value: unknown): string[] => {
+  if (value === undefined || value === null || value === '') return [];
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 4);
+  return clean(text).replace(/\n$/, '').split('\n');
+};
+
+/** Shows the lines between the first and the last difference. */
+function formatDiff(diff: Dict): string[] {
+  if (typeof diff.prepared === 'string') return linesOf(diff.prepared);
+  const before = linesOf(diff.before);
+  const after = linesOf(diff.after);
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  const removed = before.slice(start, before.length - end).map((line) => red(`-${line}`));
+  const added = after.slice(start, after.length - end).map((line) => green(`+${line}`));
+  if (removed.length + added.length === 0) return [];
+  const name = diff.after_header ?? diff.before_header;
+  return [...(name ? [clean(scalar(name))] : []), ...removed, ...added];
+}
+
+/** What debug tasks print: a message, or the value of a variable. */
+function debugText(result: Dict): string {
+  if ('msg' in result) return linesOf(result.msg).join('\n');
+  const shown = Object.entries(result).filter(
+    ([key]) => !key.startsWith('_') && !['action', 'changed', 'failed', 'warnings'].includes(key)
+  );
+  return shown.map(([key, value]) => `${clean(key)}: ${linesOf(value).join('\n')}`).join('\n');
+}
+
+function formatResult(host: string, result: Dict, item?: string): string[] {
+  const label = `[${clean(host)}]${item === undefined ? '' : ` => (item=${item})`}`;
+  const lines: string[] = dicts(Array.isArray(result.diff) ? result.diff : [result.diff]).flatMap(
+    formatDiff
+  );
+  if (result.unreachable || result.failed) {
+    lines.push(red(`${result.unreachable ? 'unreachable' : 'failed'}: ${label}`));
+    [result.msg, result.stderr, result.module_stderr, result.stdout].forEach((text) =>
+      linesOf(text).forEach((line) => lines.push(`    ${red(line)}`))
+    );
+  } else if (result.skipped) {
+    lines.push(cyan(`skipping: ${label}`));
+  } else {
+    const color = result.changed ? lightYellow : green;
+    lines.push(color(`${result.changed ? 'changed' : 'ok'}: ${label}`));
+    if (result._ansible_verbose_always) {
+      const text = debugText(result);
+      if (text) lines.push(colored(text, (line) => `    ${green(line)}`));
+    }
+  }
+  return lines;
+}
+
+function formatTask({ task, hosts }: Dict): string[] {
+  const results = Object.entries(isDict(hosts) ? hosts : {});
+  return [
+    '',
+    heading(`TASK [${nameOf(task)}]`),
+    ...results.flatMap(([host, result]) => {
+      if (!isDict(result)) return [];
+      const items = dicts(result.results);
+      if (items.length === 0) return formatResult(host, result);
+      return items.flatMap((item) =>
+        formatResult(
+          host,
+          item,
+          linesOf(item._ansible_item_label ?? item.item)
+            .join(' ')
+            .trim()
+        )
+      );
+    }),
+  ];
+}
+
+const COUNTS: [string, string, (text: string) => string][] = [
+  ['ok', 'ok', green],
+  ['changed', 'changed', lightYellow],
+  ['unreachable', 'unreachable', red],
+  ['failed', 'failures', red],
+  ['skipped', 'skipped', cyan],
+  ['rescued', 'rescued', lightYellow],
+  ['ignored', 'ignored', cyan],
+];
+
+export function formatPlaybook(id: string, { plays, stats }: PlaybookReturn): string {
+  const failed = Object.values(stats).some(
+    (host) => isDict(host) && (Number(host.failures) > 0 || Number(host.unreachable) > 0)
+  );
+  const lines = [`${(failed ? red : green)(clean(id))}:`];
+  plays.forEach((play) => {
+    const tasks = dicts(play.tasks);
+    lines.push('', heading(`PLAY [${nameOf(play.play)}]`));
+    if (tasks.length === 0) {
+      lines.push(lightYellow('Nothing ran. The play may not include this minion (hosts: all).'));
+    }
+    lines.push(...tasks.flatMap(formatTask));
+  });
+  lines.push('', heading('PLAY RECAP'));
+  Object.entries(stats).forEach(([host, counts]) => {
+    if (!isDict(counts)) return;
+    const shown = COUNTS.map(([label, key, color]) => {
+      const count = Number(counts[key] ?? 0);
+      return count > 0 ? color(`${label}=${count}`) : `${label}=${count}`;
+    });
+    lines.push(`${clean(host)} : ${shown.join('  ')}`);
+  });
+  return lines.join('\n');
+}

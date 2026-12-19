@@ -7,6 +7,7 @@ import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 
 import { runPath } from '../run/form.ts';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
+import { playbookFromPath } from '../playbooks/runPlaybook.ts';
 import { commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
 
 /** Lets a past job be run again, retried where it didn't succeed, or saved. */
@@ -16,6 +17,7 @@ export default function JobActions({ job }: { job: JobDetails }) {
   if (!command) return null;
 
   const retry = unsuccessfulMinions(job);
+  const playbook = command.fun === 'ansible.playbooks' ? playbookFromPath(command.args[0]) : null;
   return (
     <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
       <Button size="small" variant="outlined" component={Link} to={runPath(command)}>
@@ -29,6 +31,16 @@ export default function JobActions({ job }: { job: JobDetails }) {
           to={runPath({ ...command, tgt: retry.join(','), tgtType: 'list' })}
         >
           Retry {retry.length} unsuccessful…
+        </Button>
+      )}
+      {playbook && (
+        <Button
+          size="small"
+          variant="outlined"
+          component={Link}
+          to={`/playbook/${playbook.id}?version=${playbook.version}`}
+        >
+          Playbook version {playbook.version}
         </Button>
       )}
       <Button size="small" variant="outlined" onClick={() => setSaving(true)}>

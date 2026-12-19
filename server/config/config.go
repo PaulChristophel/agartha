@@ -24,6 +24,8 @@ type Config struct {
 	DB   DBOptions   `mapstructure:"db" yaml:"db"`
 	Salt SaltOptions `mapstructure:"salt" yaml:"salt"`
 	CAS  CASOptions  `mapstructure:"cas" yaml:"cas"`
+
+	Playbooks PlaybookOptions `mapstructure:"playbooks" yaml:"playbooks"`
 }
 
 func NewConfig() *Config {
@@ -89,6 +91,9 @@ func NewConfig() *Config {
 			ValidatePath: "/serviceValidate",
 			LoginPath:    "/login",
 			LogoutPath:   "/logout",
+		},
+		Playbooks: PlaybookOptions{
+			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "gitlab.com"},
 		},
 	}
 }

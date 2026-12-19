@@ -1,0 +1,460 @@
+package playbooks
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/PaulChristophel/agartha/server/httputil"
+	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+var errConflict = errors.New("the playbook changed in the meantime")
+
+// Playbook describes a stored playbook without its contents.
+type Playbook struct {
+	ID          uint      `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Shared      bool      `json:"shared"`
+	Owner       string    `json:"owner"`
+	Editable    bool      `json:"editable"`
+	Version     int       `json:"version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Detail is a playbook with one version of its contents.
+type Detail struct {
+	Playbook
+	ContentVersion int      `json:"content_version"`
+	Content        string   `json:"content"`
+	Checksum       string   `json:"checksum"`
+	Warnings       []string `json:"warnings"`
+}
+
+// Version describes one version of a playbook.
+type Version struct {
+	Version   int       `json:"version"`
+	Author    string    `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Input is what a client sends to create or change a playbook.
+type Input struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Shared      bool   `json:"shared"`
+	Content     string `json:"content"`
+	// Version is the latest version that the client knows. Only changes need it.
+	Version int `json:"version"`
+}
+
+// ImportInput names the file to download.
+type ImportInput struct {
+	URL string `json:"url" example:"https://github.com/owner/repository/blob/main/site.yml"`
+}
+
+// Imported is a downloaded playbook, which isn't stored yet.
+type Imported struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+type handler struct {
+	database *gorm.DB
+	importer importer
+}
+
+// list retrieves the caller's playbooks and the shared ones.
+//
+// @Summary List playbooks.
+// @Description Returns the caller's own playbooks and those that other users share, ordered by name.
+// @Tags Playbooks
+// @Produce json
+// @Success 200 {array} Playbook
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks [get]
+// @Security Bearer
+func (h handler) list(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	var stored []model.Playbook
+	err := h.database.WithContext(c.Request.Context()).
+		Preload("User").
+		Where("user_id = ? OR shared", user.ID).
+		Order("lower(name), id").
+		Find(&stored).Error
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
+	playbooks := make([]Playbook, len(stored))
+	for i, playbook := range stored {
+		playbooks[i] = toPlaybook(playbook, user)
+	}
+	c.JSON(http.StatusOK, playbooks)
+}
+
+// detail retrieves a playbook with its contents.
+//
+// @Summary Get a playbook.
+// @Description Returns a playbook with its latest contents, or with those of the requested version.
+// @Tags Playbooks
+// @Produce json
+// @Param id path int true "Playbook ID"
+// @Param version query int false "Version, the latest by default"
+// @Success 200 {object} Detail
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 404 {object} httputil.HTTPError404
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks/{id} [get]
+// @Security Bearer
+func (h handler) detail(c *gin.Context) {
+	user, playbook, ok := h.find(c)
+	if !ok {
+		return
+	}
+	number := playbook.Version
+	if requested := c.Query("version"); requested != "" {
+		var err error
+		if number, err = strconv.Atoi(requested); err != nil {
+			httputil.NewError(c, http.StatusNotFound, "Playbook version not found.")
+			return
+		}
+	}
+	var version model.PlaybookVersion
+	err := h.database.WithContext(c.Request.Context()).
+		Where("playbook_id = ? AND version = ?", playbook.ID, number).
+		First(&version).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httputil.NewError(c, http.StatusNotFound, "Playbook version not found.")
+		return
+	}
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(http.StatusOK, toDetail(playbook, version, user))
+}
+
+// versions lists the versions of a playbook.
+//
+// @Summary List the versions of a playbook.
+// @Description Returns who saved each version and when, latest first.
+// @Tags Playbooks
+// @Produce json
+// @Param id path int true "Playbook ID"
+// @Success 200 {array} Version
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 404 {object} httputil.HTTPError404
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks/{id}/versions [get]
+// @Security Bearer
+func (h handler) versions(c *gin.Context) {
+	_, playbook, ok := h.find(c)
+	if !ok {
+		return
+	}
+	var stored []model.PlaybookVersion
+	err := h.database.WithContext(c.Request.Context()).
+		Preload("User").
+		Select("playbook_id", "version", "user_id", "created_at").
+		Where("playbook_id = ?", playbook.ID).
+		Order("version DESC").
+		Find(&stored).Error
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	versions := make([]Version, len(stored))
+	for i, version := range stored {
+		versions[i] = Version{Version: version.Version, Author: version.User.Username, CreatedAt: version.CreatedAt}
+	}
+	c.JSON(http.StatusOK, versions)
+}
+
+// create stores a playbook.
+//
+// @Summary Store a playbook.
+// @Description Stores a single-file Ansible playbook as version 1. It does not run the playbook.
+// @Tags Playbooks
+// @Accept json
+// @Produce json
+// @Param playbook body Input true "Playbook"
+// @Success 201 {object} Detail
+// @Failure 400 {object} httputil.HTTPError400
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks [post]
+// @Security Bearer
+func (h handler) create(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	input, ok := bindInput(c)
+	if !ok {
+		return
+	}
+	playbook := model.Playbook{
+		Name: input.Name, Description: input.Description, Shared: input.Shared, UserID: user.ID, Version: 1,
+	}
+	version := model.PlaybookVersion{Version: 1, Content: input.Content, UserID: user.ID}
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("User").Create(&playbook).Error; err != nil {
+			return err
+		}
+		version.PlaybookID = playbook.ID
+		return tx.Omit("User", "Playbook").Create(&version).Error
+	})
+	if err != nil {
+		fail(c, "create", err)
+		return
+	}
+	playbook.User = user
+	c.JSON(http.StatusCreated, toDetail(playbook, version, user))
+}
+
+// update changes a playbook.
+//
+// @Summary Change a playbook.
+// @Description Stores changed contents as a new version. Only the owner can change a playbook. Superusers can also change shared ones. The request fails when the playbook has a newer version than the one given.
+// @Tags Playbooks
+// @Accept json
+// @Produce json
+// @Param id path int true "Playbook ID"
+// @Param playbook body Input true "Playbook with the latest known version"
+// @Success 200 {object} Detail
+// @Failure 400 {object} httputil.HTTPError400
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 404 {object} httputil.HTTPError404
+// @Failure 409 {object} map[string]any
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks/{id} [put]
+// @Security Bearer
+func (h handler) update(c *gin.Context) {
+	user, playbook, ok := h.findEditable(c)
+	if !ok {
+		return
+	}
+	input, ok := bindInput(c)
+	if !ok {
+		return
+	}
+	var version model.PlaybookVersion
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("playbook_id = ? AND version = ?", playbook.ID, playbook.Version).First(&version).Error; err != nil {
+			return err
+		}
+		playbook.Name, playbook.Description, playbook.Shared = input.Name, input.Description, input.Shared
+		changed := version.Content != input.Content
+		if changed {
+			playbook.Version++
+		}
+		result := tx.Model(&playbook).
+			Where("version = ?", input.Version).
+			Select("Name", "Description", "Shared", "Version", "UpdatedAt").
+			Updates(&playbook)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errConflict
+		}
+		if !changed {
+			return nil
+		}
+		version = model.PlaybookVersion{PlaybookID: playbook.ID, Version: playbook.Version, Content: input.Content, UserID: user.ID}
+		return tx.Omit("User", "Playbook").Create(&version).Error
+	})
+	if errors.Is(err, errConflict) {
+		httputil.NewError(c, http.StatusConflict, "Someone else saved a newer version. Reload the page to see it.")
+		return
+	}
+	if err != nil {
+		fail(c, "update", err)
+		return
+	}
+	c.JSON(http.StatusOK, toDetail(playbook, version, user))
+}
+
+// remove deletes a playbook.
+//
+// @Summary Delete a playbook.
+// @Description Deletes a playbook with all versions. Only the owner can delete a playbook. Superusers can also delete shared ones.
+// @Tags Playbooks
+// @Param id path int true "Playbook ID"
+// @Success 204
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Failure 404 {object} httputil.HTTPError404
+// @Failure 500 {object} httputil.HTTPError500
+// @Router /api/v1/playbooks/{id} [delete]
+// @Security Bearer
+func (h handler) remove(c *gin.Context) {
+	_, playbook, ok := h.findEditable(c)
+	if !ok {
+		return
+	}
+	if err := h.database.WithContext(c.Request.Context()).Delete(&model.Playbook{}, playbook.ID).Error; err != nil {
+		fail(c, "delete", err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// importURL downloads a playbook.
+//
+// @Summary Download a playbook.
+// @Description Downloads a playbook from an allowed Git host and returns it without storing it.
+// @Tags Playbooks
+// @Accept json
+// @Produce json
+// @Param source body ImportInput true "File to download"
+// @Success 200 {object} Imported
+// @Failure 400 {object} httputil.HTTPError400
+// @Failure 401 {object} httputil.HTTPError401
+// @Failure 403 {object} httputil.HTTPError403
+// @Router /api/v1/playbooks/import [post]
+// @Security Bearer
+func (h handler) importURL(c *gin.Context) {
+	var input ImportInput
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The address is not valid.")
+		return
+	}
+	name, content, err := h.importer.download(c.Request.Context(), input.URL)
+	if err != nil {
+		httputil.NewError(c, http.StatusBadRequest, sentence(err))
+		return
+	}
+	c.JSON(http.StatusOK, Imported{Name: name, Content: content})
+}
+
+// find loads the requested playbook. One that the caller can't see looks like a missing one.
+func (h handler) find(c *gin.Context) (model.AuthUser, model.Playbook, bool) {
+	var playbook model.Playbook
+	user, ok := currentUser(c)
+	if !ok {
+		return user, playbook, false
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
+	if err == nil {
+		err = h.database.WithContext(c.Request.Context()).
+			Preload("User").
+			Where("user_id = ? OR shared", user.ID).
+			First(&playbook, id).Error
+	} else {
+		err = gorm.ErrRecordNotFound
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httputil.NewError(c, http.StatusNotFound, "Playbook not found.")
+		return user, playbook, false
+	}
+	if err != nil {
+		fail(c, "load", err)
+		return user, playbook, false
+	}
+	return user, playbook, true
+}
+
+func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Playbook, bool) {
+	user, playbook, ok := h.find(c)
+	if ok && !canEdit(playbook, user) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner can change this playbook.")
+		return user, playbook, false
+	}
+	return user, playbook, ok
+}
+
+func canEdit(playbook model.Playbook, user model.AuthUser) bool {
+	return playbook.UserID == user.ID || (playbook.Shared && user.IsSuperuser)
+}
+
+func currentUser(c *gin.Context) (model.AuthUser, bool) {
+	user, ok := middleware.AuthenticatedUser(c)
+	if !ok {
+		httputil.NewError(c, http.StatusUnauthorized, "User authorization context is missing.")
+	}
+	return user, ok
+}
+
+func bindInput(c *gin.Context) (Input, bool) {
+	var input Input
+	// JSON escapes can make the content several times larger.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4*maxContentSize)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The playbook is too large or the request is not valid JSON.")
+		return input, false
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	input.Description = strings.TrimSpace(input.Description)
+	if input.Name == "" {
+		httputil.NewError(c, http.StatusBadRequest, "A name is required.")
+		return input, false
+	}
+	if utf8.RuneCountInString(input.Name) > 255 {
+		httputil.NewError(c, http.StatusBadRequest, "The name can't be longer than 255 characters.")
+		return input, false
+	}
+	if _, err := parse(input.Content); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, sentence(err))
+		return input, false
+	}
+	return input, true
+}
+
+func toPlaybook(playbook model.Playbook, user model.AuthUser) Playbook {
+	return Playbook{
+		ID:          playbook.ID,
+		Name:        playbook.Name,
+		Description: playbook.Description,
+		Shared:      playbook.Shared,
+		Owner:       playbook.User.Username,
+		Editable:    canEdit(playbook, user),
+		Version:     playbook.Version,
+		CreatedAt:   playbook.CreatedAt,
+		UpdatedAt:   playbook.UpdatedAt,
+	}
+}
+
+func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model.AuthUser) Detail {
+	checksum := sha256.Sum256([]byte(version.Content))
+	return Detail{
+		Playbook:       toPlaybook(playbook, user),
+		ContentVersion: version.Version,
+		Content:        version.Content,
+		Checksum:       hex.EncodeToString(checksum[:]),
+		Warnings:       warnings(version.Content),
+	}
+}
+
+func sentence(err error) string {
+	message := err.Error()
+	return strings.ToUpper(message[:1]) + message[1:] + "."
+}
+
+func fail(c *gin.Context, action string, err error) {
+	logger.GetLogger().Error("Failed to "+action+" playbooks", zap.Error(err))
+	httputil.NewError(c, http.StatusInternalServerError, "Failed to "+action+" playbooks.")
+}

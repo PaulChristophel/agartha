@@ -36,6 +36,12 @@ export const queryKeys = {
   savedJobs: {
     all: () => ['saved-jobs'] as const,
   },
+  playbooks: {
+    all: () => ['playbooks'] as const,
+    list: () => ['playbooks', 'list'] as const,
+    detail: (id: string, version: string | null) => ['playbooks', 'detail', id, version] as const,
+    versions: (id: number) => ['playbooks', 'versions', id] as const,
+  },
   saltEvents: {
     all: () => ['salt-events'] as const,
     detail: (id: number) => ['salt-events', id] as const,

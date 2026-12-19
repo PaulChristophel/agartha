@@ -50,6 +50,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_minion'),
   },
   {
+    title: 'playbooks',
+    path: '/playbooks',
+    icon: icon('ic_playbook'),
+  },
+  {
     title: 'returns',
     path: '/returns',
     icon: icon('ic_return'),

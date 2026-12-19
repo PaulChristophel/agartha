@@ -101,6 +101,13 @@ func MigrateJSONB(options config.SaltDBTables) error {
 			return err
 		}
 
+		// Configure Playbooks
+		err = DB.AutoMigrate(&agartha.Playbook{}, &agartha.PlaybookVersion{})
+		if err != nil {
+			log.Printf("Error during migration: %v", err)
+			return err
+		}
+
 		// Configure UserSettings
 		err = DB.AutoMigrate(&agartha.UserSettings{})
 		if err != nil {
