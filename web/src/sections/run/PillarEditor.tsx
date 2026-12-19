@@ -5,11 +5,10 @@ import CodeMirror from '@uiw/react-codemirror';
 interface PillarEditorProps {
   value: string;
   onChange: (value: string) => void;
-  onBlur: () => void;
 }
 
-export default function PillarEditor({ value, onChange, onBlur }: PillarEditorProps) {
+export default function PillarEditor({ value, onChange }: PillarEditorProps) {
   const language = value.trim().startsWith('{') || value.trim().startsWith('[') ? json() : yaml();
 
-  return <CodeMirror value={value} extensions={[language]} onChange={onChange} onBlur={onBlur} />;
+  return <CodeMirror value={value} minHeight="120px" extensions={[language]} onChange={onChange} />;
 }

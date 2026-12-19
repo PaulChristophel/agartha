@@ -1,11 +1,4 @@
-import { dump } from 'js-yaml';
-import { keymap } from '@codemirror/view';
-import { yaml } from '@codemirror/lang-yaml';
-import CodeMirror from '@uiw/react-codemirror';
-import { foldKeymap } from '@codemirror/language';
 import React, { useState, useEffect } from 'react';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
@@ -21,6 +14,9 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 import useConformity from 'src/hooks/conformity/useConformity.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { formatState } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface ConformityDetailsPageParams extends Record<string, string | undefined> {
   id: string;
@@ -233,17 +229,7 @@ const ConformityDetailsPage: React.FC = () => {
                   </AccordionSummary>
 
                   <AccordionDetails>
-                    <CodeMirror
-                      value={dump(data)}
-                      extensions={[
-                        yaml(),
-                        keymap.of([...foldKeymap, ...searchKeymap]),
-                        autocompletion(),
-                        search({ top: true }),
-                      ]}
-                      theme="dark"
-                      readOnly
-                    />
+                    <SaltOutput output={formatState(key, { ...data })} data={data} />
                   </AccordionDetails>
                 </Accordion>
               );

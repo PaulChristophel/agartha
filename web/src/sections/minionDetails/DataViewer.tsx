@@ -1,29 +1,15 @@
 import React from 'react';
-import { keymap } from '@codemirror/view';
-import { yaml } from '@codemirror/lang-yaml';
-import CodeMirror from '@uiw/react-codemirror';
-import { autocompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
+
+import { formatNested } from 'src/utils/saltOutput.ts';
+
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface DataViewerComponentProps {
-  data: string;
+  data: unknown;
 }
 
 const DataViewer: React.FC<DataViewerComponentProps> = ({ data }) => (
-  <CodeMirror
-    value={data}
-    maxHeight="1024px"
-    extensions={[
-      yaml(),
-      keymap.of([...searchKeymap]),
-      autocompletion(),
-      search({
-        top: true, // position search bar at the top
-      }),
-    ]}
-    theme="dark"
-    readOnly
-  />
+  <SaltOutput output={formatNested(data)} data={data} />
 );
 
 export default DataViewer;

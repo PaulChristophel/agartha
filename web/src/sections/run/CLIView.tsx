@@ -3,26 +3,235 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import React, { useRef, useEffect } from 'react';
 
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+
+import { ANSI_COLORS } from 'src/utils/saltOutput.ts';
+
+import { apiClient } from 'src/api/client.ts';
+
+import { handleRun } from './handleRun.ts';
+import { isBackgroundBatch } from './command.ts';
+import { completeWord, parseCommandLine } from './cli.ts';
+
+const PROMPT = '$ ';
+
+async function fetchCompletions() {
+  const [minions, functions] = await Promise.allSettled([
+    apiClient.get<{ results: { minion_id: string }[] }>('/api/v1/salt_minion', {
+      params: { page: 1, per_page: 1000, load_grains: false, load_pillar: false },
+    }),
+    apiClient.get<{ results: string[] }>('/api/v1/salt_return/fun', {
+      params: { page: 1, per_page: 1000 },
+    }),
+  ]);
+  return {
+    minions:
+      minions.status === 'fulfilled'
+        ? minions.value.data.results.map((minion) => minion.minion_id)
+        : [],
+    functions: functions.status === 'fulfilled' ? functions.value.data.results : [],
+  };
+}
+
+const commonPrefix = (words: string[]) =>
+  words.reduce((prefix, word) => {
+    let length = 0;
+    while (length < prefix.length && prefix[length] === word[length]) length += 1;
+    return prefix.slice(0, length);
+  });
+
+/** Connects a small line editor to the terminal. Returns a function that disconnects it. */
+function attachShell(terminal: Terminal) {
+  const history: string[] = [];
+  let historyIndex = 0;
+  let line = '';
+  let cursor = 0;
+  let running = 0;
+  let commands = 0;
+  let disposed = false;
+  let completions = { minions: [] as string[], functions: [] as string[] };
+
+  void fetchCompletions().then((result) => {
+    completions = result;
+  });
+
+  const prompt = () => terminal.write(`${PROMPT}${line}`);
+
+  const rowsOf = (length: number) => Math.floor((PROMPT.length + length) / terminal.cols);
+
+  const redraw = (nextLine: string, nextCursor: number) => {
+    const up = rowsOf(cursor);
+    line = nextLine;
+    cursor = nextCursor;
+    let output = `${up > 0 ? `\x1b[${up}A` : ''}\r\x1b[J${PROMPT}${line}`;
+    // A full last row leaves the cursor pending on that row, so move it on explicitly.
+    if ((PROMPT.length + line.length) % terminal.cols === 0) output += '\r\n';
+    const back = rowsOf(line.length) - rowsOf(cursor);
+    if (back > 0) output += `\x1b[${back}A`;
+    const column = (PROMPT.length + cursor) % terminal.cols;
+    output += `\r${column > 0 ? `\x1b[${column}C` : ''}`;
+    terminal.write(output);
+  };
+
+  const insert = (text: string) =>
+    redraw(line.slice(0, cursor) + text + line.slice(cursor), cursor + text.length);
+
+  const execute = async (text: string) => {
+    commands += 1;
+    const id = commands;
+    running = id;
+    let output: string;
+    try {
+      const command = parseCommandLine(text);
+      if (isBackgroundBatch(command)) {
+        terminal.writeln('Running as a background batch. Press Ctrl+C to stop waiting for it.');
+      }
+      ({ output } = await handleRun(command));
+    } catch (error) {
+      output = `\x1b[31m${error instanceof Error ? error.message : 'The command failed.'}\x1b[0m`;
+    }
+    // Ctrl+C returns to the prompt while the job carries on, so drop output that arrives later.
+    if (disposed || running !== id) return;
+    running = 0;
+    terminal.writeln(output.trimEnd());
+    prompt();
+  };
+
+  const submit = () => {
+    redraw(line, line.length);
+    terminal.write('\r\n');
+    const text = line.trim();
+    line = '';
+    cursor = 0;
+    if (text && history.at(-1) !== text) history.push(text);
+    historyIndex = history.length;
+    if (text === 'clear') terminal.clear();
+    if (!text || text === 'clear') prompt();
+    else void execute(text);
+  };
+
+  const complete = () => {
+    const { word, candidates } = completeWord(
+      line.slice(0, cursor),
+      completions.minions,
+      completions.functions
+    );
+    if (candidates.length === 0) return;
+    const suffix = commonPrefix(candidates).slice(word.length);
+    if (candidates.length === 1) {
+      insert(`${suffix} `);
+    } else if (suffix) {
+      insert(suffix);
+    } else {
+      const position = cursor;
+      redraw(line, line.length);
+      const more = candidates.length > 50 ? `  (+${candidates.length - 50} more)` : '';
+      terminal.write(`\r\n${candidates.slice(0, 50).join('  ')}${more}\r\n`);
+      cursor = 0;
+      redraw(line, position);
+    }
+  };
+
+  const recall = (step: number) => {
+    historyIndex = Math.min(Math.max(historyIndex + step, 0), history.length);
+    const recalled = history[historyIndex] ?? '';
+    redraw(recalled, recalled.length);
+  };
+
+  const keys: Record<string, () => void> = {
+    '\r': submit,
+    '\t': complete,
+    '\x7f': () => {
+      if (cursor > 0) redraw(line.slice(0, cursor - 1) + line.slice(cursor), cursor - 1);
+    },
+    '\x1b[3~': () => redraw(line.slice(0, cursor) + line.slice(cursor + 1), cursor),
+    '\x1b[A': () => recall(-1),
+    '\x1b[B': () => recall(1),
+    '\x1b[C': () => redraw(line, Math.min(cursor + 1, line.length)),
+    '\x1b[D': () => redraw(line, Math.max(cursor - 1, 0)),
+    '\x1b[H': () => redraw(line, 0),
+    '\x1b[F': () => redraw(line, line.length),
+    '\x01': () => redraw(line, 0),
+    '\x05': () => redraw(line, line.length),
+    '\x15': () => redraw(line.slice(cursor), 0),
+  };
+
+  terminal.writeln("Type a salt command, for example: salt '*' test.ping");
+  terminal.writeln(
+    'Tab completes minions, functions and options. Use --client= for other clients.'
+  );
+  prompt();
+
+  const subscription = terminal.onData((data) => {
+    if (data === '\x03') {
+      redraw(line, line.length);
+      running = 0;
+      line = '';
+      cursor = 0;
+      terminal.write('^C\r\n');
+      prompt();
+    } else if (running) {
+      // Input is ignored until the command returns.
+    } else if (Object.hasOwn(keys, data)) {
+      keys[data]();
+    } else if (!data.startsWith('\x1b')) {
+      // Pasted line breaks become spaces, so that a paste never runs a command by itself.
+      const text = data.replace(/[\r\n\t]+/g, ' ').replace(/\p{Cc}/gu, '');
+      if (text) insert(text);
+    }
+  });
+
+  return () => {
+    disposed = true;
+    subscription.dispose();
+  };
+}
+
 const CLIView: React.FC = () => {
-  const terminalRef = useRef<HTMLDivElement>(null);
-  const terminal = useRef<Terminal | null>(null);
-  const fitAddon = useRef(new FitAddon());
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (terminalRef.current) {
-      terminal.current = new Terminal({
-        cursorBlink: true,
-        theme: {
-          background: '#000000',
-        },
-      });
-      terminal.current.loadAddon(fitAddon.current);
-      terminal.current.open(terminalRef.current);
-      fitAddon.current.fit();
-    }
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    const terminal = new Terminal({
+      cursorBlink: true,
+      convertEol: true,
+      theme: {
+        background: '#000000',
+        foreground: '#e5e5e5',
+        red: ANSI_COLORS['0;31'],
+        green: ANSI_COLORS['0;32'],
+        cyan: ANSI_COLORS['0;36'],
+        brightRed: ANSI_COLORS['0;1;31'],
+        brightYellow: ANSI_COLORS['0;1;33'],
+      },
+    });
+    const fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(container);
+    fitAddon.fit();
+    const detach = attachShell(terminal);
+    terminal.focus();
+
+    const observer = new ResizeObserver(() => fitAddon.fit());
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      detach();
+      terminal.dispose();
+    };
   }, []);
 
-  return <div ref={terminalRef} style={{ height: '500px', width: '100%' }} />;
+  return (
+    <>
+      <Box ref={containerRef} sx={{ height: 500, width: '100%', bgcolor: '#000' }} />
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        Ctrl+C returns to the prompt. It does not stop a job that has already started.
+      </Typography>
+    </>
+  );
 };
 
 export default CLIView;

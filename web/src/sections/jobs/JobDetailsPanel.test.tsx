@@ -44,12 +44,12 @@ it('keeps unknown counts distinct, filters returns locally, and preserves result
   expect(screen.queryByText('alpha')).not.toBeInTheDocument();
   expect(screen.getByText('beta')).toBeInTheDocument();
   await user.click(screen.getByText('Return', { exact: true }));
-  expect(await screen.findByText('"failed"')).toBeInTheDocument();
+  expect(await screen.findByText('failed')).toBeInTheDocument();
   expect(api.get).toHaveBeenCalledTimes(1);
   api.get.mockRejectedValue(new Error('offline'));
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(
     await screen.findByText('Could not refresh. Showing previously loaded results.')
   ).toBeInTheDocument();
-  expect(screen.getByText('beta')).toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: 'beta' })).toBeInTheDocument();
 });

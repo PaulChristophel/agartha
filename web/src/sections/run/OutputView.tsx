@@ -1,48 +1,63 @@
-import React, { lazy, Suspense } from 'react';
+import React from 'react';
+import { Link } from 'react-router-dom';
 
-import Fab from '@mui/material/Fab';
-import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
+import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+import LinearProgress from '@mui/material/LinearProgress';
 
-const OutputRenderer = lazy(() => import('./OutputRenderer.tsx'));
+import SaltOutput from 'src/components/SaltOutput.tsx';
 
-const OutputView: React.FC<{ output: string; clearOutput: () => void }> = ({
-  output,
-  clearOutput,
+export interface RunResult {
+  id: number;
+  command: string;
+  submittedAt: number;
+  status: 'running' | 'success' | 'error';
+  output: string;
+  jid?: string;
+}
+
+const OutputView: React.FC<{ results: RunResult[]; onClear: () => void }> = ({
+  results,
+  onClear,
 }) => {
-  const terminalStyle: React.CSSProperties = {
-    backgroundColor: '#002b36',
-    color: '#002b36',
-    padding: '10px',
-    borderRadius: '5px',
-    fontFamily: 'monospace',
-    fontSize: '14px',
-    height: '1024px',
-    maxHeight: '100%',
-    width: '100%',
-    overflow: 'auto',
-    position: 'relative',
-  };
+  if (results.length === 0) return null;
 
   return (
-    <div style={terminalStyle}>
-      {output && (
-        <Fab
-          color="primary"
-          aria-label="clear"
-          size="small"
-          style={{ float: 'right' }}
-          sx={{ marginLeft: 1 }}
-          onClick={clearOutput}
-        >
-          <DeleteSweepIcon />
-        </Fab>
-      )}
-      {output && (
-        <Suspense fallback={<pre>{output}</pre>}>
-          <OutputRenderer output={output} />
-        </Suspense>
-      )}
-    </div>
+    <Box sx={{ p: 3, borderRadius: 1, border: '1px solid #444', width: '100%', minWidth: 0 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+        <Typography variant="h5">Results</Typography>
+        <Button onClick={onClear}>Clear</Button>
+      </Box>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {results.map((result) => (
+          <Box key={result.id} sx={{ minWidth: 0 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 1 }}>
+              <Typography
+                component="code"
+                sx={{ fontFamily: 'monospace', fontSize: 14, wordBreak: 'break-word' }}
+              >
+                {result.command}
+              </Typography>
+              {result.jid && (
+                <Button
+                  size="small"
+                  component={Link}
+                  to={`/job/${encodeURIComponent(result.jid)}`}
+                  state={{ submittedAt: result.submittedAt }}
+                >
+                  View job {result.jid}
+                </Button>
+              )}
+            </Box>
+            {result.status === 'running' && <LinearProgress aria-label="Waiting for results" />}
+            {result.status === 'error' && <Alert severity="error">{result.output}</Alert>}
+            {result.status === 'success' && <SaltOutput output={result.output} />}
+          </Box>
+        ))}
+      </Box>
+    </Box>
   );
 };
 
