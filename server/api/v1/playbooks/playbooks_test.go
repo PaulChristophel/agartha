@@ -201,6 +201,47 @@ func TestProject(t *testing.T) {
 	require.ErrorContains(t, err, "not a valid zip archive")
 }
 
+func TestChangeProjectFiles(t *testing.T) {
+	text := func(value string) *string { return &value }
+	original := &project{files: map[string]projectFile{
+		"site.yml":          {data: []byte(oldYAML)},
+		"hello.sh":          {data: []byte("#!/bin/sh\n"), executable: true},
+		"roles/web/old.txt": {data: []byte("x")},
+	}}
+	archive, err := original.pack()
+	require.NoError(t, err)
+
+	input := Input{Archive: archive, Entry: "site.yml", Changes: map[string]*string{
+		"site.yml":          text(newYAML),
+		"hello.sh":          text("echo changed\n"),
+		"roles/web/old.txt": nil,
+		"roles/web/new.sh":  text("#!/bin/sh\n"),
+		"group_vars/é.yml":  text(""),
+	}}
+	require.NoError(t, input.normalize())
+	require.Equal(t, newYAML, input.Content)
+	changed, err := readProject(input.Archive, false, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"group_vars/é.yml", "hello.sh", "roles/web/new.sh", "site.yml"}, changed.names())
+	require.Equal(t, projectFile{data: []byte("echo changed\n"), executable: true}, changed.files["hello.sh"])
+	require.True(t, changed.files["roles/web/new.sh"].executable)
+	require.False(t, changed.files["site.yml"].executable)
+
+	for message, changes := range map[string]map[string]*string{
+		"can't be used as a file name":        {"../x": text("")},
+		"\"/etc/x\" can't be used":            {"/etc/x": text("")},
+		"\".git/config\" can't be used":       {".git/config": text("")},
+		"hello.sh can't be both":              {"hello.sh/x": text("")},
+		"roles can't be both":                 {"roles": text("")},
+		"choose a playbook from the project":  {"site.yml": nil},
+		"site.yml: a playbook must be a list": {"site.yml": text("a: b")},
+		"the project is larger than 10 MB":    {"big": text(strings.Repeat("0", maxProjectSize))},
+	} {
+		input := Input{Archive: archive, Entry: "site.yml", Changes: changes}
+		require.ErrorContains(t, input.normalize(), message)
+	}
+}
+
 // zipFile makes an archive. Names that end in @ become symbolic links.
 func zipFile(t *testing.T, files map[string]string) []byte {
 	t.Helper()
