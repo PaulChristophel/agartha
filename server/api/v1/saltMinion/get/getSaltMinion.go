@@ -222,6 +222,8 @@ func GetSaltMinion(c *gin.Context) {
 		return
 	}
 	if validatedOrderBy.SQL != "" {
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		validatedOrderBy.SQL += ", minion_id"
 		baseQuery = baseQuery.Clauses(clause.OrderBy{Expression: validatedOrderBy})
 		log.Debug("Applied order_by", zap.String("order_by", validatedOrderBy.SQL))
 	} else {

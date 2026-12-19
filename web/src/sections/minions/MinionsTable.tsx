@@ -274,7 +274,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
               {grainEntries.map(([key]) => (
                 <TableCell key={key}>
                   <TableSortLabel
-                    active={queryParams.order_by?.startsWith(`grains.${key}`)}
+                    active={queryParams.order_by?.startsWith(`grains.${key} `)}
                     direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
                     onClick={() => handleRequestSort(`grains.${key}`)}
                   >
@@ -285,7 +285,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
               {pillarEntries.map(([key]) => (
                 <TableCell key={key}>
                   <TableSortLabel
-                    active={queryParams.order_by?.startsWith(`pillar.${key}`)}
+                    active={queryParams.order_by?.startsWith(`pillar.${key} `)}
                     direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
                     onClick={() => handleRequestSort(`pillar.${key}`)}
                   >

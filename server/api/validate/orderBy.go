@@ -60,7 +60,8 @@ func OrderBy(orderBy string, validColumns []string, jsonCol string, jsonPath []s
 // OrderByJSONColumns validates SQL columns and selected JSON paths across multiple JSONB columns.
 // JSON fields use a qualified order_by name such as "grains.os" or "pillar.role". Paths from
 // defaultJSONColumn may also use their legacy unqualified leaf name for backward compatibility.
-// JSON paths come from the request and are returned as bound parameters.
+// JSON paths come from the request and are returned as bound parameters. Rows without the value
+// sort last in both directions.
 func OrderByJSONColumns(
 	orderBy string,
 	validColumns []string,
@@ -111,7 +112,7 @@ func OrderByJSONColumns(
 		if validColumnsMap[colName] {
 			validatedColumns = append(validatedColumns, colName+" "+sortDirection)
 		} else if expression, ok := jsonOrderExpressions[colName]; ok {
-			validatedColumns = append(validatedColumns, expression.SQL+" "+sortDirection)
+			validatedColumns = append(validatedColumns, expression.SQL+" "+sortDirection+" NULLS LAST")
 			vars = append(vars, expression.Vars...)
 		} else {
 			return clause.Expr{}, fmt.Errorf("invalid column name '%s'. Valid columns: %v", colName, validColumns)
