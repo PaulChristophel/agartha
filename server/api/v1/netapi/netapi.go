@@ -137,6 +137,13 @@ func proxy(c *gin.Context, target, repl string, modifyResponse func(*http.Respon
 		}
 	}
 
+	// Salt answers when the job finishes, which can take longer than the server's write timeout.
+	// Hitting that timeout drops the connection without a response, and browsers then resend the
+	// request, which runs the command twice.
+	if err := http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{}); err != nil {
+		logger.GetLogger().Sugar().Warnf("Could not lift the write deadline for a Salt request: %v", err)
+	}
+
 	// Forward the request to the proxy
 	proxy.ServeHTTP(c.Writer, c.Request)
 }
