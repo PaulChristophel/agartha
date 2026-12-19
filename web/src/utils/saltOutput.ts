@@ -37,6 +37,7 @@ export function scalar(value: unknown): string {
 
 function nestedLines(value: unknown, indent: number, prefix: string, out: string[]): string[] {
   const pad = ' '.repeat(indent);
+  if (value === '') return out; // Salt prints nothing for an empty string
   if (typeof value === 'string') {
     clean(value)
       .replace(/\n$/, '')
