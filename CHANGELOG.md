@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.0](https://github.com/PaulChristophel/agartha/compare/v0.21.0...v0.22.0) (2026-12-19)
+
+
+### Features
+
+* add a Salt CLI console and Salt-style output ([ad1c3cb](https://github.com/PaulChristophel/agartha/commit/ad1c3cb9fce3cdfe4ce6121b03b6a70df15aa118))
+* add a Salt CLI console and Salt-style output ([f2869bd](https://github.com/PaulChristophel/agartha/commit/f2869bda56dd2da7b5d49ffb0269ec36f83944ab))
+
 ## [0.21.0](https://github.com/PaulChristophel/agartha/compare/v0.20.7...v0.21.0) (2026-12-19)
 
 
