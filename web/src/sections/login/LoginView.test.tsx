@@ -76,6 +76,17 @@ describe('LoginView', () => {
     expect(mocks.postSaltAuth).toHaveBeenCalledOnce();
   });
 
+  it('signs in when Enter is pressed', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    await user.type(screen.getByLabelText('Username'), 'alice');
+    await user.type(screen.getByLabelText('Password'), 'secret{Enter}');
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/'));
+    expect(mocks.login).toHaveBeenCalledOnce();
+  });
+
   it('shows a consistent error when authentication fails', async () => {
     const user = userEvent.setup();
     mocks.login.mockRejectedValue(new Error('Unauthorized'));

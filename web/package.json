@@ -33,7 +33,6 @@
     "@codemirror/view": "^6.44.3",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@iconify/react": "^6.0.5",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@mui/utils": "^9.6.0",

@@ -13,7 +13,9 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import { alpha, useTheme } from '@mui/material/styles';
+import Visibility from '@mui/icons-material/Visibility';
 import InputAdornment from '@mui/material/InputAdornment';
+import VisibilityOff from '@mui/icons-material/VisibilityOff';
 
 import { useRouter } from 'src/routes/hooks';
 
@@ -26,7 +28,6 @@ import { login, getSession, getAuthMethods } from 'src/api/auth.ts';
 import { Version, GetStartedURL, ForgotPasswordURL } from 'src/config.ts';
 
 import Logo from 'src/components/logo';
-import Iconify from 'src/components/iconify';
 
 const LoginView: React.FC = () => {
   const theme = useTheme();
@@ -47,7 +48,8 @@ const LoginView: React.FC = () => {
 
   const effectiveAuthMethod = selectedAuthMethod || authMethods[0] || '';
 
-  const handleClick = async () => {
+  const handleSubmit = async (event: React.SyntheticEvent) => {
+    event.preventDefault();
     const username = (document.querySelector('input[name="username"]') as HTMLInputElement).value;
     const password = (document.querySelector('input[name="password"]') as HTMLInputElement).value;
 
@@ -75,7 +77,7 @@ const LoginView: React.FC = () => {
   };
 
   const renderForm = (
-    <>
+    <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
         <TextField name="username" label="Username" />
 
@@ -87,8 +89,16 @@ const LoginView: React.FC = () => {
             input: {
               endAdornment: (
                 <InputAdornment position="end">
-                  <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
-                    <Iconify icon={showPassword ? 'eva:eye-fill' : 'eva:eye-off-fill'} />
+                  <IconButton
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword(!showPassword)}
+                    edge="end"
+                  >
+                    {showPassword ? (
+                      <Visibility fontSize="small" />
+                    ) : (
+                      <VisibilityOff fontSize="small" />
+                    )}
                   </IconButton>
                 </InputAdornment>
               ),
@@ -123,14 +133,7 @@ const LoginView: React.FC = () => {
         </Link>
       </Stack>
 
-      <Button
-        fullWidth
-        size="large"
-        type="submit"
-        variant="contained"
-        color="inherit"
-        onClick={handleClick}
-      >
+      <Button fullWidth size="large" type="submit" variant="contained" color="inherit">
         Login
       </Button>
       {loginError && (
@@ -138,7 +141,7 @@ const LoginView: React.FC = () => {
           {loginError}
         </Typography>
       )}
-    </>
+    </form>
   );
 
   return (
