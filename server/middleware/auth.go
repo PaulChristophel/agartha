@@ -20,6 +20,11 @@ const authUserContextKey = "auth_user"
 
 func AuthRequired(jwtSecret []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// APITokenAuth signed in the request.
+		if _, ok := APITokenName(c); ok {
+			c.Next()
+			return
+		}
 		authHeader := c.GetHeader("Authorization")
 		parts := strings.Fields(authHeader)
 		if len(parts) == 0 {

@@ -51,7 +51,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, callerID, false).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
 				mock.ExpectCommit()
 			},
@@ -63,7 +63,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), callerID, false).
+					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), callerID, false).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(4, time.Now(), time.Now()))
 				mock.ExpectCommit()
 			},
@@ -73,6 +73,11 @@ func TestSavedJobs(t *testing.T) {
 			name: "checks playbook options", method: http.MethodPost, path: "/saved_jobs",
 			body:       `{"name":"Site","playbook":{"playbook_id":12,"place":"minions","tgt":"*","tgtType":"glob","tags":"-e"}}`,
 			wantStatus: http.StatusBadRequest, wantBody: "Tags may only contain",
+		},
+		{
+			name: "checks the survey", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"survey":[{"variable":"x","label":"X","type":"text"},{"variable":"x","label":"Y","type":"text"}]}`,
+			wantStatus: http.StatusBadRequest, wantBody: "The variable x is asked twice.",
 		},
 		{
 			name: "requires a target", method: http.MethodPost, path: "/saved_jobs",

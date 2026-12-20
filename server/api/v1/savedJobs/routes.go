@@ -13,4 +13,5 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	rg.POST("/saved_jobs", h.create)
 	rg.PUT("/saved_jobs/:id", h.update)
 	rg.DELETE("/saved_jobs/:id", h.remove)
+	rg.POST("/saved_jobs/:id/resolve", h.resolve)
 }

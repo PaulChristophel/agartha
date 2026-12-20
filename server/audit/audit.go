@@ -53,6 +53,8 @@ var actions = map[string]string{
 	"POST /api/v1/saved_jobs":       "saved_job.create",
 	"PUT /api/v1/saved_jobs/:id":    "saved_job.update",
 	"DELETE /api/v1/saved_jobs/:id": "saved_job.delete",
+	// Filling in a survey runs nothing.
+	"POST /api/v1/saved_jobs/:id/resolve": "",
 
 	"POST /api/v1/runs":                  "playbook.run",
 	"POST /api/v1/runs/master/:run/stop": "playbook.stop",
@@ -64,6 +66,9 @@ var actions = map[string]string{
 	// The job records itself, as it does when its time comes.
 	"POST /api/v1/schedules/:id/run":  "",
 	"POST /api/v1/notifications/test": "notification.test",
+
+	"POST /api/v1/tokens":       "token.create",
+	"DELETE /api/v1/tokens/:id": "token.delete",
 
 	"POST /api/v1/salt_cache/":             "cache.create",
 	"DELETE /api/v1/salt_cache/uuid/:uuid": "cache.delete",
@@ -127,6 +132,9 @@ func Log(database *gorm.DB) gin.HandlerFunc {
 		if user, ok := middleware.AuthenticatedUser(c); ok {
 			record.SetUser(user.ID, user.Username)
 		}
+		if name, ok := middleware.APITokenName(c); ok {
+			record.entry.Details.Method = "API token " + name
+		}
 		c.Set(contextKey, record)
 
 		finished := false
@@ -183,6 +191,13 @@ func (r *Record) FailWith(status int, reason string) {
 }
 
 // SetUser names who sent the request.
+// SetAction replaces the action that the route names, for routes that do several things.
+func (r *Record) SetAction(action string) {
+	if r != nil {
+		r.entry.Action = action
+	}
+}
+
 func (r *Record) SetUser(id uint, username string) {
 	if r != nil {
 		r.entry.UserID, r.entry.Username = &id, username

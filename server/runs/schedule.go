@@ -11,6 +11,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/audit"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -154,7 +155,12 @@ func (s *Service) runSchedule(run model.JobRun) {
 		s.finish(run, model.RunFailed, "The account of the owner is disabled.")
 		return
 	}
-	job := Job{Name: schedule.Job.Name, Command: schedule.Job.Job, Playbook: schedule.Job.Playbook}
+	command, playbook, problem := survey.Apply(schedule.Job, schedule.Answers)
+	if problem != "" {
+		s.finish(run, model.RunFailed, "The answers of the schedule don't fit the survey of the job any more: "+problem)
+		return
+	}
+	job := Job{Name: schedule.Job.Name, Command: command, Playbook: playbook}
 	summary, payload := job.Name, map[string]any(nil)
 	if job.Playbook == nil {
 		payload = saltapi.Payload(job.Command)

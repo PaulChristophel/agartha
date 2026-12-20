@@ -130,7 +130,7 @@ describe('SavedJobsView', () => {
     expect(await screen.findByText('Site, version 3, on db*')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Run' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
-    expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs', { saved_job_id: 5 });
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs', { saved_job_id: 5, answers: {} });
     expect(await screen.findByText(finished.message, {}, { timeout: 3000 })).toBeInTheDocument();
   });
 

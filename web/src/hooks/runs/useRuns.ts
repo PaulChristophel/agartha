@@ -28,6 +28,8 @@ export interface Run {
   /** Empty until Salt started the job. */
   jid: string;
   on_master: boolean;
+  /** What ran, if the job was a playbook, with the survey answered. */
+  playbook: PlaybookJob | null;
   minions: string[];
   problems: { minion: string; message: string }[];
   message: string;
@@ -44,7 +46,9 @@ const POLL_INTERVAL = 1_000;
  * what it needs can take minutes. The server goes on with it if the page is closed.
  */
 export async function startRun(
-  input: { saved_job_id: number } | { name: string; playbook: PlaybookJob }
+  input:
+    | { saved_job_id: number; answers?: Record<string, unknown> }
+    | { name: string; playbook: PlaybookJob }
 ): Promise<Run> {
   let { data: run } = await apiClient.post<Run>(URL, input);
   while (run.state === 'starting') {
@@ -60,6 +64,12 @@ export async function startRun(
     }
   }
   return run;
+}
+
+/** Finds the run that started a Salt job, if Agartha started it for the caller. */
+export async function findRun(jid: string): Promise<Run | null> {
+  const { data } = await apiClient.get<Run[]>(URL, { params: { jid } });
+  return data[0] ?? null;
 }
 
 /** Stops a run on the master. Returns false if the master doesn’t run it, such as when it ended. */

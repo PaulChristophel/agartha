@@ -40,6 +40,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/authUser"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/userSettings"
+	"github.com/PaulChristophel/agartha/server/api/v1/tokens"
 	"github.com/PaulChristophel/agartha/server/api/v1/validate"
 
 	v2SaltCache "github.com/PaulChristophel/agartha/server/api/v2/saltCache"
@@ -260,12 +261,14 @@ func addServerRoutes(router *gin.Engine) {
 
 	grpV1 := router.Group(
 		"/api/v1",
+		middleware.APITokenAuth(db.DB),
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
 		audit.Log(db.DB),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
+	tokens.AddRoutes(grpV1, db.DB)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))

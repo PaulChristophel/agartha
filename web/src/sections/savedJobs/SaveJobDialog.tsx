@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 
+import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -22,8 +23,10 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { useSession } from 'src/api/session.ts';
 
 import type { RunCommand } from '../run/command.ts';
+import SurveyEditor from '../survey/SurveyEditor.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import { parseCommandLine, formatCommandLine } from '../run/cli.ts';
+import { newQuestion, type SurveyQuestion } from '../survey/survey.ts';
 
 interface SaveJobDialogProps {
   /** The command to save as a new job. */
@@ -54,6 +57,8 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
     job?.playbook ? job.playbook.version === 0 : playbook?.version === 0
   );
   const [lineError, setLineError] = useState('');
+  const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
+  const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const saveJob = useSaveJob();
   const fixed = playbook?.version || stored?.version || 0;
 
@@ -77,6 +82,11 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
           description,
           command: parsed,
           playbook: playbook ? { ...playbook, version: latest ? 0 : fixed } : null,
+          survey: questions.map((question) => ({
+            ...question,
+            label: question.label.trim(),
+            choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
+          })),
           shared,
         },
       },
@@ -85,7 +95,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   };
 
   return (
-    <Dialog open fullWidth maxWidth="sm" onClose={onClose}>
+    <Dialog open fullWidth maxWidth={surveyOpen ? 'md' : 'sm'} onClose={onClose}>
       <form onSubmit={submit}>
         <DialogTitle>{job && !copy ? 'Edit saved job' : 'Save job'}</DialogTitle>
         <DialogContent>
@@ -143,6 +153,29 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 }}
                 slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
               />
+            )}
+            {surveyOpen ? (
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  Survey
+                </Typography>
+                <SurveyEditor
+                  questions={questions}
+                  playbook={Boolean(playbook)}
+                  onChange={setQuestions}
+                />
+              </Box>
+            ) : (
+              <Button
+                size="small"
+                sx={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  setSurveyOpen(true);
+                  setQuestions([newQuestion()]);
+                }}
+              >
+                Ask for values when it runs…
+              </Button>
             )}
             <FormControlLabel
               control={

@@ -1,7 +1,7 @@
 import { apiClient, isApiError } from 'src/api/client.ts';
 
-import { formatReturn } from './formatReturn.ts';
 import { buildPayload, type RunCommand } from './command.ts';
+import { formatReturn, failedMinions } from './formatReturn.ts';
 
 // Salt only answers when all minions did or when it gives up on those that are down. A proxy in front
 // of Agartha may not wait that long, but the command still runs.
@@ -12,6 +12,8 @@ const GATEWAY_TIMEOUT =
 export interface RunOutput {
   output: string;
   jid?: string;
+  /** The minions where the command failed, if its results came back. */
+  failed: string[];
 }
 
 export async function handleRun(command: RunCommand): Promise<RunOutput> {
@@ -36,5 +38,6 @@ export async function handleRun(command: RunCommand): Promise<RunOutput> {
   return {
     output: formatReturn(command, returned),
     jid: command.async && typeof jid === 'string' ? jid : undefined,
+    failed: failedMinions(command, returned),
   };
 }

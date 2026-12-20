@@ -92,6 +92,7 @@ describe('SchedulesView', () => {
     expect(mocks.put).toHaveBeenCalledWith('/api/v1/schedules/3', {
       ...{ job_id, cron, run_at, time_zone, time_limit, notify, channels },
       enabled: false,
+      answers: {},
     });
   });
 

@@ -109,22 +109,23 @@ type session struct {
 	masterCommands bool
 }
 
-// StartPlaybook runs a playbook for a user who is signed in to Salt. It returns right away: copying
-// the playbook and installing what it needs can take minutes.
-func (s *Service) StartPlaybook(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
+// Start runs a job for a user. With the Salt token of the user's browser session, it runs with that
+// session; without one, such as for API tokens, Agartha signs the user in to Salt as for schedules.
+// It returns right away: copying a playbook and installing what it needs can take minutes.
+func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
 		UserID: user.ID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
-		Deadline: time.Now().Add(userLimit),
+		Playbook: job.Playbook, Deadline: time.Now().Add(userLimit),
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
-	signedIn := session{salt: s.salt.Session(token), masterCommands: masterCommands}
-	s.pending.Go(func() {
-		s.execute(run, user, job, entry, false, func(context.Context) (session, func(), error) {
-			return signedIn, func() {}, nil
-		})
-	})
+	signIn := s.signInAs(user)
+	if token != "" {
+		signedIn := session{salt: s.salt.Session(token), masterCommands: masterCommands}
+		signIn = func(context.Context) (session, func(), error) { return signedIn, func() {}, nil }
+	}
+	s.pending.Go(func() { s.execute(run, user, job, entry, false, signIn) })
 	return run, nil
 }
 
@@ -149,6 +150,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	ctx, cancel := context.WithDeadline(s.work, run.Deadline)
 	defer cancel()
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
+	run.Playbook = job.Playbook
 
 	started, err := s.launch(ctx, &run, user, job, unattended, signIn)
 	if err != nil {
@@ -182,7 +184,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, unattended bool, signIn func(context.Context) (session, func(), error)) (launch, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -29,12 +30,14 @@ type SavedJob struct {
 	Description string           `json:"description"`
 	Command     model.JobCommand `json:"command"`
 	// Playbook is set if the job runs a playbook. Then the command is empty.
-	Playbook  *model.PlaybookJob `json:"playbook"`
-	Shared    bool               `json:"shared"`
-	Owner     string             `json:"owner"`
-	Editable  bool               `json:"editable"`
-	CreatedAt time.Time          `json:"created_at"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	Playbook *model.PlaybookJob `json:"playbook"`
+	// Survey asks for values when the job runs.
+	Survey    []model.SurveyQuestion `json:"survey"`
+	Shared    bool                   `json:"shared"`
+	Owner     string                 `json:"owner"`
+	Editable  bool                   `json:"editable"`
+	CreatedAt time.Time              `json:"created_at"`
+	UpdatedAt time.Time              `json:"updated_at"`
 }
 
 // Input is what a client sends to create or replace a saved job.
@@ -43,8 +46,20 @@ type Input struct {
 	Description string           `json:"description"`
 	Command     model.JobCommand `json:"command"`
 	// Playbook replaces the command.
+	Playbook *model.PlaybookJob     `json:"playbook"`
+	Survey   []model.SurveyQuestion `json:"survey"`
+	Shared   bool                   `json:"shared"`
+}
+
+// Answers answer the survey of a saved job.
+type Answers struct {
+	Answers map[string]any `json:"answers" swaggertype:"object"`
+}
+
+// Resolved is a saved job with the survey answered.
+type Resolved struct {
+	Command  model.JobCommand   `json:"command"`
 	Playbook *model.PlaybookJob `json:"playbook"`
-	Shared   bool               `json:"shared"`
 }
 
 type handler struct {
@@ -148,7 +163,7 @@ func (h handler) update(c *gin.Context) {
 	}
 	input.apply(&template)
 	err := h.database.WithContext(c.Request.Context()).
-		Select("Name", "Description", "Job", "Playbook", "Shared", "UpdatedAt").
+		Select("Name", "Description", "Job", "Playbook", "Survey", "Shared", "UpdatedAt").
 		Updates(&template).Error
 	if err != nil {
 		fail(c, "update", err)
@@ -180,6 +195,56 @@ func (h handler) remove(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// resolve answers the survey of a saved job.
+//
+//	@Summary		Answer the survey of a saved job.
+//	@Description	Returns the job as it would run with these answers. Unanswered questions get their defaults. Answers fill in the {{ variable }} placeholders of a command, or become variables of a playbook. Nothing runs.
+//	@Tags			SavedJobs
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		int		true	"Saved job ID"
+//	@Param			answers	body		Answers	true	"Answers"
+//	@Success		200		{object}	Resolved
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		404		{object}	httputil.HTTPError404
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs/{id}/resolve [post]
+//	@Security		Bearer
+func (h handler) resolve(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	var input Answers
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The answers are not valid JSON or are larger than 1 MB.")
+		return
+	}
+	var template model.JobTemplate
+	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
+	if err == nil {
+		err = h.database.WithContext(c.Request.Context()).Where("user_id = ? OR shared", user.ID).First(&template, id).Error
+	} else {
+		err = gorm.ErrRecordNotFound
+	}
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		httputil.NewError(c, http.StatusNotFound, "Saved job not found.")
+		return
+	case err != nil:
+		fail(c, "load", err)
+		return
+	}
+	command, playbook, problem := survey.Apply(template, input.Answers)
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	c.JSON(http.StatusOK, Resolved{Command: command, Playbook: playbook})
 }
 
 // findEditable loads the requested job. A job that the caller can't see looks like a missing one.
@@ -250,6 +315,8 @@ func (input Input) validate() string {
 		return "A name is required."
 	case utf8.RuneCountInString(input.Name) > 255:
 		return "The name can't be longer than 255 characters."
+	case survey.Validate(input.Survey) != "":
+		return survey.Validate(input.Survey)
 	case input.Playbook != nil:
 		return runs.ValidatePlaybook(*input.Playbook)
 	case !slices.Contains([]string{"local", "runner", "ssh", "wheel"}, command.Client):
@@ -266,7 +333,7 @@ func (input Input) apply(template *model.JobTemplate) {
 	template.Name = input.Name
 	template.Description = input.Description
 	template.Shared = input.Shared
-	template.Job, template.Playbook = input.Command, input.Playbook
+	template.Job, template.Playbook, template.Survey = input.Command, input.Playbook, input.Survey
 	if input.Playbook != nil {
 		template.Job = model.JobCommand{}
 	}
@@ -279,12 +346,16 @@ func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
 	if template.Job.Kwargs == nil {
 		template.Job.Kwargs = map[string]any{}
 	}
+	if template.Survey == nil {
+		template.Survey = []model.SurveyQuestion{}
+	}
 	return SavedJob{
 		ID:          template.ID,
 		Name:        template.Name,
 		Description: template.Description,
 		Command:     template.Job,
 		Playbook:    template.Playbook,
+		Survey:      template.Survey,
 		Shared:      template.Shared,
 		Owner:       template.User.Username,
 		Editable:    canEdit(template, user),

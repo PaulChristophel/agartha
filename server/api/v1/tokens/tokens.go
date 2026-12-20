@@ -1,0 +1,232 @@
+// Package tokens lets users create and revoke API tokens for scripts.
+package tokens
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/httputil"
+	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+const (
+	maxTokens  = 50
+	maxDays    = 3650
+	prefixSize = 8
+)
+
+// Token is an API token as the API lists it. The token itself shows only once.
+type Token struct {
+	ID         uint       `json:"id"`
+	Name       string     `json:"name" example:"Deploy pipeline"`
+	Prefix     string     `json:"prefix" example:"agt_Xk3v9QaZ"`
+	Owner      string     `json:"owner"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+}
+
+// Created is a new token with its secret.
+type Created struct {
+	Token
+	// Secret is the token to send as "Authorization: Bearer <secret>". It can't be shown again.
+	Secret string `json:"token" example:"agt_Xk3v9QaZ..."`
+}
+
+// Input names a new token.
+type Input struct {
+	Name string `json:"name" example:"Deploy pipeline"`
+	// Days until the token expires, or 0 for a token that doesn't expire.
+	Days int `json:"days" example:"90"`
+}
+
+type handler struct {
+	database *gorm.DB
+}
+
+// AddRoutes registers the token routes. API tokens can't use them.
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
+	h := handler{database: database}
+	rg.GET("/tokens", h.list)
+	rg.POST("/tokens", h.create)
+	rg.DELETE("/tokens/:id", h.remove)
+}
+
+// list retrieves API tokens.
+//
+//	@Summary		List API tokens.
+//	@Description	Returns the caller's API tokens. Superusers get those of all users with all=true.
+//	@Tags			Tokens
+//	@Produce		json
+//	@Param			all	query		bool	false	"The tokens of all users, for superusers"
+//	@Success		200	{array}		Token
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/tokens [get]
+//	@Security		Bearer
+func (h handler) list(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC")
+	if c.Query("all") == "true" {
+		if !user.IsSuperuser {
+			httputil.NewError(c, http.StatusForbidden, "Only superusers can see the tokens of others.")
+			return
+		}
+	} else {
+		query = query.Where("user_id = ?", user.ID)
+	}
+	var stored []model.APIToken
+	if err := query.Find(&stored).Error; err != nil {
+		fail(c, "list", err)
+		return
+	}
+	listed := make([]Token, len(stored))
+	for i, token := range stored {
+		listed[i] = toToken(token)
+	}
+	c.JSON(http.StatusOK, listed)
+}
+
+// create makes an API token.
+//
+//	@Summary		Create an API token.
+//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. The answer holds the token, which can't be shown again.
+//	@Tags			Tokens
+//	@Accept			json
+//	@Produce		json
+//	@Param			token	body		Input	true	"Name and lifetime"
+//	@Success		201		{object}	Created
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/tokens [post]
+//	@Security		Bearer
+func (h handler) create(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	var input Input
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The token is not valid JSON.")
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	switch {
+	case input.Name == "" || utf8.RuneCountInString(input.Name) > 100:
+		httputil.NewError(c, http.StatusBadRequest, "A name with at most 100 characters is required.")
+		return
+	case input.Days < 0 || input.Days > maxDays:
+		httputil.NewError(c, http.StatusBadRequest, "A token lasts between 1 and 3650 days, or 0 for no end.")
+		return
+	}
+	audit.From(c).Describe("%s", input.Name)
+	var count int64
+	if err := h.database.WithContext(c.Request.Context()).Model(&model.APIToken{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil {
+		fail(c, "create", err)
+		return
+	}
+	if count >= maxTokens {
+		httputil.NewError(c, http.StatusBadRequest, "You have 50 tokens already. Revoke some first.")
+		return
+	}
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		fail(c, "create", err)
+		return
+	}
+	secret := middleware.APITokenPrefix + base64.RawURLEncoding.EncodeToString(random)
+	token := model.APIToken{
+		UserID: user.ID, User: user, Name: input.Name, Prefix: secret[:len(middleware.APITokenPrefix)+prefixSize],
+		Hash: middleware.HashAPIToken(secret), CreatedAt: time.Now(),
+	}
+	if input.Days > 0 {
+		expires := token.CreatedAt.AddDate(0, 0, input.Days)
+		token.ExpiresAt = &expires
+	}
+	if err := h.database.WithContext(c.Request.Context()).Omit("User").Create(&token).Error; err != nil {
+		fail(c, "create", err)
+		return
+	}
+	c.JSON(http.StatusCreated, Created{Token: toToken(token), Secret: secret})
+}
+
+// remove revokes an API token.
+//
+//	@Summary		Revoke an API token.
+//	@Description	Revokes one of the caller's tokens right away. Superusers can revoke the tokens of all users.
+//	@Tags			Tokens
+//	@Param			id	path	int	true	"Token ID"
+//	@Success		204
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/tokens/{id} [delete]
+//	@Security		Bearer
+func (h handler) remove(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	var token model.APIToken
+	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
+	if err == nil {
+		query := h.database.WithContext(c.Request.Context()).Preload("User")
+		if !user.IsSuperuser {
+			query = query.Where("user_id = ?", user.ID)
+		}
+		err = query.First(&token, id).Error
+	} else {
+		err = gorm.ErrRecordNotFound
+	}
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		httputil.NewError(c, http.StatusNotFound, "Token not found.")
+		return
+	case err != nil:
+		fail(c, "revoke", err)
+		return
+	}
+	audit.From(c).Describe("%s of %s", token.Name, token.User.Username)
+	if err := h.database.WithContext(c.Request.Context()).Delete(&model.APIToken{}, token.ID).Error; err != nil {
+		fail(c, "revoke", err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func toToken(token model.APIToken) Token {
+	return Token{
+		ID: token.ID, Name: token.Name, Prefix: token.Prefix, Owner: token.User.Username,
+		CreatedAt: token.CreatedAt, LastUsedAt: token.LastUsedAt, ExpiresAt: token.ExpiresAt,
+	}
+}
+
+func currentUser(c *gin.Context) (model.AuthUser, bool) {
+	user, ok := middleware.AuthenticatedUser(c)
+	if !ok {
+		httputil.NewError(c, http.StatusUnauthorized, "User authorization context is missing.")
+	}
+	return user, ok
+}
+
+func fail(c *gin.Context, action string, err error) {
+	logger.GetLogger().Error("Failed to "+action+" API tokens", zap.Error(err))
+	httputil.NewError(c, http.StatusInternalServerError, "Failed to "+action+" API tokens.")
+}

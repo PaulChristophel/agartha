@@ -20,6 +20,7 @@ import {
   type ThemeChoice,
 } from 'src/api/preferences.ts';
 
+import ApiTokens from './ApiTokens.tsx';
 import { TARGET_TYPES } from '../run/command.ts';
 
 const THEMES: [ThemeChoice, string][] = [
@@ -141,6 +142,7 @@ const PreferencesView: React.FC = () => {
           Save defaults
         </Button>
       </Stack>
+      <ApiTokens />
     </Stack>
   );
 };

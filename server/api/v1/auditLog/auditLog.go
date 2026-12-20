@@ -19,7 +19,7 @@ import (
 
 const maxPerPage = 100
 
-var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "schedule", "notification", "cache", "other"}
+var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "schedule", "notification", "token", "cache", "other"}
 
 // Entry is an audit entry as the API returns it.
 type Entry struct {
@@ -54,24 +54,24 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 
 // list searches the audit log.
 //
-// @Summary Search the audit log.
-// @Description Returns sign-ins and what users changed or ran, newest first. Only superusers can read it.
-// @Tags AuditLog
-// @Produce json
-// @Param search query string false "Text in the username, the summary or the address"
-// @Param category query string false "Kind of action" Enums(auth, salt, key, playbook, saved_job, schedule, notification, cache, other)
-// @Param failed query bool false "Only failed requests"
-// @Param since query string false "Earliest time in RFC 3339 format"
-// @Param until query string false "Latest time in RFC 3339 format"
-// @Param page query int false "Page, starting with 1"
-// @Param per_page query int false "Entries per page, at most 100" default(50)
-// @Success 200 {object} Page
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/audit_log [get]
-// @Security Bearer
+//	@Summary		Search the audit log.
+//	@Description	Returns sign-ins and what users changed or ran, newest first. Only superusers can read it.
+//	@Tags			AuditLog
+//	@Produce		json
+//	@Param			search		query		string	false	"Text in the username, the summary or the address"
+//	@Param			category	query		string	false	"Kind of action"	Enums(auth, salt, key, playbook, saved_job, schedule, notification, token, cache, other)
+//	@Param			failed		query		bool	false	"Only failed requests"
+//	@Param			since		query		string	false	"Earliest time in RFC 3339 format"
+//	@Param			until		query		string	false	"Latest time in RFC 3339 format"
+//	@Param			page		query		int		false	"Page, starting with 1"
+//	@Param			per_page	query		int		false	"Entries per page, at most 100"	default(50)
+//	@Success		200			{object}	Page
+//	@Failure		400			{object}	httputil.HTTPError400
+//	@Failure		401			{object}	httputil.HTTPError401
+//	@Failure		403			{object}	httputil.HTTPError403
+//	@Failure		500			{object}	httputil.HTTPError500
+//	@Router			/api/v1/audit_log [get]
+//	@Security		Bearer
 func (h handler) list(c *gin.Context) {
 	query := h.database.WithContext(c.Request.Context()).Model(&model.AuditEntry{})
 	if category := c.Query("category"); category != "" {

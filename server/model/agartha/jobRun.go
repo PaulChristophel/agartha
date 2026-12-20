@@ -28,6 +28,8 @@ type JobRun struct {
 	JID string `gorm:"column:jid;type:varchar(20);not null;default:''"`
 	// OnMaster tells that the job runs on the Salt master rather than on minions.
 	OnMaster bool `gorm:"not null;default:false"`
+	// Playbook is what ran, with the survey answered, so that it can run again.
+	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
 	// Minions are those that Salt sent the job to.
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
 	// Problems are what went wrong on single minions.

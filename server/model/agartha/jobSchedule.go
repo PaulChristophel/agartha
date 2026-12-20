@@ -26,10 +26,12 @@ type JobSchedule struct {
 	// TimeLimit is how many minutes a run may take before it counts as failed.
 	TimeLimit int `gorm:"not null"`
 	// Notify is one of never, failure and always.
-	Notify    string    `gorm:"type:varchar(16);not null"`
-	Channels  []string  `gorm:"type:jsonb;not null;serializer:json"`
-	CreatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	Notify   string   `gorm:"type:varchar(16);not null"`
+	Channels []string `gorm:"type:jsonb;not null;serializer:json"`
+	// Answers answer the survey of the job.
+	Answers   map[string]any `gorm:"type:jsonb;serializer:json"`
+	CreatedAt time.Time      `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt time.Time      `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (JobSchedule) TableName() string {

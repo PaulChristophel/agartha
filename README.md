@@ -82,6 +82,35 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+### Surveys
+
+A saved job can ask questions each time it runs. Edit the job and choose **Ask for values when it runs…**. Each question has a variable name, a type (text, several lines, whole number, number, one or several of a list), and can be required, have a default, and limits.
+
+- For commands, each answer replaces `{{ variable }}` in the target, the arguments and the keyword arguments. An argument that is only a placeholder takes the answer's type, so `{{ count }}` becomes a number.
+- For playbooks, the answers become playbook variables. They can also fill in the target.
+- Schedules store their own answers; unanswered questions use their defaults at each run.
+- Agartha checks every answer on the server, whoever sends it.
+
+### Retrying failed minions
+
+When a job didn't succeed everywhere, **Retry on N unsuccessful minions** on its job page starts the exact same command again, targeting only those minions as a list. The Run and Saved jobs pages show the same button under results that came back with failures, such as state runs with a failed state. Playbooks that Agartha started run again with the same version and options. For playbooks on the Salt master, the retry targets the hosts that failed or that Ansible couldn't reach.
+
+### API tokens
+
+Scripts, such as deployment pipelines, can start saved jobs with an API token. Create one under **Preferences → API tokens**; it's shown only once. Agartha stores only its hash, and the audit log names the token for everything that it does.
+
+```bash
+curl -X POST https://agartha.example.com/api/v1/runs \
+  -H "Authorization: Bearer $AGARTHA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"saved_job_id": 12, "answers": {"version": "1.4.2"}}'
+curl https://agartha.example.com/api/v1/runs/<id> -H "Authorization: Bearer $AGARTHA_TOKEN"
+```
+
+- Tokens can only list saved jobs and schedules, start them, and follow runs and jobs. Every other request is refused.
+- Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
+- Tokens can expire after 30, 90 or 365 days, or never. Revoking one, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.

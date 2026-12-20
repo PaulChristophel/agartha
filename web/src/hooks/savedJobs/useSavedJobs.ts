@@ -4,6 +4,7 @@ import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
 import type { RunCommand } from 'src/sections/run/command.ts';
+import type { SurveyQuestion } from 'src/sections/survey/survey.ts';
 
 import type { PlaybookJob } from '../runs/useRuns.ts';
 
@@ -13,6 +14,8 @@ export interface SavedJobInput {
   /** Empty if the job runs a playbook. */
   command: RunCommand;
   playbook: PlaybookJob | null;
+  /** Questions that the job asks when it runs. */
+  survey: SurveyQuestion[];
   shared: boolean;
 }
 

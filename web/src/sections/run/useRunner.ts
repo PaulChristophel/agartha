@@ -24,7 +24,13 @@ export function useRunner() {
 
     let outcome: Partial<RunResult>;
     try {
-      outcome = { status: 'success', ...(await handleRun(command)) };
+      const { failed, ...done } = await handleRun(command);
+      // The same command, on just the minions where it failed.
+      const retry =
+        failed.length > 0 && command.client !== 'ssh'
+          ? { ...command, tgt: failed.join(','), tgtType: 'list', retryOf: failed.length }
+          : undefined;
+      outcome = { status: 'success', ...done, retry };
     } catch (error) {
       outcome = {
         status: 'error',

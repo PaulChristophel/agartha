@@ -3,7 +3,7 @@ import { it, expect, describe } from 'vitest';
 import { parseAnsi } from 'src/utils/saltOutput.ts';
 
 import type { RunCommand } from './command.ts';
-import { formatReturn } from './formatReturn.ts';
+import { formatReturn, failedMinions } from './formatReturn.ts';
 
 const command: RunCommand = {
   client: 'local',
@@ -132,5 +132,24 @@ describe('formatReturn', () => {
     expect(output).not.toContain('\x1b[2J');
     expect(output).not.toContain('title');
     expect(output).toContain('hi!');
+  });
+});
+
+describe('failedMinions', () => {
+  const stateRun: RunCommand = { ...command, tgt: '*', fun: 'state.apply' };
+  it('finds failed states, errors and minions that did not return', () => {
+    expect(
+      failedMinions(stateRun, [
+        {
+          good: { 'pkg_|-a_|-a_|-installed': { result: true, comment: '', changes: {} } },
+          bad: { 'pkg_|-b_|-b_|-installed': { result: false, comment: 'no', changes: {} } },
+          gone: 'Minion did not return. [No response]',
+          broken: "'nope.ping' is not available.",
+        },
+      ])
+    ).toEqual(['bad', 'broken', 'gone']);
+  });
+  it('knows nothing about jobs that only started', () => {
+    expect(failedMinions({ ...stateRun, async: true }, [{ jid: '1', minions: ['a'] }])).toEqual([]);
   });
 });

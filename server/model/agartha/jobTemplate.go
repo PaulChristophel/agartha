@@ -46,12 +46,14 @@ type JobTemplate struct {
 	Description string     `gorm:"type:text;not null;default:''"`
 	Job         JobCommand `gorm:"type:jsonb;not null;serializer:json"`
 	// Playbook is set if the job runs a playbook. Then Job is empty.
-	Playbook  *PlaybookJob `gorm:"type:jsonb;serializer:json"`
-	UserID    uint         `gorm:"not null;index"`
-	User      AuthUser     `gorm:"foreignKey:UserID;references:ID"`
-	Shared    bool         `gorm:"index"`
-	CreatedAt time.Time    `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt time.Time    `gorm:"type:timestamp with time zone;not null;default:now()"`
+	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	// Survey asks for values when the job runs.
+	Survey    []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
+	UserID    uint             `gorm:"not null;index"`
+	User      AuthUser         `gorm:"foreignKey:UserID;references:ID"`
+	Shared    bool             `gorm:"index"`
+	CreatedAt time.Time        `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt time.Time        `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (JobTemplate) TableName() string {
