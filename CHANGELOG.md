@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.36.0](https://github.com/PaulChristophel/agartha/compare/v0.35.0...v0.36.0) (2026-12-20)
+
+
+### Features
+
+* make the lifetime of API tokens configurable ([709e475](https://github.com/PaulChristophel/agartha/commit/709e4755ae89d04a667ccebe25395562a7d38569))
+* make the lifetime of API tokens configurable ([e4d94a2](https://github.com/PaulChristophel/agartha/commit/e4d94a2867701a7c732bba23933e05e957ee3455))
+
 ## [0.35.0](https://github.com/PaulChristophel/agartha/compare/v0.34.1...v0.35.0) (2026-12-20)
 
 
