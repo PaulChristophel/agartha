@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.0](https://github.com/PaulChristophel/agartha/compare/v0.26.0...v0.27.0) (2026-12-20)
+
+
+### Features
+
+* add a preferences page with dark mode and defaults ([b76b1b0](https://github.com/PaulChristophel/agartha/commit/b76b1b03fdcd1f1d71382f715fa6f2d26a284694))
+* add a preferences page with dark mode and defaults ([cd271f3](https://github.com/PaulChristophel/agartha/commit/cd271f307c54ce60b3400cc2871180b93103aba9))
+
 ## [0.26.0](https://github.com/PaulChristophel/agartha/compare/v0.25.0...v0.26.0) (2026-12-20)
 
 
