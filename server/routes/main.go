@@ -60,6 +60,8 @@ var (
 	options         config.HTTPOptions
 	ldapOptions     config.LDAPOptions
 	casOptions      config.CASOptions
+	oidcOptions     config.OIDCOptions
+	singleLogout    bool
 	saltOptions     config.SaltOptions
 	playbookOptions config.PlaybookOptions
 	authMethods     []string
@@ -70,6 +72,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	options = agarthaOptions.HTTP
 	ldapOptions = agarthaOptions.LDAP
 	casOptions = agarthaOptions.CAS
+	oidcOptions = agarthaOptions.OIDC
+	singleLogout = agarthaOptions.Auth.SingleLogout
 	saltOptions = agarthaOptions.Salt
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
@@ -113,7 +117,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 			log.Info("request",
 				zap.String("client_ip", param.ClientIP),
 				zap.String("method", param.Method),
-				zap.String("path", param.Path),
+				zap.String("path", loggedPath(param)),
 				zap.Int("status", param.StatusCode),
 				zap.String("latency", param.Latency.String()),
 				zap.String("user-agent", param.Request.UserAgent()),
@@ -229,7 +233,8 @@ func addServerRoutes(router *gin.Engine) {
 
 	authRoute := router.Group("/auth", audit.Log(db.DB))
 	auth.SetOptions([]byte(options.Secret), authMethods, ldapOptions, casOptions, options.CookieSecure)
-	auth.AddRoutes(authRoute)
+	auth.SetSSOOptions(oidcOptions, singleLogout)
+	auth.AddRoutes(authRoute, router.Group("", audit.Log(db.DB)))
 	auth.AddSessionRoutes(authRoute.Group(
 		"",
 		middleware.AuthRequired([]byte(options.Secret)),
@@ -374,6 +379,15 @@ func addStaticRoutes(router *gin.Engine, frontend embed.FS) {
 			c.Status(http.StatusInternalServerError)
 		}
 	})
+}
+
+// loggedPath leaves out the tickets and codes that sign-in services put in the address.
+func loggedPath(param gin.LogFormatterParams) string {
+	path := param.Request.URL.Path
+	if path == config.CASCallbackPath || strings.HasPrefix(path, "/auth/") {
+		return path
+	}
+	return param.Path
 }
 
 func isFrontendPage(request *http.Request) bool {

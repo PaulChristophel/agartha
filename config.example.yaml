@@ -15,9 +15,12 @@ http:
   get_started_url: "https://example.com"
   forgot_password_url: "https://example.com"
 auth:
-  # Required. Only listed providers are accepted by /auth/token.
-  # Add ldap and/or cas only after configuring their sections below.
+  # Required. Only listed providers can be used to sign in: local, ldap, cas and oidc.
+  # Add ldap, cas or oidc only after configuring their sections below.
   methods: [local]
+  # Signing out of Agartha also signs out of CAS or the OpenID Connect provider, and so possibly of
+  # other applications.
+  single_logout: false
 db:
   port: 5432
   host: psql.example.com
@@ -45,10 +48,26 @@ ldap:
   filter: (&(ObjectClass=person)(sAMAccountName=%s))
 cas:
   server: https://cas.example.com
+  # Agartha's own address. It must end in /cas.
   service_url: https://agartha.example.com/cas
+  # /p3/serviceValidate also sends names and email addresses, if the server supports it.
   validate_path: /serviceValidate
   login_path: /login
   logout_path: /logout
+oidc:
+  # The button on the sign-in page says "Sign in with <name>".
+  name: single sign-on
+  issuer: https://login.example.com
+  client_id: agartha
+  # Set through AGARTHA_OIDC_CLIENT_SECRET in production. Leave empty for a public client.
+  client_secret: REPLACE_WITH_OIDC_CLIENT_SECRET
+  # Agartha's own address. It must end in /auth/oidc/callback.
+  redirect_url: https://agartha.example.com/auth/oidc/callback
+  scopes: [openid, profile, email]
+  # Salt looks up groups by this name. Users must not be able to choose it themselves.
+  username_claim: preferred_username
+  # Set this if the claim looks like user@example.com but Salt expects user. Other domains are refused.
+  username_domain: ""
 salt:
   auth: agartha
   url: http://salt-api.example.svc.cluster.local:8080

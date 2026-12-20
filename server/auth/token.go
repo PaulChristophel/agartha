@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/audit"
@@ -38,11 +39,19 @@ type CASServiceResponse struct {
 }
 
 type AuthenticationSuccess struct {
-	User string `xml:"user"`
+	User       string `xml:"user"`
+	Attributes struct {
+		GivenName string `xml:"givenName"`
+		Surname   string `xml:"sn"`
+		Mail      string `xml:"mail"`
+		Email     string `xml:"email"`
+	} `xml:"attributes"`
 }
 
 type AuthMethods struct {
 	AuthMethods []string `json:"auth_methods" example:"local"`
+	// OIDCName is what to call the OpenID Connect provider.
+	OIDCName string `json:"oidc_name,omitempty" example:"single sign-on"`
 }
 
 const (
@@ -65,15 +74,17 @@ const (
 //	@router			/auth/method [get]
 func GetMethod(c *gin.Context) {
 	authMethods := make([]string, 0, len(enabledMethods))
-	for _, method := range []string{"local", "ldap", "cas"} {
+	for _, method := range []string{"local", "ldap", "cas", "oidc"} {
 		if _, enabled := enabledMethods[method]; enabled {
 			authMethods = append(authMethods, method)
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"auth_methods": authMethods,
-	})
+	methods := AuthMethods{AuthMethods: authMethods}
+	if _, enabled := enabledMethods["oidc"]; enabled {
+		methods.OIDCName = oidcOptions.Name
+	}
+	c.JSON(http.StatusOK, methods)
 }
 
 // Token generate a new jwt token
@@ -94,7 +105,6 @@ func RetrieveToken(c *gin.Context) {
 	log := logger.GetLogger()
 	sugar := log.Sugar()
 	var creds credentials
-	db := db.DB // Assuming db.DB is a *gorm.DB instance
 
 	record := audit.From(c)
 	if err := c.ShouldBindJSON(&creds); err != nil {
@@ -112,11 +122,33 @@ func RetrieveToken(c *gin.Context) {
 		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
 		return
 	}
+	token, failure := signIn(c, userData, creds.Method)
+	if failure != nil {
+		httputil.NewError(c, failure.status, failure.message)
+		return
+	}
+	c.JSON(http.StatusOK, Token{Token: "Bearer " + token})
+}
+
+// signInError is a sign-in that failed after the identity was proven.
+type signInError struct {
+	status  int
+	message string
+	// code tells the sign-in page what to explain after single sign-on.
+	code string
+}
+
+func (e *signInError) Error() string { return e.message }
+
+// signIn starts the session of a user whose identity was proven, and adds the user if needed.
+func signIn(c *gin.Context, userData userData, method string) (string, *signInError) {
+	sugar := logger.GetLogger().Sugar()
+	db := db.DB
+	record := audit.From(c)
 	authenticatedUsername := userData.Username
 	if authenticatedUsername == "" {
-		sugar.Errorf("Authentication provider returned an empty username for %s", creds.Username)
-		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
-		return
+		sugar.Errorf("Authentication provider %s returned an empty username", method)
+		return "", &signInError{http.StatusUnauthorized, "Invalid credentials.", ssoFailed}
 	}
 
 	// Check if user exists and handle accordingly
@@ -137,25 +169,26 @@ func RetrieveToken(c *gin.Context) {
 		}
 		if err := db.Create(&user).Error; err != nil {
 			sugar.Errorf("Failed to create authenticated user %s: %v", authenticatedUsername, err)
-			httputil.NewError(c, http.StatusInternalServerError, "Failed to create user.")
-			return
+			return "", &signInError{http.StatusInternalServerError, "Failed to create user.", ssoFailed}
 		}
 	} else if result.Error != nil {
 		sugar.Errorf("Database error: %v", result.Error)
-		httputil.NewError(c, http.StatusInternalServerError, "Database error.")
-		return
+		return "", &signInError{http.StatusInternalServerError, "Database error.", ssoFailed}
 	} else {
 		// Optionally update user data or last login time here if necessary
 		if !user.IsActive {
-			httputil.NewError(c, http.StatusUnauthorized, "User account is inactive.")
-			return
+			return "", &signInError{http.StatusUnauthorized, "User account is inactive.", ssoInactive}
+		}
+		if (method == "cas" || method == "oidc") && user.Password != "" && !strings.HasPrefix(user.Password, "!") {
+			// Someone with the same name at the sign-in service must not take over a local account,
+			// which may belong to a superuser.
+			return "", &signInError{http.StatusForbidden, "This username belongs to a local account.", ssoLocal}
 		}
 		currentTime := time.Now()
 		user.LastLogin = &currentTime
 		if err := db.Save(&user).Error; err != nil {
 			sugar.Errorf("Failed to update authenticated user %s: %v", authenticatedUsername, err)
-			httputil.NewError(c, http.StatusInternalServerError, "Failed to update user.")
-			return
+			return "", &signInError{http.StatusInternalServerError, "Failed to update user.", ssoFailed}
 		}
 	}
 
@@ -174,12 +207,14 @@ func RetrieveToken(c *gin.Context) {
 	tokenString, err := token.SignedString(jwtSecret)
 	if err != nil {
 		sugar.Errorf("Error signing token: %v", err)
-		httputil.NewError(c, http.StatusInternalServerError, "Failed to generate token.")
-		return
+		return "", &signInError{http.StatusInternalServerError, "Failed to generate token.", ssoFailed}
 	}
 
 	// Create session and save session data to session_user_map
-	session = sessions.Default(c)
+	session := sessions.Default(c)
+	// A Salt token of whoever was signed in before must not stay.
+	session.Clear()
+	session.Set("auth_method", method)
 	session.Set("username", authenticatedUsername)
 	session.Set("user_id", user.ID)
 	session.Set("exp", strconv.FormatInt(utime, 10))
@@ -187,8 +222,7 @@ func RetrieveToken(c *gin.Context) {
 	// session.Set("expires_at", strconv.FormatInt(utime, 10))
 	if err := session.Save(); err != nil {
 		sugar.Errorf("Failed to save session: %v", err)
-		httputil.NewError(c, http.StatusInternalServerError, "Failed to save session.")
-		return
+		return "", &signInError{http.StatusInternalServerError, "Failed to save session.", ssoFailed}
 	}
 
 	// Check if a session map already exists for the session ID
@@ -196,8 +230,7 @@ func RetrieveToken(c *gin.Context) {
 	findResult := db.Where("session_id = ?", session.ID()).First(&sessionMap)
 	if findResult.Error != nil && !errors.Is(findResult.Error, gorm.ErrRecordNotFound) {
 		sugar.Errorf("Error retrieving session map: %v", findResult.Error)
-		httputil.NewError(c, http.StatusInternalServerError, "Database error during session map retrieval.")
-		return
+		return "", &signInError{http.StatusInternalServerError, "Database error during session map retrieval.", ssoFailed}
 	}
 
 	if findResult.RowsAffected == 0 { // No existing session map, create a new one
@@ -208,8 +241,7 @@ func RetrieveToken(c *gin.Context) {
 		}
 		if err := db.Create(&sessionMap).Error; err != nil {
 			sugar.Errorf("Failed to create session map: %v", err)
-			httputil.NewError(c, http.StatusInternalServerError, "Failed to save session map.")
-			return
+			return "", &signInError{http.StatusInternalServerError, "Failed to save session map.", ssoFailed}
 		}
 	} // No need to update if it exists; if you have fields to update, handle them here
 
@@ -225,8 +257,7 @@ func RetrieveToken(c *gin.Context) {
 		err := settings.SetSettingsFromJSON("")
 		if err != nil {
 			sugar.Errorf("Error setting default user settings: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error during creation"})
-			return
+			return "", &signInError{http.StatusInternalServerError, "Database error during creation", ssoFailed}
 		}
 		// Here we use a raw SQL query to insert with the crypt function
 		sql := `INSERT INTO user_settings (user_id, token, created, salt_permissions, settings)
@@ -235,21 +266,18 @@ func RetrieveToken(c *gin.Context) {
 		err = db.Raw(sql, settings.UserID, "Bearer "+tokenString, settings.Created, settings.SaltPermissions, settings.Settings).Scan(&settings.UserID).Error
 		if err != nil {
 			sugar.Errorf("Error inserting user settings with hashed token: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error during creation"})
-			return
+			return "", &signInError{http.StatusInternalServerError, "Database error during creation", ssoFailed}
 		}
 
 	} else if result.Error != nil {
 		sugar.Errorf("Database error: %v", result.Error)
-		httputil.NewError(c, http.StatusInternalServerError, "Database error.")
-		return
+		return "", &signInError{http.StatusInternalServerError, "Database error.", ssoFailed}
 	} else {
 		sql := `UPDATE user_settings SET token = crypt(?, gen_salt('bf', 8)) WHERE user_id = ?`
 		err := db.Exec(sql, "Bearer "+tokenString, user.ID).Error
 		if err != nil {
 			sugar.Errorf("Error updating user settings with hashed token: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error during update"})
-			return
+			return "", &signInError{http.StatusInternalServerError, "Database error during update", ssoFailed}
 		}
 	}
 
@@ -258,7 +286,7 @@ func RetrieveToken(c *gin.Context) {
 	// after saving the current Path=/ session; otherwise it shadows the current
 	// cookie on /auth/session after logout.
 	expireLegacyAuthCookie(c)
-	c.JSON(http.StatusOK, Token{Token: "Bearer " + tokenString})
+	return tokenString, nil
 }
 
 // failureReason explains a failed sign-in in the audit log. The address in a CAS error holds the
@@ -280,9 +308,11 @@ func GetSession(c *gin.Context) {
 	c.JSON(http.StatusOK, user)
 }
 
-// Logout expires the browser session and removes all server-side credentials.
+// Logout expires the browser session and removes all server-side credentials. With single logout,
+// the answer says where the browser must go to end the session of the sign-in service too.
 func Logout(c *gin.Context) {
 	session := sessions.Default(c)
+	method, _ := session.Get("auth_method").(string)
 	record := audit.From(c)
 	username, _ := session.Get("username").(string)
 	if userID, ok := session.Get("user_id").(uint); ok && username != "" {
@@ -304,6 +334,10 @@ func Logout(c *gin.Context) {
 		return
 	}
 	expireLegacyAuthCookie(c)
+	if target := singleLogoutURL(method); target != "" {
+		c.JSON(http.StatusOK, gin.H{"logout_url": target})
+		return
+	}
 	c.Status(http.StatusNoContent)
 }
 

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useRef, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
@@ -29,6 +30,14 @@ import { Version, GetStartedURL, ForgotPasswordURL } from 'src/config.ts';
 
 import Logo from 'src/components/logo';
 
+const SSO_ERRORS: Record<string, string> = {
+  expired: 'This sign-in took too long or was started elsewhere. Try again.',
+  denied: 'The sign-in service refused to sign you in.',
+  unavailable: 'The sign-in service can’t be reached. Try again later.',
+  inactive: 'Your Agartha account is not active.',
+  local_account: 'Your username belongs to a local account. Sign in with its password instead.',
+};
+
 const LoginView: React.FC = () => {
   const theme = useTheme();
   const router = useRouter();
@@ -37,16 +46,50 @@ const LoginView: React.FC = () => {
   const [selectedAuthMethod, setSelectedAuthMethod] = useState('');
   const [loginError, setLoginError] = useState('');
   const { postSaltAuth } = useFetchAndStoreSaltAuth();
-  const { data: authMethods = [] } = useQuery({
+  const { data: methods } = useQuery({
     queryKey: queryKeys.auth.methods(),
     queryFn: ({ signal }) => getAuthMethods(signal),
-    select: (methods) => {
-      const order = ['ldap', 'local', 'cas'];
-      return [...methods].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    },
   });
+  const enabled = methods?.auth_methods ?? [];
+  // The others don't take a password here.
+  const authMethods = ['ldap', 'local'].filter((method) => enabled.includes(method));
+  const services = [
+    { method: 'cas', name: 'CAS' },
+    { method: 'oidc', name: methods?.oidc_name || 'single sign-on' },
+  ].filter(({ method }) => enabled.includes(method));
+  const [params] = useSearchParams();
+  const returned = params.get('sso') === 'done';
+  const ssoError = params.get('sso_error');
+  const started = useRef(false);
 
   const effectiveAuthMethod = selectedAuthMethod || authMethods[0] || '';
+
+  // Expects the session cookie to be there already.
+  const openSession = async () => {
+    const authUser = await queryClient.fetchQuery({
+      queryKey: queryKeys.auth.session(),
+      queryFn: ({ signal }) => getSession(signal),
+      staleTime: 0,
+    });
+    // Someone else may have been signed in before.
+    queryClient.removeQueries({ queryKey: queryKeys.preferences.all() });
+    sessionStore.setAuthenticated(authUser);
+    await postSaltAuth();
+
+    // Redirect to the home page
+    router.push('/');
+  };
+
+  useEffect(() => {
+    if (!returned || started.current) return;
+    started.current = true;
+    openSession().catch((err) => {
+      console.error('Single sign-on error:', err);
+      setLoginError(
+        'You were recognized, but Salt did not let you in. You may not have access yet.'
+      );
+    });
+  });
 
   const handleSubmit = async (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -60,23 +103,16 @@ const LoginView: React.FC = () => {
         password,
         method: effectiveAuthMethod,
       });
-      const authUser = await queryClient.fetchQuery({
-        queryKey: queryKeys.auth.session(),
-        queryFn: ({ signal }) => getSession(signal),
-        staleTime: 0,
-      });
-      // Someone else may have been signed in before.
-      queryClient.removeQueries({ queryKey: queryKeys.preferences.all() });
-      sessionStore.setAuthenticated(authUser);
-      await postSaltAuth();
-
-      // Redirect to the home page
-      router.push('/');
+      await openSession();
     } catch (err) {
       console.error('Login error:', err);
       setLoginError('Unable to sign in. Check your credentials and try again.');
     }
   };
+
+  const message =
+    loginError ||
+    (ssoError && (SSO_ERRORS[ssoError] ?? 'Unable to sign in. Try again or ask an administrator.'));
 
   const renderForm = (
     <form onSubmit={handleSubmit}>
@@ -138,11 +174,6 @@ const LoginView: React.FC = () => {
       <Button fullWidth size="large" type="submit" variant="contained" color="inherit">
         Login
       </Button>
-      {loginError && (
-        <Typography role="alert" color="error" sx={{ mt: 2 }}>
-          {loginError}
-        </Typography>
-      )}
     </form>
   );
 
@@ -196,13 +227,40 @@ const LoginView: React.FC = () => {
             </Link>
           </Typography>
 
-          <Divider sx={{ my: 3 }}>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              OR
-            </Typography>
-          </Divider>
+          {services.length > 0 && (
+            <Stack spacing={2}>
+              {services.map(({ method, name }) => (
+                <Button
+                  key={method}
+                  fullWidth
+                  size="large"
+                  variant="outlined"
+                  color="inherit"
+                  href={`/auth/${method}/login`}
+                >
+                  Sign in with {name}
+                </Button>
+              ))}
+            </Stack>
+          )}
 
-          {renderForm}
+          {(services.length === 0 || authMethods.length > 0) && (
+            <>
+              <Divider sx={{ my: 3 }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  OR
+                </Typography>
+              </Divider>
+
+              {renderForm}
+            </>
+          )}
+
+          {message && (
+            <Typography role="alert" color="error" sx={{ mt: 2 }}>
+              {message}
+            </Typography>
+          )}
 
           <Divider sx={{ my: 3 }} />
 

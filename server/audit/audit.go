@@ -30,6 +30,9 @@ const (
 var actions = map[string]string{
 	"POST /auth/token":  "auth.login",
 	"POST /auth/logout": "auth.logout",
+	// Sign-in services send the browser back with GET.
+	"GET /cas":                "auth.login",
+	"GET /auth/oidc/callback": "auth.login",
 
 	"POST /api/v1/netapi":       "salt.run",
 	"POST /api/v1/netapi/":      "salt.run",
@@ -68,6 +71,7 @@ var actions = map[string]string{
 type Record struct {
 	entry    model.AuditEntry
 	skipped  bool
+	status   int
 	context  context.Context
 	database *gorm.DB
 }
@@ -76,12 +80,14 @@ type Record struct {
 // details through From.
 func Log(database *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		action, known := actions[c.Request.Method+" "+c.FullPath()]
 		switch c.Request.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			c.Next()
-			return
+			if !known {
+				c.Next()
+				return
+			}
 		}
-		action, known := actions[c.Request.Method+" "+c.FullPath()]
 		if known && action == "" {
 			c.Next()
 			return
@@ -125,6 +131,9 @@ func Log(database *gorm.DB) gin.HandlerFunc {
 			if status >= http.StatusBadRequest {
 				record.Fail(c.GetString(httputil.ErrorMessageKey))
 			}
+			if record.status != 0 {
+				status = record.status
+			}
 			record.entry.Status = status
 			record.Save()
 		}()
@@ -151,6 +160,14 @@ func (r *Record) Describe(format string, arguments ...any) {
 func (r *Record) Fail(reason string) {
 	if r != nil && r.entry.Details.Reason == "" {
 		r.entry.Details.Reason = reason
+	}
+}
+
+// FailWith is for failures that the response status doesn't show, such as redirects.
+func (r *Record) FailWith(status int, reason string) {
+	if r != nil {
+		r.status = status
+		r.Fail(reason)
 	}
 }
 

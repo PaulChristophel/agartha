@@ -16,6 +16,12 @@ import (
 
 const envVarPrefix = "agartha"
 
+// The sign-in services send browsers back to these paths.
+const (
+	CASCallbackPath  = "/cas"
+	OIDCCallbackPath = "/auth/oidc/callback"
+)
+
 type Config struct {
 	HTTP HTTPOptions `mapstructure:"http" yaml:"http"`
 	Auth AuthOptions `mapstructure:"auth" yaml:"auth"`
@@ -24,6 +30,7 @@ type Config struct {
 	DB   DBOptions   `mapstructure:"db" yaml:"db"`
 	Salt SaltOptions `mapstructure:"salt" yaml:"salt"`
 	CAS  CASOptions  `mapstructure:"cas" yaml:"cas"`
+	OIDC OIDCOptions `mapstructure:"oidc" yaml:"oidc"`
 
 	Playbooks PlaybookOptions `mapstructure:"playbooks" yaml:"playbooks"`
 }
@@ -92,6 +99,12 @@ func NewConfig() *Config {
 			LoginPath:    "/login",
 			LogoutPath:   "/logout",
 		},
+		OIDC: OIDCOptions{
+			Name:          "single sign-on",
+			RedirectURL:   "https://agartha.example.com" + OIDCCallbackPath,
+			Scopes:        []string{"openid", "profile", "email"},
+			UsernameClaim: "preferred_username",
+		},
 		Playbooks: PlaybookOptions{
 			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
 		},
@@ -148,7 +161,12 @@ func (c Config) ValidateForServe() error {
 		}
 	}
 	if contains(methods, "cas") {
-		if err := validateCAS(c.CAS); err != nil {
+		if err := validateCAS(c.CAS, c.HTTP.CookieSecure); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if contains(methods, "oidc") {
+		if err := validateOIDC(c.OIDC, c.HTTP.CookieSecure); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -166,7 +184,7 @@ func (c Config) EffectiveAuthMethods() ([]string, error) {
 	for _, method := range methods {
 		method = strings.ToLower(strings.TrimSpace(method))
 		switch method {
-		case "local", "ldap", "cas":
+		case "local", "ldap", "cas", "oidc":
 		default:
 			return nil, fmt.Errorf("auth.methods contains unsupported method %q", method)
 		}
@@ -249,7 +267,7 @@ func validateLDAP(options LDAPOptions) error {
 	return errors.Join(errs...)
 }
 
-func validateCAS(options CASOptions) error {
+func validateCAS(options CASOptions, secure bool) error {
 	var errs []error
 	for name, value := range map[string]string{
 		"cas.server":        options.Server,
@@ -262,15 +280,49 @@ func validateCAS(options CASOptions) error {
 			errs = append(errs, fmt.Errorf("%s must be configured when CAS authentication is enabled", name))
 		}
 	}
-	for name, value := range map[string]string{"cas.server": options.Server, "cas.service_url": options.ServiceURL} {
-		parsed, err := url.Parse(value)
-		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-			errs = append(errs, fmt.Errorf("%s must be an absolute URL", name))
-		} else if isExampleHost(parsed.Hostname()) {
-			errs = append(errs, fmt.Errorf("%s must not use an example.com placeholder host", name))
-		}
-	}
+	errs = append(errs,
+		validateSSOURL("cas.server", options.Server, "", secure),
+		validateSSOURL("cas.service_url", options.ServiceURL, CASCallbackPath, secure),
+	)
 	return errors.Join(errs...)
+}
+
+func validateOIDC(options OIDCOptions, secure bool) error {
+	var errs []error
+	if strings.TrimSpace(options.ClientID) == "" {
+		errs = append(errs, errors.New("oidc.client_id must be configured when OIDC authentication is enabled"))
+	}
+	if options.ClientSecret != "" && isPlaceholder(options.ClientSecret) {
+		errs = append(errs, errors.New("oidc.client_secret must not be a known placeholder"))
+	}
+	if strings.TrimSpace(options.UsernameClaim) == "" {
+		errs = append(errs, errors.New("oidc.username_claim must be configured when OIDC authentication is enabled"))
+	}
+	if !contains(options.Scopes, "openid") {
+		errs = append(errs, errors.New("oidc.scopes must contain openid"))
+	}
+	errs = append(errs,
+		validateSSOURL("oidc.issuer", options.Issuer, "", secure),
+		validateSSOURL("oidc.redirect_url", options.RedirectURL, OIDCCallbackPath, secure),
+	)
+	return errors.Join(errs...)
+}
+
+// validateSSOURL checks an address that decides who is signed in. Plain HTTP would let others on
+// the network change the answer, so it is only for local development.
+func validateSSOURL(name, value, path string, secure bool) error {
+	parsed, err := url.Parse(value)
+	switch {
+	case err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https"):
+		return fmt.Errorf("%s must be an absolute URL", name)
+	case isExampleHost(parsed.Hostname()):
+		return fmt.Errorf("%s must not use an example.com placeholder host", name)
+	case secure && parsed.Scheme != "https":
+		return fmt.Errorf("%s must use https unless http.cookie_secure is false", name)
+	case path != "" && parsed.Path != path:
+		return fmt.Errorf("%s must end in %s", name, path)
+	}
+	return nil
 }
 
 func isPlaceholder(value string) bool {

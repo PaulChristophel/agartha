@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/tls"
 	"encoding/xml"
 	"errors"
@@ -82,13 +83,9 @@ func authCAS(username string, c *gin.Context) (userData, error) {
 		return userData, errors.New("no CAS ticket provided")
 	}
 
-	validateURL, err := url.Parse(casOptions.Server)
+	validateURL, err := casURL(casOptions.ValidatePath)
 	if err != nil {
-		return userData, fmt.Errorf("invalid CAS server URL: %w", err)
-	}
-	validateURL.Path, err = url.JoinPath(validateURL.Path, casOptions.ValidatePath)
-	if err != nil {
-		return userData, fmt.Errorf("invalid CAS validation path: %w", err)
+		return userData, err
 	}
 	query := validateURL.Query()
 	query.Set("ticket", ticket)
@@ -129,6 +126,11 @@ func authCAS(username string, c *gin.Context) (userData, error) {
 	userData.Username = assertedUsername
 	userData.SamAccountName = assertedUsername
 	userData.UserPrincipalName = assertedUsername
+	// Only some servers send these, and only at /p3/serviceValidate.
+	attributes := serviceResponse.AuthenticationSuccess.Attributes
+	userData.FirstName = strings.TrimSpace(attributes.GivenName)
+	userData.LastName = strings.TrimSpace(attributes.Surname)
+	userData.Email = strings.TrimSpace(cmp.Or(attributes.Mail, attributes.Email))
 
 	return userData, nil
 }

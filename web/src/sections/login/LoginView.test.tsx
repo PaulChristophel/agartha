@@ -32,7 +32,7 @@ describe('LoginView', () => {
   beforeEach(() => {
     sessionStore.clear();
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    mocks.getAuthMethods.mockResolvedValue(['local', 'ldap']);
+    mocks.getAuthMethods.mockResolvedValue({ auth_methods: ['local', 'ldap'] });
     mocks.login.mockResolvedValue(undefined);
     mocks.getSession.mockResolvedValue({
       id: 1,
@@ -49,10 +49,10 @@ describe('LoginView', () => {
     mocks.postSaltAuth.mockResolvedValue(undefined);
   });
 
-  const renderLogin = () =>
+  const renderLogin = (path = '/login') =>
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
           <LoginView />
         </MemoryRouter>
       </QueryClientProvider>
@@ -85,6 +85,36 @@ describe('LoginView', () => {
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/'));
     expect(mocks.login).toHaveBeenCalledOnce();
+  });
+
+  it('offers single sign-on without a password form when nothing else is enabled', async () => {
+    mocks.getAuthMethods.mockResolvedValue({ auth_methods: ['cas', 'oidc'], oidc_name: 'Example' });
+    renderLogin('/login?sso_error=local_account');
+    expect(await screen.findByRole('link', { name: 'Sign in with CAS' })).toHaveAttribute(
+      'href',
+      '/auth/cas/login'
+    );
+    expect(screen.getByRole('link', { name: 'Sign in with Example' })).toHaveAttribute(
+      'href',
+      '/auth/oidc/login'
+    );
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('belongs to a local account');
+  });
+
+  it('gets a Salt token once after single sign-on', async () => {
+    renderLogin('/login?sso=done');
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/'));
+    expect(mocks.login).not.toHaveBeenCalled();
+    expect(mocks.postSaltAuth).toHaveBeenCalledOnce();
+    expect(sessionStore.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('explains when Salt refuses the user after single sign-on', async () => {
+    mocks.postSaltAuth.mockRejectedValue(new Error('Unauthorized'));
+    renderLogin('/login?sso=done');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Salt did not let you in');
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it('shows a consistent error when authentication fails', async () => {

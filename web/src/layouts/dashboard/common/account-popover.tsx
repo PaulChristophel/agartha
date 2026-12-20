@@ -32,13 +32,15 @@ export default function AccountPopover() {
   };
 
   const handleLogout = async () => {
+    let next: string | undefined;
     try {
-      await logout();
+      next = await logout();
     } finally {
       sessionStore.clear();
       queryClient.clear();
       preferencesStore.clear();
-      navigate('/login');
+      if (next) window.location.assign(next);
+      else navigate('/login');
     }
   };
 
