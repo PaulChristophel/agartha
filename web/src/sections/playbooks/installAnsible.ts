@@ -1,4 +1,4 @@
-import { send, command } from './salt.ts';
+import { start, command } from './salt.ts';
 
 /**
  * Installs or updates Ansible with Salt's own pip. Salt doesn't search the folder that pip uses, so
@@ -53,15 +53,14 @@ load_ansible_module:
 
 /** Starts the installation and returns its job ID. It can take minutes. */
 export async function installAnsible(minions: string[]): Promise<string> {
-  const returned = await send(
+  const { jid } = await start(
     command({
-      async: true,
       tgt: minions.join(','),
       tgtType: 'list',
       fun: 'state.template_str',
       args: [INSTALL_STATES],
     })
   );
-  if (typeof returned.jid !== 'string') throw new Error('Salt did not start the installation.');
-  return returned.jid;
+  if (!jid) throw new Error('Salt did not start the installation.');
+  return jid;
 }

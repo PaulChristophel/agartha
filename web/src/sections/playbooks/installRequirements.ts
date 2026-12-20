@@ -5,7 +5,7 @@ import { clean, isDict } from 'src/utils/ansi.ts';
 
 import { apiClient, isApiError } from 'src/api/client.ts';
 
-import { send, command } from './salt.ts';
+import { start, command } from './salt.ts';
 
 const POLL_INTERVAL = 3_000;
 const TIME_LIMIT = 15 * 60_000;
@@ -65,9 +65,8 @@ export async function installRequirements(
   base: string,
   minions: string[]
 ) {
-  const { jid } = await send(
+  const { jid } = await start(
     command({
-      async: true,
       tgt: minions.join(','),
       tgtType: 'list',
       fun: 'cmd.run_all',
@@ -75,7 +74,7 @@ export async function installRequirements(
       kwargs: { cwd: base, shell: '/bin/sh', python_shell: true },
     })
   );
-  if (typeof jid !== 'string') throw new Error('Salt did not start installing the requirements.');
+  if (!jid) throw new Error('Salt did not start installing the requirements.');
 
   const returns = await waitForReturns(jid, minions);
   const ready: string[] = [];
