@@ -4,7 +4,6 @@ import (
 	"log"
 
 	"github.com/PaulChristophel/agartha/server/config"
-	agartha "github.com/PaulChristophel/agartha/server/model/agartha"
 	salt "github.com/PaulChristophel/agartha/server/model/salt/jsonb"
 )
 
@@ -87,44 +86,7 @@ func MigrateJSONB(options config.SaltDBTables) error {
 			return err
 		}
 
-		// Configure AuthUser
-		err = DB.AutoMigrate(&agartha.AuthUser{})
-		if err != nil {
-			log.Printf("Error during migration: %v", err)
-			return err
-		}
-
-		// Configure JobTemplates
-		err = DB.AutoMigrate(&agartha.JobTemplate{})
-		if err != nil {
-			log.Printf("Error during migration: %v", err)
-			return err
-		}
-
-		// Configure Playbooks
-		err = DB.AutoMigrate(&agartha.Playbook{}, &agartha.PlaybookVersion{})
-		if err != nil {
-			log.Printf("Error during migration: %v", err)
-			return err
-		}
-
-		// Configure UserSettings
-		err = DB.AutoMigrate(&agartha.UserSettings{})
-		if err != nil {
-			log.Printf("Error during migration: %v", err)
-			return err
-		}
-
-		// Configure Session
-		err = DB.AutoMigrate(&agartha.Session{})
-		if err != nil {
-			log.Printf("Error during migration: %v", err)
-			return err
-		}
-
-		// Configure SessionUserMap
-		err = DB.AutoMigrate(&agartha.SessionUserMap{})
-		if err != nil {
+		if err := migrateAgarthaTables(); err != nil {
 			log.Printf("Error during migration: %v", err)
 			return err
 		}

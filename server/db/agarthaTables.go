@@ -1,0 +1,20 @@
+package db
+
+import (
+	agartha "github.com/PaulChristophel/agartha/server/model/agartha"
+)
+
+// migrateAgarthaTables creates Agartha's own tables. They don't depend on how Salt's tables store
+// JSON, so every kind of migration uses this.
+func migrateAgarthaTables() error {
+	return DB.AutoMigrate(
+		&agartha.AuthUser{},
+		&agartha.JobTemplate{},
+		&agartha.Playbook{},
+		&agartha.PlaybookVersion{},
+		&agartha.UserSettings{},
+		&agartha.AuditEntry{},
+		&agartha.Session{},
+		&agartha.SessionUserMap{},
+	)
+}
