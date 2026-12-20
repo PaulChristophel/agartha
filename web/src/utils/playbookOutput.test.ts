@@ -1,7 +1,7 @@
 import { it, expect, describe } from 'vitest';
 
-import { masterRunOf } from './playbookOutput.ts';
 import { parseAnsi, formatMinion } from './saltOutput.ts';
+import { masterRunOf, formatProgress } from './playbookOutput.ts';
 
 const plain = (value: unknown) =>
   parseAnsi(formatMinion('web1', value, false))
@@ -90,4 +90,21 @@ describe('runs from the Salt master', () => {
     expect(masterRunOf({ fun: 'runner.salt.cmd', fun_args: ['test.ping'] })).toBeNull();
     expect(masterRunOf([])).toBeNull();
   });
+});
+
+it('formats progress without terminal control sequences', () => {
+  const text = parseAnsi(formatProgress(['PLAY [Web]', 'TASK [a\x1b[2Jb]', 'ok: [web1]']))
+    .map((part) => part.text)
+    .join('');
+  expect(text).toMatch(/^PLAY \[Web\] \*+\n\nTASK \[ab\] \*+\nok: \[web1\]$/);
+});
+
+it('reads the ID of a run, which older jobs lack', () => {
+  const job = (first: string) => ({ fun: 'runner.salt.cmd', fun_args: ['cmd.run_all', first] });
+  expect(masterRunOf(job('# Agartha playbook 4 version 2 run ab12\nx'))).toMatchObject({
+    id: '4',
+    run: 'ab12',
+  });
+  expect(masterRunOf(job('# Agartha playbook 4 version 2\nx'))?.run).toBeUndefined();
+  expect(masterRunOf(job('# Agartha stop run ab12\nx'))).toBeNull();
 });

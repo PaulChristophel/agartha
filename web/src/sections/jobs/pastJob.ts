@@ -39,13 +39,15 @@ export function commandFromLoad(load: unknown): RunCommand | null {
   return command;
 }
 
+/** The targeted minions that haven't answered, if the targets are known. */
+export function pendingMinions({ targets, returns }: JobDetails): string[] {
+  const answered = new Set(returns.map((row) => row.id));
+  return (targets ?? []).filter((id) => !answered.has(id)).sort();
+}
+
 /** The minions that failed or, when the targets are known, never answered. */
-export function unsuccessfulMinions({ load, returns }: JobDetails): string[] {
-  const minions = isDict(load) ? (load.Minions ?? load.minions) : undefined;
-  const targets = Array.isArray(minions)
-    ? minions.filter((id): id is string => typeof id === 'string')
-    : [];
+export function unsuccessfulMinions({ targets, returns }: JobDetails): string[] {
   const succeeded = new Set(returns.filter((row) => row.success).map((row) => row.id));
-  const candidates = new Set([...targets, ...returns.map((row) => row.id)]);
+  const candidates = new Set([...(targets ?? []), ...returns.map((row) => row.id)]);
   return [...candidates].filter((id) => !succeeded.has(id)).sort();
 }

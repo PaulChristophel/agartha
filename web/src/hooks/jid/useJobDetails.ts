@@ -18,6 +18,8 @@ export interface JobDetails {
   jid: string;
   load: unknown;
   returns: JobReturn[];
+  /** The minions that the job was sent to, if known. */
+  targets: string[] | null;
   targeted_count: number | null;
   returned_count: number;
   successful_count: number;
@@ -27,15 +29,22 @@ export interface JobDetails {
   last_return_at: string | null;
 }
 
-// How long a job on the master may take until the page stops waiting for it.
-const MASTER_TIME_LIMIT = 2 * 60 * 60_000;
+// How long the page waits for a job that is still running.
+const TIME_LIMIT = 24 * 60 * 60_000;
+
+/** Refreshes often at first, and then slowly while minions still have to answer. */
+function intervalFor(recent: boolean, job?: JobDetails): number | false {
+  if (recent) return 5_000;
+  const started = job?.started_at ? new Date(job.started_at).getTime() : 0;
+  return job?.pending_count && Date.now() - started < TIME_LIMIT ? 30_000 : false;
+}
 
 /** Salt records jobs that run on the master when they finish, so those are waited for longer. */
 export default function useJobDetails(jid: string, submittedAt?: number, onMaster = false) {
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [recent, setRecent] = useState(true);
   useEffect(() => {
-    setAutoRefresh(true);
-    const timer = window.setTimeout(() => setAutoRefresh(false), 120_000);
+    setRecent(true);
+    const timer = window.setTimeout(() => setRecent(false), 120_000);
     return () => window.clearTimeout(timer);
   }, [jid]);
 
@@ -51,11 +60,11 @@ export default function useJobDetails(jid: string, submittedAt?: number, onMaste
     staleTime: 5_000,
     refetchOnWindowFocus: false,
     refetchIntervalInBackground: false,
-    refetchInterval: (current) => (autoRefresh && !current.state.error ? 5_000 : false),
+    refetchInterval: ({ state }) => (state.error ? false : intervalFor(recent, state.data)),
     retry: (count, error) =>
       Boolean(
         submittedAt &&
-        Date.now() - submittedAt < (onMaster ? MASTER_TIME_LIMIT : 30_000) &&
+        Date.now() - submittedAt < (onMaster ? TIME_LIMIT : 30_000) &&
         (onMaster || count < 5) &&
         isApiError(error) &&
         error.status === 404
@@ -63,5 +72,5 @@ export default function useJobDetails(jid: string, submittedAt?: number, onMaste
     retryDelay: 3_000,
   });
 
-  return { ...query, autoRefresh };
+  return { ...query, refreshInterval: query.error ? false : intervalFor(recent, query.data) };
 }

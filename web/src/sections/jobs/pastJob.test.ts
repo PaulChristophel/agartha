@@ -2,7 +2,7 @@ import { it, expect, describe } from 'vitest';
 
 import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 
-import { commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
+import { pendingMinions, commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
 
 describe('commandFromLoad', () => {
   it('separates keyword arguments from positional ones', () => {
@@ -34,7 +34,7 @@ describe('commandFromLoad', () => {
 describe('unsuccessfulMinions', () => {
   it('lists minions that failed or never answered', () => {
     const job = {
-      load: { Minions: ['c', 'b', 'a'] },
+      targets: ['a', 'b', 'c'],
       returns: [
         { id: 'a', success: true },
         { id: 'b', success: false },
@@ -42,4 +42,11 @@ describe('unsuccessfulMinions', () => {
     } as unknown as JobDetails;
     expect(unsuccessfulMinions(job)).toEqual(['b', 'c']);
   });
+});
+
+it('lists the targeted minions that have not answered', () => {
+  const returns = [{ id: 'b', success: false }];
+  const job = (targets: string[] | null) => ({ targets, returns }) as unknown as JobDetails;
+  expect(pendingMinions(job(['a', 'b', 'c']))).toEqual(['a', 'c']);
+  expect(pendingMinions(job(null))).toEqual([]);
 });

@@ -71,6 +71,7 @@ func TestJobDetail(t *testing.T) {
 				var detail Detail
 				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
 				require.Equal(t, 3, *detail.TargetedCount)
+				require.Equal(t, []string{"a", "b", "c"}, detail.Targets)
 				require.Equal(t, start, *detail.StartedAt)
 				require.JSONEq(t, load, mustJSON(t, detail.Load))
 				if scenario == "empty" {
@@ -116,11 +117,45 @@ func TestSummaryTargets(t *testing.T) {
 		t.Run(test.load, func(t *testing.T) {
 			var load custom.JSON
 			require.NoError(t, json.Unmarshal([]byte(test.load), &load))
-			result := summarize(model.JID{Load: load}, []model.SaltReturn{{ID: "a", Success: true}, {ID: "unexpected", Success: true}})
+			targets, _ := resolvedTargets(load)
+			result := summarize(model.JID{Load: load}, []model.SaltReturn{{ID: "a", Success: true}, {ID: "unexpected", Success: true}}, targets)
 			require.Equal(t, test.targeted, result.TargetedCount)
 			require.Equal(t, test.pending, result.PendingCount)
 			require.Nil(t, result.StartedAt)
 			require.Nil(t, result.LastReturnAt)
+		})
+	}
+}
+
+func TestTargetsFromEvent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	_, err := logger.InitLogger(gin.TestMode)
+	require.NoError(t, err)
+	limited := saltaccess.Parse([]any{map[string]any{"a*": []any{"test.ping"}}})
+	for name, test := range map[string]struct {
+		scope saltaccess.Scope
+		event string
+		want  []string
+	}{
+		"all":      {saltaccess.Everything(), `{"minions":["b1","a1"]}`, []string{"a1", "b1"}},
+		"limited":  {limited, `{"minions":["b1","a1"]}`, []string{"a1"}},
+		"no event": {saltaccess.Everything(), "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sqlDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() { mock.ExpectClose(); require.NoError(t, sqlDB.Close()) })
+			database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
+			require.NoError(t, err)
+			rows := sqlmock.NewRows([]string{"data"})
+			if test.event != "" {
+				rows.AddRow(test.event)
+			}
+			mock.ExpectQuery(`SELECT "data" FROM "events" WHERE tag = \$1 LIMIT \$2`).WithArgs("salt/job/7/new", 1).WillReturnRows(rows)
+			targets, err := handler{tables: config.SaltDBTables{SaltEvents: "events"}}.publishedTargets(database, "7", test.scope)
+			require.NoError(t, err)
+			require.Equal(t, test.want, targets)
+			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
 }

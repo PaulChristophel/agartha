@@ -32,6 +32,9 @@ export const queryKeys = {
   },
   jobs: {
     detail: (id: string) => ['job-details', id] as const,
+    running: (id: string) => ['job-details', id, 'running'] as const,
+    masterRun: (id: string) => ['job-details', id, 'master-run'] as const,
+    progress: (run: string) => ['playbook-progress', run] as const,
   },
   savedJobs: {
     all: () => ['saved-jobs'] as const,

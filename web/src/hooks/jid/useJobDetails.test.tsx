@@ -43,7 +43,7 @@ describe('job detail fetching', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
     focusManager.setFocused(true);
     await advance(110_000);
-    expect(result.current.autoRefresh).toBe(false);
+    expect(result.current.refreshInterval).toBe(false);
     const calls = api.get.mock.calls.length;
     await advance(20_000);
     expect(api.get).toHaveBeenCalledTimes(calls);
@@ -54,6 +54,21 @@ describe('job detail fetching', () => {
     unmount();
     await advance(10_000);
     expect(api.get).toHaveBeenCalledTimes(calls + 1);
+  });
+  it('keeps refreshing slowly while minions still have to answer', async () => {
+    vi.useFakeTimers();
+    const job = { pending_count: 1, started_at: new Date().toISOString() };
+    api.get.mockResolvedValue({ data: job });
+    const { result, unmount } = renderHook(() => useJobDetails('job-1'), { wrapper: wrapper() });
+    await advance(130_000);
+    expect(result.current.refreshInterval).toBe(30_000);
+    const calls = api.get.mock.calls.length;
+    api.get.mockResolvedValue({ data: { ...job, pending_count: 0 } });
+    await advance(30_000);
+    expect(api.get).toHaveBeenCalledTimes(calls + 1);
+    await advance(60_000);
+    expect(api.get).toHaveBeenCalledTimes(calls + 1);
+    unmount();
   });
   it('retries a newly submitted job that has not reached the database', async () => {
     vi.useFakeTimers();

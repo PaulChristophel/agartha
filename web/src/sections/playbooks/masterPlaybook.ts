@@ -1,89 +1,47 @@
 import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 
+import { isDict } from 'src/utils/ansi.ts';
+
 import { isApiError } from 'src/api/client.ts';
 
-import { ask, start, command } from './salt.ts';
+import stopper from './master/stop.py?raw';
+import program from './master/program.py?raw';
+import reporter from './master/reporter.py?raw';
+import { ask, call, start, command } from './salt.ts';
+import progress from './master/agartha_progress.py?raw';
 import { FIRST_ANSWER, type PlaybookRun, type PlaybookStart } from './runPlaybook.ts';
 
-/**
- * Runs on the master with the input of the job as JSON on stdin, so that no shell ever reads what
- * users enter. It works in a temporary folder, because the master's disk may not last. The code may
- * not contain single quotes.
- */
-const PROGRAM = `
-import base64, io, json, locale, os, shutil, subprocess, sys, tempfile, zipfile
-
-def fail(message):
-    print(message, file=sys.stderr)
-    sys.exit(1)
-
-# Ansible needs UTF-8, but Salt sets the C locale for commands.
-for name in [name for name in os.environ if name == "LANG" or name.startswith(("LANGUAGE", "LC_"))]:
-    del os.environ[name]
-for name in ("C.UTF-8", "en_US.UTF-8"):
-    try:
-        locale.setlocale(locale.LC_ALL, name)
-    except locale.Error:
-        continue
-    os.environ["LC_ALL"] = name
-    break
-else:
-    fail("The Salt master has no UTF-8 locale, which Ansible needs. Install C.UTF-8 or en_US.UTF-8 there.")
-
-job = json.load(sys.stdin)
-os.umask(0o077)
-base = tempfile.mkdtemp(prefix="agartha-")
-try:
-    project = os.path.join(base, "project")
-    os.mkdir(project)
-    if job["archive"]:
-        zipfile.ZipFile(io.BytesIO(base64.b64decode(job["archive"]))).extractall(project)
-    else:
-        with open(os.path.join(project, job["entry"]), "w", encoding="utf-8") as file:
-            file.write(job["content"])
-    for name in ("inventory", "variables"):
-        with open(os.path.join(base, name + ".json"), "w", encoding="utf-8") as file:
-            json.dump(job[name], file)
-
-    os.environ.update(ANSIBLE_HOME=os.path.join(base, "ansible"), ANSIBLE_NOCOLOR="1", ANSIBLE_RETRY_FILES_ENABLED="0")
-    folder = os.path.dirname(job["entry"]) or "."
-    for item in job["requirements"]:
-        kind = item["type"]
-        done = subprocess.run(
-            ["ansible-galaxy", kind, "install", "-r", item["file"], "-p", os.path.join(folder, kind + "s")],
-            cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding="utf-8", errors="replace",
-        )
-        if done.returncode:
-            fail("The requirements can\\u2019t be installed:\\n" + done.stdout)
-
-    os.environ["ANSIBLE_STDOUT_CALLBACK"] = "ansible.posix.json"
-    arguments = ["--inventory", os.path.join(base, "inventory.json")]
-    arguments += ["--extra-vars", "@" + os.path.join(base, "variables.json")]
-    arguments += ["--" + name + "=" + job[name] for name in ("tags", "skip-tags") if job[name]]
-    if job["check"]:
-        arguments += ["--check", "--diff"]
-    status = subprocess.run(["ansible-playbook", *arguments, job["entry"]], cwd=project, stdin=subprocess.DEVNULL).returncode
-finally:
-    shutil.rmtree(base, ignore_errors=True)
-sys.exit(status)
-`;
-
 // Salt's own pip puts Ansible in a folder that isn't on the path.
-const scriptFor = ({
-  id,
-  content_version,
-}: PlaybookDetail) => `# Agartha playbook ${id} version ${content_version}
-for dir in /opt/saltstack/salt/extras-*/bin; do
+const SETUP = `for dir in /opt/saltstack/salt/extras-*/bin; do
   [ ! -x "$dir/ansible-playbook" ] || PATH="$PATH:$dir"
 done
 PATH="$PATH:/opt/saltstack/salt/bin"
-export PATH
+export PATH`;
+
+/** masterRunOf reads the first line. The code may not contain single quotes. */
+const scriptFor = (
+  { id, content_version }: PlaybookDetail,
+  run: string
+) => `# Agartha playbook ${id} version ${content_version} run ${run}
+${SETUP}
 if ! command -v ansible-playbook >/dev/null; then
   echo 'Ansible is not installed on the Salt master.' >&2
   exit 1
 fi
-exec python3 -c '${PROGRAM}'`;
+exec python3 -c '${program}' ${run}`;
+
+const newRunId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+
+const onMaster = (script: string, kwargs: Record<string, unknown> = {}) =>
+  command({
+    client: 'runner',
+    fun: 'salt.cmd',
+    args: ['cmd.run_all', script],
+    kwargs: { ...kwargs, shell: '/bin/sh', python_shell: true },
+  });
 
 /** Ansible reads JSON inventories as YAML. */
 const inventoryOf = (minions: string[], groups: string[]) => {
@@ -127,19 +85,13 @@ export async function runFromMaster(
     entry: playbook.archive ? playbook.entry : 'playbook.yml',
     content: playbook.archive ? '' : playbook.content,
     archive: playbook.archive,
+    files: { 'reporter.py': reporter, 'agartha_progress.py': progress },
   };
   try {
     const { jid } = await start(
-      command({
-        client: 'runner',
-        fun: 'salt.cmd',
-        args: ['cmd.run_all', scriptFor(playbook)],
-        kwargs: {
-          stdin: JSON.stringify(job),
-          stdin_raw_newlines: true,
-          shell: '/bin/sh',
-          python_shell: true,
-        },
+      onMaster(scriptFor(playbook, newRunId()), {
+        stdin: JSON.stringify(job),
+        stdin_raw_newlines: true,
       })
     );
     if (!jid) throw new Error('Salt did not start the playbook.');
@@ -155,4 +107,19 @@ export async function runFromMaster(
     }
     throw error;
   }
+}
+
+/** Stops a run. Returns false if the master doesn't run it, for example because it has finished. */
+export async function stopOnMaster(run: string): Promise<boolean> {
+  if (!/^[0-9a-f]+$/.test(run)) throw new Error('The run has no valid ID.');
+  const result = await call(
+    onMaster(`# Agartha stop run ${run}\n${SETUP}\nexec python3 -c '${stopper}' ${run}`)
+  );
+  const answer = isDict(result) && typeof result.stdout === 'string' ? result.stdout.trim() : '';
+  if (answer === 'stopping') return true;
+  if (answer === 'not running') return false;
+  const reason = isDict(result) ? result.stderr : result;
+  throw new Error(
+    typeof reason === 'string' && reason ? reason : 'The Salt master did not stop the playbook.'
+  );
 }
