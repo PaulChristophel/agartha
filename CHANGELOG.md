@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.29.1](https://github.com/PaulChristophel/agartha/compare/v0.29.0...v0.29.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* keep playbook steps from timing out when minions are down ([da2bb44](https://github.com/PaulChristophel/agartha/commit/da2bb44950d05441346ff9f74b1c1051670ee11a))
+* keep playbook steps from timing out when minions are down ([3a2eaa4](https://github.com/PaulChristophel/agartha/commit/3a2eaa44a9f232392ee52f5faeb5cbe0ccd44e2b))
+
 ## [0.29.0](https://github.com/PaulChristophel/agartha/compare/v0.28.0...v0.29.0) (2026-12-20)
 
 
