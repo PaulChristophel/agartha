@@ -9,6 +9,7 @@ import (
 	_ "github.com/PaulChristophel/agartha/server/httputil"
 
 	"github.com/PaulChristophel/agartha/server/logger"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 )
@@ -80,7 +81,7 @@ func DecodeTokenAndCreateCredentials() gin.HandlerFunc {
 
 		creds := Credentials{
 			Username: username,
-			Password: authHeader,
+			Password: model.SaltPassword(authHeader),
 			Eauth:    "agartha",
 		}
 
