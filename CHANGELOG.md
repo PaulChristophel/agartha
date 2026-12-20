@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/PaulChristophel/agartha/compare/v0.25.0...v0.26.0) (2026-12-20)
+
+
+### Features
+
+* record sign-ins and user actions in an audit log ([ced1554](https://github.com/PaulChristophel/agartha/commit/ced155497181e7d84f0b9a2a2309395e3c3770ed))
+* record sign-ins and user actions in an audit log ([98d7573](https://github.com/PaulChristophel/agartha/commit/98d757377b91e2094400161585c332761bb1e185))
+
 ## [0.25.0](https://github.com/PaulChristophel/agartha/compare/v0.24.1...v0.25.0) (2026-12-19)
 
 
