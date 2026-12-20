@@ -287,6 +287,17 @@ func TestOrdinaryAuthenticatedUsersCannotUseAdministrativeCapabilities(t *testin
 	}
 }
 
+func TestAdministrationRequiresSuperuser(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for status, user := range map[int]*model.AuthUser{
+		http.StatusUnauthorized: nil,
+		http.StatusForbidden:    {ID: 7, Username: "staff", IsStaff: true},
+		http.StatusNoContent:    {ID: 8, Username: "root", IsSuperuser: true},
+	} {
+		require.Equal(t, status, authorizationStatus(t, user, AdministrationRequired(), http.MethodGet))
+	}
+}
+
 func authorizationTestDatabase(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	t.Helper()
 

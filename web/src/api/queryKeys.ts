@@ -36,6 +36,9 @@ export const queryKeys = {
   savedJobs: {
     all: () => ['saved-jobs'] as const,
   },
+  auditLog: {
+    list: (params: object) => ['audit-log', params] as const,
+  },
   playbooks: {
     all: () => ['playbooks'] as const,
     list: () => ['playbooks', 'list'] as const,

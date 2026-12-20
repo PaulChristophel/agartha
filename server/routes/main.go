@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
@@ -40,6 +41,7 @@ import (
 	v2SaltCache "github.com/PaulChristophel/agartha/server/api/v2/saltCache"
 
 	// saltCachev2 "github.com/PaulChristophel/agartha/server/api/v2/saltCache"
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/auth"
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/db"
@@ -224,7 +226,7 @@ func addServerRoutes(router *gin.Engine) {
 	AddPingRoutes(rootRoute)
 	AddVersionRoutes(rootRoute)
 
-	authRoute := router.Group("/auth")
+	authRoute := router.Group("/auth", audit.Log(db.DB))
 	auth.SetOptions([]byte(options.Secret), authMethods, ldapOptions, casOptions, options.CookieSecure)
 	auth.AddRoutes(authRoute)
 	auth.AddSessionRoutes(authRoute.Group(
@@ -237,7 +239,9 @@ func addServerRoutes(router *gin.Engine) {
 		"/api/v1",
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
+		audit.Log(db.DB),
 	)
+	auditLog.AddRoutes(grpV1, db.DB)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	conformity.AddRoutes(saltOperational)
@@ -266,6 +270,7 @@ func addServerRoutes(router *gin.Engine) {
 		"/api/v2",
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
+		audit.Log(db.DB),
 	)
 	v2SaltCache.SetOptions(saltDBTables)
 	v2SaltCache.AddRoutes(grpV2.Group("", middleware.SaltPermissionForMethodRequired(db.DB)))

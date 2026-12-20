@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -240,6 +241,7 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
+	audit.From(c).Describe("%s, version 1", input.Name)
 	playbook := model.Playbook{
 		Name: input.Name, Description: input.Description, Shared: input.Shared, UserID: user.ID, Version: 1,
 	}
@@ -325,6 +327,7 @@ func (h handler) update(c *gin.Context) {
 		fail(c, "update", err)
 		return
 	}
+	audit.From(c).Describe("%s, version %d", playbook.Name, playbook.Version)
 	c.JSON(http.StatusOK, toDetail(playbook, version, user))
 }
 
@@ -374,6 +377,11 @@ func (h handler) importURL(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("The file is larger than %d MB or the request is not valid JSON.", maxUploadSize>>20))
 		return
 	}
+	if input.URL != "" {
+		audit.From(c).Describe("%s", input.URL)
+	} else {
+		audit.From(c).Describe("Uploaded zip file")
+	}
 	var imported Imported
 	var err error
 	if len(input.Archive) > maxUploadSize {
@@ -414,6 +422,7 @@ func (h handler) find(c *gin.Context) (model.AuthUser, model.Playbook, bool) {
 		fail(c, "load", err)
 		return user, playbook, false
 	}
+	audit.From(c).Describe("%s, version %d", playbook.Name, playbook.Version)
 	return user, playbook, true
 }
 

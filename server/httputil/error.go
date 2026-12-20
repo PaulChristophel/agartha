@@ -2,11 +2,15 @@ package httputil
 
 import "github.com/gin-gonic/gin"
 
+// ErrorMessageKey holds the message of the last error in the request context, for the audit log.
+const ErrorMessageKey = "error_message"
+
 func NewError(ctx *gin.Context, status int, message string) {
 	er := HTTPError{
 		Code:    status,
 		Message: message,
 	}
+	ctx.Set(ErrorMessageKey, message)
 	ctx.JSON(status, er)
 }
 

@@ -12,6 +12,8 @@ export interface NavLink {
   path: string;
   icon: React.ReactNode;
   external?: boolean;
+  /** Hides the link from everyone else. */
+  superuser?: boolean;
 }
 
 const icon = (name: string) => (
@@ -71,6 +73,12 @@ const navConfig: (NavLink | NavDivider)[] = [
   },
   {
     type: 'divider', // Custom type to represent the horizontal line
+  },
+  {
+    title: 'audit log',
+    path: '/audit-log',
+    icon: icon('ic_audit'),
+    superuser: true,
   },
   {
     title: 'API docs',
