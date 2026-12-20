@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0](https://github.com/PaulChristophel/agartha/compare/v0.27.0...v0.28.0) (2026-12-20)
+
+
+### Features
+
+* add single sign-on with CAS and OpenID Connect ([6e40661](https://github.com/PaulChristophel/agartha/commit/6e4066146944099f77b7e25fecf3b9cbb127deea))
+* add single sign-on with CAS and OpenID Connect ([c510376](https://github.com/PaulChristophel/agartha/commit/c5103761acf4a081e95e819ee266ad527bf1eed1))
+
+
+### Bug Fixes
+
+* keep users signed in when Salt refuses a command ([47c4cd9](https://github.com/PaulChristophel/agartha/commit/47c4cd91eedbc76e166851d6510778ea63b36033))
+
 ## [0.27.0](https://github.com/PaulChristophel/agartha/compare/v0.26.0...v0.27.0) (2026-12-20)
 
 
