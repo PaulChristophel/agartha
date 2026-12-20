@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.35.0](https://github.com/PaulChristophel/agartha/compare/v0.34.1...v0.35.0) (2026-12-20)
+
+
+### Features
+
+* add job surveys, one-click retry of failed minions and API tokens ([a23f03d](https://github.com/PaulChristophel/agartha/commit/a23f03d1adfd83c625544f6593b26514d0c1e17c))
+* add job surveys, one-click retry of failed minions and API tokens ([4ec0de6](https://github.com/PaulChristophel/agartha/commit/4ec0de605e3a5d0ed188da67e8c993fbe4b6afe8))
+
 ## [0.34.1](https://github.com/PaulChristophel/agartha/compare/v0.34.0...v0.34.1) (2026-12-20)
 
 
