@@ -109,7 +109,8 @@ curl https://agartha.example.com/api/v1/runs/<id> -H "Authorization: Bearer $AGA
 
 - Tokens can only list saved jobs and schedules, start them, and follow runs and jobs. Every other request is refused.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
-- Tokens can expire after 30, 90 or 365 days, or never. Revoking one, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.
+- How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.
+- Revoking a token, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.
 
 ## Authorization
 

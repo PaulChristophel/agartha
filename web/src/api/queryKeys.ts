@@ -48,6 +48,7 @@ export const queryKeys = {
   tokens: {
     all: () => ['api-tokens'] as const,
     list: (everyone: boolean) => ['api-tokens', everyone] as const,
+    limits: () => ['api-token-limits'] as const,
   },
   auditLog: {
     list: (params: object) => ['audit-log', params] as const,

@@ -34,6 +34,7 @@ type Config struct {
 
 	Playbooks     PlaybookOptions     `mapstructure:"playbooks" yaml:"playbooks"`
 	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
+	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
 }
 
 func NewConfig() *Config {
@@ -113,6 +114,7 @@ func NewConfig() *Config {
 			Email:    EmailOptions{Security: EmailStartTLS},
 			Channels: []NotificationChannel{},
 		},
+		APITokens: APITokenOptions{MaxDays: 365, DefaultDays: 90},
 	}
 }
 
@@ -177,6 +179,9 @@ func (c Config) ValidateForServe() error {
 	}
 
 	if err := c.Notifications.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.APITokens.validate(); err != nil {
 		errs = append(errs, err)
 	}
 

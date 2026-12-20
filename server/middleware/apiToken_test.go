@@ -16,6 +16,7 @@ func TestAPITokens(t *testing.T) {
 	tokens := `SELECT \* FROM "api_tokens" WHERE hash = \$1 AND \(expires_at IS NULL OR expires_at > now\(\)\)`
 	for _, test := range []struct {
 		name, method, path, header string
+		maxDays                    int
 		expect                     func(sqlmock.Sqlmock)
 		wantStatus                 int
 		wantUser                   string
@@ -28,6 +29,14 @@ func TestAPITokens(t *testing.T) {
 			name: "unknown or expired", method: http.MethodPost, path: "/api/v1/runs", header: "Bearer " + secret,
 			expect: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(tokens).WithArgs(HashAPIToken(secret), 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "older than the limit", method: http.MethodPost, path: "/api/v1/runs", header: "Bearer " + secret, maxDays: 30,
+			expect: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(`FROM "api_tokens" WHERE .*expires_at > now\(\).* AND created_at > now\(\) - make_interval\(days => \$2\)`).
+					WithArgs(HashAPIToken(secret), 30, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			},
 			wantStatus: http.StatusUnauthorized,
 		},
@@ -61,7 +70,7 @@ func TestAPITokens(t *testing.T) {
 				user = c.GetString("username") + " " + name
 				c.Status(http.StatusNoContent)
 			}
-			group := router.Group("/api/v1", APITokenAuth(database))
+			group := router.Group("/api/v1", APITokenAuth(database, test.maxDays))
 			group.POST("/runs", handle)
 			group.DELETE("/tokens/:id", handle)
 			request := httptest.NewRequest(test.method, test.path, nil)

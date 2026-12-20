@@ -39,7 +39,7 @@ func HashAPIToken(token string) string {
 
 // APITokenAuth signs in requests with an API token. Requests with other credentials go on to
 // AuthRequired.
-func APITokenAuth(database *gorm.DB) gin.HandlerFunc {
+func APITokenAuth(database *gorm.DB, maxDays int) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		parts := strings.Fields(c.GetHeader("Authorization"))
 		if len(parts) != 2 || parts[0] != "Bearer" || !strings.HasPrefix(parts[1], APITokenPrefix) {
@@ -52,9 +52,13 @@ func APITokenAuth(database *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		var token model.APIToken
-		err := database.WithContext(c.Request.Context()).Preload("User").
-			Where("hash = ? AND (expires_at IS NULL OR expires_at > now())", HashAPIToken(parts[1])).
-			First(&token).Error
+		query := database.WithContext(c.Request.Context()).Preload("User").
+			Where("hash = ? AND (expires_at IS NULL OR expires_at > now())", HashAPIToken(parts[1]))
+		// Lowering the limit also ends older tokens.
+		if maxDays > 0 {
+			query = query.Where("created_at > now() - make_interval(days => ?)", maxDays)
+		}
+		err := query.First(&token).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			httputil.NewError(c, http.StatusUnauthorized, "The API token is not valid, was revoked or has expired.")

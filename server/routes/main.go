@@ -72,6 +72,7 @@ var (
 	playbookOptions config.PlaybookOptions
 	authMethods     []string
 	notifyOptions   config.NotificationOptions
+	tokenOptions    config.APITokenOptions
 	runService      *jobruns.Service
 	log             *zap.Logger
 )
@@ -86,6 +87,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
 	notifyOptions = agarthaOptions.Notifications
+	tokenOptions = agarthaOptions.APITokens
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
 	if err != nil {
@@ -261,14 +263,14 @@ func addServerRoutes(router *gin.Engine) {
 
 	grpV1 := router.Group(
 		"/api/v1",
-		middleware.APITokenAuth(db.DB),
+		middleware.APITokenAuth(db.DB, tokenOptions.MaxDays),
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
 		audit.Log(db.DB),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
-	tokens.AddRoutes(grpV1, db.DB)
+	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))

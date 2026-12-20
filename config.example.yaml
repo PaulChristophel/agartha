@@ -83,6 +83,12 @@ playbooks:
     - gist.githubusercontent.com
     - codeload.github.com
     - gitlab.com
+api_tokens:
+  # The longest that an API token lasts, in days. Tokens older than that stop working, even if they
+  # were created while the limit was higher. 0 allows tokens that never expire.
+  max_days: 365
+  # The lifetime that the page suggests for new tokens; at most max_days.
+  default_days: 90
 notifications:
   # Agartha's own address, for links in messages. Leave empty for messages without links.
   url: https://agartha.example.com
