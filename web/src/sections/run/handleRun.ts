@@ -3,6 +3,12 @@ import { apiClient, isApiError } from 'src/api/client.ts';
 import { formatReturn } from './formatReturn.ts';
 import { buildPayload, type RunCommand } from './command.ts';
 
+// Salt only answers when all minions did or when it gives up on those that are down. A proxy in front
+// of Agartha may not wait that long, but the command still runs.
+const GATEWAY_TIMEOUT =
+  'A proxy in front of Agartha stopped waiting for Salt. The command is probably still running: ' +
+  'find its results under Jobs. Run it with Async (--async) to get the job right away.';
+
 export interface RunOutput {
   output: string;
   jid?: string;
@@ -16,6 +22,8 @@ export async function handleRun(command: RunCommand): Promise<RunOutput> {
     ]);
     returned = response.data.return;
   } catch (error) {
+    if (isApiError(error) && error.status === 504)
+      throw new Error(GATEWAY_TIMEOUT, { cause: error });
     if (isApiError(error) && error.details) {
       const details =
         typeof error.details === 'string' ? error.details : JSON.stringify(error.details);

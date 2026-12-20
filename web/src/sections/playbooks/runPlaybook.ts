@@ -2,7 +2,7 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import { isDict } from 'src/utils/ansi.ts';
 
-import { send, command } from './salt.ts';
+import { ask, start, command } from './salt.ts';
 import { installRequirements } from './installRequirements.ts';
 
 export interface PlaybookRun {
@@ -37,10 +37,17 @@ export function playbookFromPath(path: unknown): { id: string; version: string }
   return match && { id: match[1], version: match[2] };
 }
 
+// How long to wait, in milliseconds, for minions that may be down. The others take a second or two.
+const FIRST_ANSWER = 20_000;
+
+// Minions that answered before are up, but unpacking a large project can take them a while.
+const NEXT_ANSWER = 120_000;
+
 /** Sorts the minions by whether they can run playbooks. */
 export async function checkMinions(tgt: string, tgtType: string) {
-  const returned = await send(
-    command({ tgt, tgtType, fun: 'sys.list_functions', args: ['ansible.playbooks'] })
+  const returned = await ask(
+    command({ tgt, tgtType, fun: 'sys.list_functions', args: ['ansible.playbooks'] }),
+    FIRST_ANSWER
   );
   const able: string[] = [];
   const unable: string[] = [];
@@ -67,9 +74,10 @@ async function step(
   args: unknown[],
   kwargs: Record<string, unknown>,
   succeeded: (result: unknown) => boolean,
-  problems: Problem[]
+  problems: Problem[],
+  patience = NEXT_ANSWER
 ): Promise<string[]> {
-  const returned = await send(command({ ...target, fun, args, kwargs }));
+  const returned = await ask(command({ ...target, fun, args, kwargs }), patience);
   const ready: string[] = [];
   Object.entries(returned).forEach(([minion, result]) => {
     if (succeeded(result)) {
@@ -85,7 +93,13 @@ async function step(
   return ready;
 }
 
-const writeFile = (target: Target, path: string, contents: string, problems: Problem[]) =>
+const writeFile = (
+  target: Target,
+  path: string,
+  contents: string,
+  problems: Problem[],
+  patience?: number
+) =>
   step(
     target,
     'file.manage_file',
@@ -107,7 +121,8 @@ const writeFile = (target: Target, path: string, contents: string, problems: Pro
       show_changes: false,
     },
     (result) => isDict(result) && result.result === true,
-    problems
+    problems,
+    patience
   );
 
 /** Puts the project's archive on the minions that don't have it yet, and unpacks it. */
@@ -116,7 +131,7 @@ async function copyProject(playbook: PlaybookDetail, minions: string[], problems
   const archive = `${base}.zip`;
   const content = playbook.archive ?? '';
   // Salt repeats the arguments of a job in every return, so the archive is sent only where needed.
-  const present = await send(
+  const present = await ask(
     command({
       ...listOf(minions),
       fun: 'file.find',
@@ -128,7 +143,8 @@ async function copyProject(playbook: PlaybookDetail, minions: string[], problems
         size: `${atob(content).length}b`,
         maxdepth: 1,
       },
-    })
+    }),
+    NEXT_ANSWER
   );
   const has = (minion: string) => {
     const found = present[minion];
@@ -171,7 +187,7 @@ export async function runPlaybook(
   const path = playbook.archive ? `${base}/${playbook.entry}` : `${base}.yml`;
 
   // This also creates the folder.
-  let ready = await writeFile(run, inventory, inventoryOf(groups), problems);
+  let ready = await writeFile(run, inventory, inventoryOf(groups), problems, FIRST_ANSWER);
   if (ready.length === 0 && problems.length === 0)
     throw new Error('No minions matched the target.');
   if (ready.length > 0) {
@@ -186,10 +202,9 @@ export async function runPlaybook(
   }
   if (ready.length === 0) return { problems };
 
-  const returned = await send(
+  const { jid } = await start(
     command({
       ...listOf(ready),
-      async: true,
       fun: 'ansible.playbooks',
       args: [path],
       kwargs: {
@@ -202,6 +217,6 @@ export async function runPlaybook(
       },
     })
   );
-  if (typeof returned.jid !== 'string') throw new Error('Salt did not start the playbook.');
-  return { jid: returned.jid, problems };
+  if (!jid) throw new Error('Salt did not start the playbook.');
+  return { jid, problems };
 }
