@@ -14,6 +14,8 @@ export interface NavLink {
   external?: boolean;
   /** Hides the link from everyone else. */
   superuser?: boolean;
+  /** Hides the link from users who may only read some minions. */
+  fullAccess?: boolean;
 }
 
 const icon = (name: string) => (
@@ -35,6 +37,7 @@ const navConfig: (NavLink | NavDivider)[] = [
     title: 'events',
     path: '/events',
     icon: icon('ic_events'),
+    fullAccess: true,
   },
   {
     title: 'jobs',

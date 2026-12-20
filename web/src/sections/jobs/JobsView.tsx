@@ -6,6 +6,8 @@ import Typography from '@mui/material/Typography';
 
 import { usePreferences } from 'src/api/preferences.ts';
 
+import AccessNote from 'src/components/AccessNote.tsx';
+
 import JobsTable from './JobsTable.tsx';
 import JobsSearch from './JobsSearch.tsx';
 import {
@@ -83,6 +85,7 @@ const JobsView: React.FC = () => {
       <Typography variant="h6" gutterBottom>
         Jobs
       </Typography>
+      <AccessNote of="jobs" />
       <JobsSearch
         filterName={filterName}
         setFilterName={setFilterName}

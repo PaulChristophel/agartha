@@ -15,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -42,7 +43,8 @@ import (
 //	@Param			order_by	query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. jid,alter_time desc)"
 //	@Security		Bearer
 func GetJIDs(c *gin.Context) {
-	db := db.DB.Table(table)
+	scope := saltaccess.From(c)
+	db := db.DB.Table(table).Scopes(scope.Jobs(returnsTable, useJSONB))
 	log := logger.GetLogger()
 	var jids []model.JID
 
@@ -148,6 +150,9 @@ func GetJIDs(c *gin.Context) {
 	// Fetch the records with pagination
 	paginatedQuery := baseQuery.Offset((page - 1) * perPage).Limit(perPage)
 	paginatedQuery.Find(&jids)
+	for _, job := range jids {
+		scope.HideMinions(job.Load.Data)
+	}
 
 	// Generate URLs for next and previous pages
 	scheme := "http"

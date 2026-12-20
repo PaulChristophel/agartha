@@ -11,6 +11,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -142,6 +143,7 @@ func installJIDMockDatabase(t *testing.T, jsonbEnabled bool) (*gorm.DB, sqlmock.
 
 func serveJIDRequest(requestURL string) *httptest.ResponseRecorder {
 	router := gin.New()
+	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
 	router.GET("/jid", GetJIDs)
 	request := httptest.NewRequest(http.MethodGet, requestURL, nil)
 	request.Host = "example.com"

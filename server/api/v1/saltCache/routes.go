@@ -8,6 +8,7 @@ import (
 	post "github.com/PaulChristophel/agartha/server/api/v1/saltCache/post"
 	"github.com/PaulChristophel/agartha/server/config"
 
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,7 +17,7 @@ var (
 )
 
 func AddRoutes(rg *gin.RouterGroup) {
-	grp := rg.Group("/salt_cache")
+	grp := rg.Group("/salt_cache", saltaccess.RequireFull)
 
 	post.SetRefreshing(&isRefreshing)
 	get.SetRefreshing(&isRefreshing)

@@ -11,6 +11,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/dto"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -34,7 +35,7 @@ import (
 //	@Param			page		query	int		false	"Page number of results to retrieve"
 //	@Security		Bearer
 func ListSaltReturnFuns(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
 	log := logger.GetLogger()
 	var saltReturns []string
 

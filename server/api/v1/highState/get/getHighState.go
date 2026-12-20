@@ -7,6 +7,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -35,7 +36,7 @@ func GetHighState(c *gin.Context) {
 	log.Debug("Received request to get high state", zap.String("id", id))
 
 	// find all HighStates in the database with the specified id
-	if err := db.Where("id = ?", id).Find(&highStates).Error; err != nil {
+	if err := db.Scopes(saltaccess.From(c).Returns("id")).Where("id = ?", id).Find(&highStates).Error; err != nil {
 		log.Error("Failed to fetch high state data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch high state data.")
 		return

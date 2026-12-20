@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -29,7 +30,7 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt cache item to retrieve"
 //	@Security		Bearer
 func GetSaltCacheUUID(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := saltaccess.Cache(db.DB, table)
 	log := logger.GetLogger()
 	var saltCache model.SaltCache
 

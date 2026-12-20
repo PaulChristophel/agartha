@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -86,7 +87,7 @@ func GetHighStates(c *gin.Context) {
 	}
 
 	// Construct the base query with filters
-	filterQuery := db.Select(selection).Model(&model.HighState{})
+	filterQuery := db.Select(selection).Model(&model.HighState{}).Scopes(saltaccess.From(c).Returns("id"))
 
 	if id != "" {
 		if strings.Contains(id, "*") {

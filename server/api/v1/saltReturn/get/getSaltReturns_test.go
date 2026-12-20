@@ -11,6 +11,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -370,6 +371,7 @@ func installSaltReturnMockDatabase(t *testing.T, jsonbEnabled bool) (*gorm.DB, s
 
 func serveSaltReturnRequest(requestURL string) *httptest.ResponseRecorder {
 	router := gin.New()
+	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
 	router.GET("/salt_return", GetSaltReturns)
 	request := httptest.NewRequest(http.MethodGet, requestURL, nil)
 	request.Host = "example.com"

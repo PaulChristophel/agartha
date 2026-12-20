@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/model/custom"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -36,7 +37,7 @@ type handler struct {
 // getJob retrieves a job with its complete stored returns.
 //
 // @Summary Get a job with its returns and summary.
-// @Description Returns the original load and all stored returns, ordered by minion ID. Targeted and pending counts are null unless load.Minions or load.minions contains a resolved list of minion IDs; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at.
+// @Description Returns the original load and the stored returns of all minions that the user can read, ordered by minion ID. Targeted and pending counts are null unless load.Minions or load.minions contains a resolved list of minion IDs; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at.
 // @Tags Jobs
 // @Produce json
 // @Param jid path string true "Stored job identifier"
@@ -49,8 +50,9 @@ type handler struct {
 // @Security Bearer
 func (h handler) getJob(c *gin.Context) {
 	database := h.database.WithContext(c.Request.Context())
+	scope := saltaccess.From(c)
 	var job model.JID
-	result := database.Table(h.tables.JIDs).Where("jid = ?", c.Param("jid")).Find(&job)
+	result := database.Table(h.tables.JIDs).Scopes(scope.Jobs(h.tables.SaltReturns, h.tables.UseJSONB)).Where("jid = ?", c.Param("jid")).Find(&job)
 	if result.Error != nil {
 		h.fail(c, result.Error)
 		return
@@ -60,10 +62,11 @@ func (h handler) getJob(c *gin.Context) {
 		return
 	}
 	returns := make([]model.SaltReturn, 0)
-	if err := database.Table(h.tables.SaltReturns).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
+	if err := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id")).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
 		h.fail(c, err)
 		return
 	}
+	scope.HideMinions(job.Load.Data)
 	c.JSON(http.StatusOK, summarize(job, returns))
 }
 

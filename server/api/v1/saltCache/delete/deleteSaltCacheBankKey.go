@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,7 +30,7 @@ import (
 //	@Param			key		path	string	true	"key of the salt cache item to delete"
 //	@Security		Bearer
 func DeleteSaltCacheBankKey(c *gin.Context) {
-	dbConn := db.DB.Table(table)
+	dbConn := saltaccess.Cache(db.DB, table)
 
 	rawBank := c.Param("bank")
 	rawRest := c.Param("key")

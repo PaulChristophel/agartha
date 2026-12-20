@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -251,6 +252,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
+	saltaccess.AddRoutes(saltOperational)
 	conformity.AddRoutes(saltOperational)
 	jid.SetOptions(saltDBTables)
 	jid.AddRoutes(saltOperational)

@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,7 +29,7 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt cache item to delete"
 //	@Security		Bearer
 func DeleteSaltCacheUUID(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := saltaccess.Cache(db.DB, table)
 
 	uuid, ok := httputil.MustUnescapeParam(c, "uuid")
 	if !ok {

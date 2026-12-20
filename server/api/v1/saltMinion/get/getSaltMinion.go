@@ -15,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm/clause"
@@ -143,7 +144,7 @@ func GetSaltMinion(c *gin.Context) {
 	}
 
 	// Create a base query with selected fields
-	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{})
+	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{}).Scopes(saltaccess.From(c).Minions("minion_id"))
 
 	// Apply filters based on provided minionID and key
 	if minionID != "" {

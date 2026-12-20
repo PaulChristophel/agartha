@@ -39,6 +39,9 @@ export const queryKeys = {
   auditLog: {
     list: (params: object) => ['audit-log', params] as const,
   },
+  saltAccess: {
+    all: () => ['salt-access'] as const,
+  },
   preferences: {
     all: () => ['preferences'] as const,
   },
