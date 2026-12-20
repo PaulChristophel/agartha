@@ -31,17 +31,49 @@ export const apiClient = Object.assign(
   { isAxiosError: isApiError }
 );
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** Set once a Salt request was sent again with a new Salt token. */
+    saltRetried?: boolean;
+  }
+}
+
+const SALT_URL = '/api/v1/netapi';
+const SALT_LOGIN_URL = `${SALT_URL}/login`;
+let renewal: Promise<unknown> | null = null;
+
+/** Gets a new Salt token. Requests that fail together share one. */
+function renewSaltToken(): Promise<unknown> {
+  renewal ??= apiClient.post(SALT_LOGIN_URL, {}).finally(() => {
+    renewal = null;
+  });
+  return renewal;
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
-    if (!axios.isAxiosError(error)) {
-      return Promise.reject(error);
-    }
+  async (error: unknown) => {
+    if (!axios.isAxiosError(error)) throw error;
 
-    const apiError = new ApiError(error);
-    if (apiError.status === 401 && !error.config?.url?.startsWith('/auth/token')) {
-      sessionStore.clear();
+    const { config } = error;
+    const url = config?.url ?? '';
+    if (error.response?.status === 401 && !url.startsWith('/auth/token')) {
+      if (config && url.startsWith(SALT_URL) && url !== SALT_LOGIN_URL) {
+        // Salt answers 401 both when its token is gone and when the user may not run the command.
+        // Nothing ran in either case, so it is safe to send the request again with a new token.
+        if (!config.saltRetried) {
+          try {
+            await renewSaltToken();
+          } catch {
+            // If the session is over, the failed renewal has ended it.
+            throw new ApiError(error);
+          }
+          return apiClient.request({ ...config, saltRetried: true });
+        }
+      } else {
+        sessionStore.clear();
+      }
     }
-    return Promise.reject(apiError);
+    throw new ApiError(error);
   }
 );
