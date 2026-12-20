@@ -5,6 +5,8 @@ import { Stack, Button } from '@mui/material';
 
 import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 
+import { masterRunOf } from 'src/utils/playbookOutput.ts';
+
 import { runPath } from '../run/form.ts';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
 import { playbookFromPath } from '../playbooks/runPlaybook.ts';
@@ -14,16 +16,21 @@ import { commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
 export default function JobActions({ job }: { job: JobDetails }) {
   const [saving, setSaving] = useState(false);
   const command = commandFromLoad(job.load);
-  if (!command) return null;
+  const playbook =
+    command?.fun === 'ansible.playbooks'
+      ? playbookFromPath(command.args[0])
+      : masterRunOf(job.returns[0]?.return);
+  if (!command && !playbook) return null;
 
-  const retry = unsuccessfulMinions(job);
-  const playbook = command.fun === 'ansible.playbooks' ? playbookFromPath(command.args[0]) : null;
+  const retry = command ? unsuccessfulMinions(job) : [];
   return (
     <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-      <Button size="small" variant="outlined" component={Link} to={runPath(command)}>
-        Run again…
-      </Button>
-      {retry.length > 0 && (
+      {command && (
+        <Button size="small" variant="outlined" component={Link} to={runPath(command)}>
+          Run again…
+        </Button>
+      )}
+      {command && retry.length > 0 && (
         <Button
           size="small"
           variant="outlined"
@@ -43,10 +50,12 @@ export default function JobActions({ job }: { job: JobDetails }) {
           Playbook version {playbook.version}
         </Button>
       )}
-      <Button size="small" variant="outlined" onClick={() => setSaving(true)}>
-        Save job
-      </Button>
-      {saving && <SaveJobDialog command={command} onClose={() => setSaving(false)} />}
+      {command && (
+        <Button size="small" variant="outlined" onClick={() => setSaving(true)}>
+          Save job
+        </Button>
+      )}
+      {command && saving && <SaveJobDialog command={command} onClose={() => setSaving(false)} />}
     </Stack>
   );
 }

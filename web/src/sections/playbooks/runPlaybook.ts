@@ -21,6 +21,11 @@ export interface Problem {
   message: string;
 }
 
+export interface PlaybookStart {
+  jid?: string;
+  problems: Problem[];
+}
+
 // Only root can write below this folder, so nobody else on a minion can swap files before they run.
 const FOLDER = '/var/cache/salt/agartha/playbooks';
 
@@ -38,7 +43,7 @@ export function playbookFromPath(path: unknown): { id: string; version: string }
 }
 
 // How long to wait, in milliseconds, for minions that may be down. The others take a second or two.
-const FIRST_ANSWER = 20_000;
+export const FIRST_ANSWER = 20_000;
 
 // Minions that answered before are up, but unpacking a large project can take them a while.
 const NEXT_ANSWER = 120_000;
@@ -179,7 +184,7 @@ const inventoryOf = (groups: string[]) =>
 export async function runPlaybook(
   playbook: PlaybookDetail,
   run: PlaybookRun
-): Promise<{ jid?: string; problems: Problem[] }> {
+): Promise<PlaybookStart> {
   const problems: Problem[] = [];
   const groups = [...new Set(run.groups)].sort();
   const base = baseOf(playbook);

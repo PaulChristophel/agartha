@@ -3,7 +3,12 @@
  * Salt's nested and highstate outputters (salt/output/nested.py and salt/output/highstate.py).
  */
 
-import { formatPlaybook, isPlaybookReturn } from './playbookOutput.ts';
+import {
+  masterRunOf,
+  formatPlaybook,
+  formatMasterRun,
+  isPlaybookReturn,
+} from './playbookOutput.ts';
 import {
   ESC,
   red,
@@ -187,6 +192,8 @@ function formatHighstate(id: string, states: Record<string, Dict>): string {
 export function formatMinion(id: string, value: unknown, isStateRun: boolean): string {
   if (isStateReturn(value)) return formatHighstate(id, value);
   if (isPlaybookReturn(value)) return formatPlaybook(id, value);
+  const masterRun = masterRunOf(value);
+  if (masterRun) return formatMasterRun(id, masterRun);
   if (isStateRun && Array.isArray(value)) {
     return [
       `${lightRed(clean(id))}:`,
