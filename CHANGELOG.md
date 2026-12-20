@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.34.0](https://github.com/PaulChristophel/agartha/compare/v0.33.0...v0.34.0) (2026-12-20)
+
+
+### Features
+
+* schedule saved jobs, save playbook runs and send notifications ([783ce5e](https://github.com/PaulChristophel/agartha/commit/783ce5eb8f4a31ca98b97835f2b570cd07c57b35))
+* schedule saved jobs, save playbook runs and send notifications ([91de7e5](https://github.com/PaulChristophel/agartha/commit/91de7e59bcd4d84448f8fcbbac2d89a7ebffaa4f))
+
 ## [0.33.0](https://github.com/PaulChristophel/agartha/compare/v0.32.0...v0.33.0) (2026-12-20)
 
 
