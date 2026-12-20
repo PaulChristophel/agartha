@@ -40,13 +40,34 @@ interface ApiToken {
   expired?: boolean;
 }
 
+interface Limits {
+  /** 0 if tokens may last without end. */
+  max_days: number;
+  default_days: number;
+}
+
 const URL = '/api/v1/tokens';
-const LIFETIMES: [number, string][] = [
+const PRESETS: [number, string][] = [
+  [7, 'A week'],
   [30, '30 days'],
   [90, '90 days'],
+  [180, 'Half a year'],
   [365, 'A year'],
-  [0, 'No end'],
 ];
+const CUSTOM = -1;
+
+/** The lifetimes to offer: the presets within the limit, the limit and the default themselves. */
+function lifetimes({ max_days: max, default_days: suggested }: Limits): [number, string][] {
+  const days = new Set(PRESETS.map(([value]) => value).filter((value) => !max || value <= max));
+  if (max) days.add(max);
+  if (suggested) days.add(suggested);
+  const named = new Map(PRESETS);
+  const offered: [number, string][] = [...days]
+    .sort((a, b) => a - b)
+    .map((value) => [value, named.get(value) ?? `${value} days`]);
+  if (!max) offered.push([0, 'No end']);
+  return offered;
+}
 
 /** Shows a new token once, with how to use it. */
 const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onClose }) => {
@@ -102,7 +123,19 @@ const ApiTokens: React.FC = () => {
   const superuser = useSession().authUser?.is_superuser ?? false;
   const [everyone, setEveryone] = useState(false);
   const [name, setName] = useState('');
-  const [days, setDays] = useState(90);
+  const { data: limits = { max_days: 365, default_days: 90 } } = useQuery({
+    queryKey: queryKeys.tokens.limits(),
+    queryFn: async ({ signal }) => (await apiClient.get<Limits>(`${URL}/limits`, { signal })).data,
+    staleTime: Infinity,
+  });
+  // Until the user picks a lifetime, the server's suggestion applies.
+  const [picked, setPicked] = useState<number | null>(null);
+  const [customDays, setCustomDays] = useState('');
+  const days = picked ?? limits.default_days;
+  const custom = days === CUSTOM;
+  const customValue = Number(customDays);
+  const customValid =
+    Number.isInteger(customValue) && customValue >= 1 && customValue <= (limits.max_days || 3650);
   const [created, setCreated] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const all = superuser && everyone;
@@ -119,7 +152,12 @@ const ApiTokens: React.FC = () => {
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.tokens.all() });
   const create = useMutation({
     mutationFn: async () =>
-      (await apiClient.post<ApiToken & { token: string }>(URL, { name: name.trim(), days })).data,
+      (
+        await apiClient.post<ApiToken & { token: string }>(URL, {
+          name: name.trim(),
+          days: custom ? customValue : days,
+        })
+      ).data,
     onSuccess: (token) => {
       setCreated(token.token);
       setName('');
@@ -145,6 +183,8 @@ const ApiTokens: React.FC = () => {
       <Stack
         direction="row"
         spacing={1}
+        useFlexGap
+        sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}
         component="form"
         onSubmit={(event: React.SyntheticEvent) => {
           event.preventDefault();
@@ -164,15 +204,33 @@ const ApiTokens: React.FC = () => {
           size="small"
           label="Expires after"
           value={days}
-          onChange={(event) => setDays(Number(event.target.value))}
+          onChange={(event) => setPicked(Number(event.target.value))}
         >
-          {LIFETIMES.map(([value, label]) => (
+          {lifetimes(limits).map(([value, label]) => (
             <MenuItem key={value} value={value}>
               {label}
             </MenuItem>
           ))}
+          <MenuItem value={CUSTOM}>Other…</MenuItem>
         </TextField>
-        <Button type="submit" variant="outlined" disabled={!name.trim() || create.isPending}>
+        {custom && (
+          <TextField
+            size="small"
+            type="number"
+            label="Days"
+            value={customDays}
+            error={customDays !== '' && !customValid}
+            helperText={limits.max_days ? `At most ${limits.max_days}` : undefined}
+            onChange={(event) => setCustomDays(event.target.value)}
+            slotProps={{ htmlInput: { min: 1, max: limits.max_days || 3650, step: 1 } }}
+            sx={{ width: 110 }}
+          />
+        )}
+        <Button
+          type="submit"
+          variant="outlined"
+          disabled={!name.trim() || (custom && !customValid) || create.isPending}
+        >
           Create token
         </Button>
       </Stack>

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -23,7 +25,6 @@ import (
 
 const (
 	maxTokens  = 50
-	maxDays    = 3650
 	prefixSize = 8
 )
 
@@ -48,20 +49,44 @@ type Created struct {
 // Input names a new token.
 type Input struct {
 	Name string `json:"name" example:"Deploy pipeline"`
-	// Days until the token expires, or 0 for a token that doesn't expire.
+	// Days until the token expires, or 0 for a token that doesn't expire, if the server allows that.
 	Days int `json:"days" example:"90"`
+}
+
+// Limits tell how long new tokens may last.
+type Limits struct {
+	// MaxDays is the longest that a token lasts, or 0 if tokens may last without end.
+	MaxDays int `json:"max_days" example:"365"`
+	// DefaultDays is the lifetime to suggest, or 0 for no end.
+	DefaultDays int `json:"default_days" example:"90"`
 }
 
 type handler struct {
 	database *gorm.DB
+	options  config.APITokenOptions
 }
 
 // AddRoutes registers the token routes. API tokens can't use them.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
-	h := handler{database: database}
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options config.APITokenOptions) {
+	h := handler{database: database, options: options}
+	rg.GET("/tokens/limits", h.limits)
 	rg.GET("/tokens", h.list)
 	rg.POST("/tokens", h.create)
 	rg.DELETE("/tokens/:id", h.remove)
+}
+
+// limits tells how long new tokens may last.
+//
+//	@Summary		Get the limits of API tokens.
+//	@Description	Returns the longest lifetime that the server allows for new API tokens, and the one to suggest.
+//	@Tags			Tokens
+//	@Produce		json
+//	@Success		200	{object}	Limits
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Router			/api/v1/tokens/limits [get]
+//	@Security		Bearer
+func (h handler) limits(c *gin.Context) {
+	c.JSON(http.StatusOK, Limits{MaxDays: h.options.MaxDays, DefaultDays: h.options.DefaultDays})
 }
 
 // list retrieves API tokens.
@@ -132,8 +157,11 @@ func (h handler) create(c *gin.Context) {
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 100:
 		httputil.NewError(c, http.StatusBadRequest, "A name with at most 100 characters is required.")
 		return
-	case input.Days < 0 || input.Days > maxDays:
-		httputil.NewError(c, http.StatusBadRequest, "A token lasts between 1 and 3650 days, or 0 for no end.")
+	case h.options.MaxDays > 0 && (input.Days < 1 || input.Days > h.options.MaxDays):
+		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days.", h.options.MaxDays))
+		return
+	case input.Days < 0 || input.Days > config.MaxAPITokenDays:
+		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days, or 0 for no end.", config.MaxAPITokenDays))
 		return
 	}
 	audit.From(c).Describe("%s", input.Name)

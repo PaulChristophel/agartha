@@ -177,3 +177,22 @@ func TestValidateForServeChecksNotifications(t *testing.T) {
 	}
 	require.NotContains(t, err.Error(), "secret")
 }
+
+func TestAPITokenLimits(t *testing.T) {
+	for _, test := range []struct {
+		options APITokenOptions
+		valid   bool
+	}{
+		{APITokenOptions{MaxDays: 365, DefaultDays: 90}, true},
+		{APITokenOptions{MaxDays: 0, DefaultDays: 0}, true},
+		{APITokenOptions{MaxDays: 0, DefaultDays: 30}, true},
+		{APITokenOptions{MaxDays: 30, DefaultDays: 0}, false},
+		{APITokenOptions{MaxDays: 30, DefaultDays: 90}, false},
+		{APITokenOptions{MaxDays: -1, DefaultDays: 0}, false},
+		{APITokenOptions{MaxDays: 4000, DefaultDays: 90}, false},
+	} {
+		if err := test.options.validate(); (err == nil) != test.valid {
+			t.Errorf("%+v: got %v", test.options, err)
+		}
+	}
+}
