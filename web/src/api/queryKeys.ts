@@ -45,6 +45,10 @@ export const queryKeys = {
     runs: (id: number) => ['schedules', 'runs', id] as const,
     channels: () => ['notification-channels'] as const,
   },
+  tokens: {
+    all: () => ['api-tokens'] as const,
+    list: (everyone: boolean) => ['api-tokens', everyone] as const,
+  },
   auditLog: {
     list: (params: object) => ['audit-log', params] as const,
   },

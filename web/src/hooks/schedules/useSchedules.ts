@@ -16,6 +16,8 @@ export interface ScheduleInput {
   time_limit: number;
   notify: 'never' | 'failure' | 'always';
   channels: string[];
+  /** Answers to the survey of the job. */
+  answers: Record<string, unknown>;
 }
 
 export interface Schedule extends ScheduleInput {

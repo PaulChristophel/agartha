@@ -45,7 +45,9 @@ const RunView: React.FC = () => {
           </Suspense>
         )}
       </Box>
-      {tab === 0 && <OutputView results={results} onClear={clear} />}
+      {tab === 0 && (
+        <OutputView results={results} onClear={clear} onRun={(command) => void run(command)} />
+      )}
       {saving && <SaveJobDialog command={saving} onClose={() => setSaving(null)} />}
     </Box>
   );

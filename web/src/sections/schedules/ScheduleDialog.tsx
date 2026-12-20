@@ -7,6 +7,7 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
@@ -26,6 +27,8 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import SurveyFields from '../survey/SurveyFields.tsx';
+import { answered, type Answers, missingAnswer, initialAnswers } from '../survey/survey.ts';
 import {
   WEEKDAYS,
   newTiming,
@@ -77,6 +80,10 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const [timeLimit, setTimeLimit] = useState(String(schedule?.time_limit ?? 60));
   const [notify, setNotify] = useState<ScheduleInput['notify']>(schedule?.notify ?? 'never');
   const [chosen, setChosen] = useState(schedule?.channels ?? []);
+  const [answers, setAnswers] = useState<Answers>(schedule?.answers ?? {});
+  const questions = own.find(({ id }) => id === job)?.survey ?? [];
+  const shownAnswers = { ...initialAnswers(questions), ...answers };
+  const missing = missingAnswer(questions, shownAnswers);
 
   const change = (value: Partial<Timing>) => setTiming((current) => ({ ...current, ...value }));
   const { error, ...times } = writeTiming(timing, timeZone);
@@ -92,7 +99,8 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
     own.some(({ id }) => id === job) &&
     !error &&
     limitValid &&
-    (notify === 'never' || chosen.length > 0);
+    (notify === 'never' || chosen.length > 0) &&
+    missing === null;
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -108,6 +116,12 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
           time_limit: minutes,
           notify,
           channels: chosen,
+          // Unanswered questions get the defaults that they have when the job runs.
+          answers: Object.fromEntries(
+            Object.entries(answered(answers)).filter(([name]) =>
+              questions.some(({ variable }) => variable === name)
+            )
+          ),
         },
       },
       { onSuccess: onClose }
@@ -139,6 +153,12 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                   </MenuItem>
                 ))}
               </TextField>
+            )}
+            {questions.length > 0 && (
+              <>
+                <Typography variant="subtitle2">Answers for the survey</Typography>
+                <SurveyFields questions={questions} answers={shownAnswers} onChange={setAnswers} />
+              </>
             )}
             <TextField
               select

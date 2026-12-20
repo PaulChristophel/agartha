@@ -35,6 +35,8 @@ const ACTIONS: Record<string, string> = {
   'schedule.delete': 'Delete schedule',
   'schedule.run': 'Run scheduled job',
   'notification.test': 'Test notification',
+  'token.create': 'Create API token',
+  'token.delete': 'Revoke API token',
   'cache.create': 'Write Salt cache',
   'cache.delete': 'Delete Salt cache',
   'other.change': 'Other change',

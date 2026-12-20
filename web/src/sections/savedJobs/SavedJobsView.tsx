@@ -34,10 +34,12 @@ import { useSession } from 'src/api/session.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { runPath } from '../run/form.ts';
+import RunJobDialog from './RunJobDialog.tsx';
 import OutputView from '../run/OutputView.tsx';
 import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
+import type { Answers } from '../survey/survey.ts';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
 import ScheduleDialog from '../schedules/ScheduleDialog.tsx';
 
@@ -63,7 +65,8 @@ const SavedJobsView: React.FC = () => {
   const { data: schedules = [] } = useSchedules();
   const username = useSession().authUser?.username;
   const playbookRun = useMutation({
-    mutationFn: (id: number) => startRun({ saved_job_id: id }),
+    mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
+      startRun({ saved_job_id: id, answers }),
   });
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<SavedJob | 'new' | null>(null);
@@ -180,7 +183,7 @@ const SavedJobsView: React.FC = () => {
           </Table>
         </TableContainer>
       )}
-      <OutputView results={results} onClear={clear} />
+      <OutputView results={results} onClear={clear} onRun={(command) => void run(command)} />
       <RunOutcome
         isPending={playbookRun.isPending}
         error={playbookRun.error}
@@ -196,15 +199,11 @@ const SavedJobsView: React.FC = () => {
       {copying && <SaveJobDialog copy job={copying} onClose={() => setCopying(null)} />}
       {scheduling && <ScheduleDialog jobId={scheduling.id} onClose={() => setScheduling(null)} />}
       {running && (
-        <ConfirmDialog
-          title={`Run ${running.name}?`}
-          action="Run"
+        <RunJobDialog
+          job={running}
           onClose={() => setRunning(null)}
-          onConfirm={() => {
-            if (running.playbook) playbookRun.mutate(running.id);
-            else void run(running.command);
-            setRunning(null);
-          }}
+          onRunCommand={(command) => void run(command)}
+          onRunPlaybook={(answers) => playbookRun.mutate({ id: running.id, answers })}
         >
           {running.playbook ? (
             <Typography sx={{ overflowWrap: 'anywhere' }}>{describeJob(running, names)}</Typography>
@@ -219,7 +218,7 @@ const SavedJobsView: React.FC = () => {
               master itself.
             </Typography>
           )}
-        </ConfirmDialog>
+        </RunJobDialog>
       )}
       {deleting && (
         <ConfirmDialog

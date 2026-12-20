@@ -197,3 +197,21 @@ export function formatMasterRun(id: string, { result }: MasterRun): string {
     ...messages.map((line) => `    ${red(line)}`),
   ].join('\n');
 }
+
+/** The hosts where a playbook on the master failed or that it couldn't reach, from its recap. */
+export function unsuccessfulHosts({ result }: MasterRun): string[] {
+  if (!isDict(result) || typeof result.stdout !== 'string') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    return [];
+  }
+  if (!isPlaybookReturn(parsed)) return [];
+  return Object.entries(parsed.stats)
+    .filter(
+      ([, stats]) => isDict(stats) && (Number(stats.failures) > 0 || Number(stats.unreachable) > 0)
+    )
+    .map(([host]) => host)
+    .sort();
+}

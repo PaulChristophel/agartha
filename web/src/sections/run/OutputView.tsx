@@ -9,6 +9,8 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
+import type { RunCommand } from './command.ts';
+
 export interface RunResult {
   id: number;
   command: string;
@@ -16,12 +18,18 @@ export interface RunResult {
   status: 'running' | 'success' | 'error';
   output: string;
   jid?: string;
+  /** The command again, on the minions where it failed. */
+  retry?: RunCommand & { retryOf: number };
 }
 
-const OutputView: React.FC<{ results: RunResult[]; onClear: () => void }> = ({
-  results,
-  onClear,
-}) => {
+interface OutputViewProps {
+  results: RunResult[];
+  onClear: () => void;
+  /** Runs a command, to retry one where it failed. */
+  onRun?: (command: RunCommand) => void;
+}
+
+const OutputView: React.FC<OutputViewProps> = ({ results, onClear, onRun }) => {
   if (results.length === 0) return null;
 
   return (
@@ -57,6 +65,20 @@ const OutputView: React.FC<{ results: RunResult[]; onClear: () => void }> = ({
                   state={{ submittedAt: result.submittedAt }}
                 >
                   View job {result.jid}
+                </Button>
+              )}
+              {result.retry && onRun && (
+                <Button
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  onClick={() => {
+                    const { retryOf: _count, ...command } = result.retry!;
+                    onRun(command);
+                  }}
+                >
+                  Retry on {result.retry.retryOf} failed{' '}
+                  {result.retry.retryOf === 1 ? 'minion' : 'minions'}
                 </Button>
               )}
             </Box>

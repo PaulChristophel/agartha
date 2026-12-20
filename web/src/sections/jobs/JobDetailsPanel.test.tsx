@@ -38,9 +38,11 @@ it('keeps unknown counts distinct, filters returns locally, and preserves result
   });
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
   render(
-    <QueryClientProvider client={client}>
-      <JobDetailsPanel jid="job-1" />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <JobDetailsPanel jid="job-1" />
+      </QueryClientProvider>
+    </MemoryRouter>
   );
   expect(await screen.findByText('Targeted: Unknown')).toBeInTheDocument();
   expect(screen.getByText('No return received: Unknown')).toBeInTheDocument();

@@ -38,6 +38,7 @@ const CATEGORIES: [string, string][] = [
   ['saved_job', 'Saved jobs'],
   ['schedule', 'Schedules'],
   ['notification', 'Notifications'],
+  ['token', 'API tokens'],
   ['cache', 'Salt cache'],
   ['other', 'Other'],
 ];

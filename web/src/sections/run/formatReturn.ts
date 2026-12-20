@@ -61,3 +61,34 @@ export function formatReturn(command: RunCommand, returned: unknown[]): string {
   }
   return formatNested(result);
 }
+
+// Salt answers with these texts instead of a result.
+const ERROR_TEXT =
+  /^(Minion did not return|ERROR|Passed invalid arguments|'[^']+' is not available)/;
+
+/** Whether the return of one minion tells that the command failed there. */
+function failedThere(value: unknown): boolean {
+  if (typeof value === 'string') return ERROR_TEXT.test(value);
+  if (isStateReturn(value)) return Object.values(value).some((state) => state.result === false);
+  if (isDict(value) && typeof value.retcode === 'number') {
+    // salt-ssh wraps the return, which can be a state run, in its job data.
+    return value.retcode !== 0 || ('return' in value && failedThere(value.return));
+  }
+  return false;
+}
+
+/**
+ * The minions where a command that ran while the request was open failed. Commands that only
+ * started a job answer with no results, and their job page tells which minions failed.
+ */
+export function failedMinions(command: RunCommand, returned: unknown[]): string[] {
+  if ((command.client !== 'local' && command.client !== 'ssh') || !returned.every(isDict)) {
+    return [];
+  }
+  if (command.async && !command.batch) return [];
+  return returned
+    .flatMap((item) => Object.entries(item))
+    .filter(([, value]) => failedThere(value))
+    .map(([id]) => id)
+    .sort();
+}

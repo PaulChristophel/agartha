@@ -16,6 +16,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -42,6 +43,8 @@ type Schedule struct {
 	TimeLimit int        `json:"time_limit" example:"60"`
 	Notify    string     `json:"notify" enums:"never,failure,always"`
 	Channels  []string   `json:"channels"`
+	// Answers answer the survey of the job.
+	Answers map[string]any `json:"answers" swaggertype:"object"`
 	// LastRun is empty if the schedule has never run.
 	LastRun *runsapi.Run `json:"last_run"`
 }
@@ -59,6 +62,8 @@ type Input struct {
 	TimeLimit int      `json:"time_limit" example:"60"`
 	Notify    string   `json:"notify" enums:"never,failure,always"`
 	Channels  []string `json:"channels"`
+	// Answers answer the survey of the job. Unanswered questions get their defaults at each run.
+	Answers map[string]any `json:"answers" swaggertype:"object"`
 }
 
 // Switch turns a schedule on or off.
@@ -198,7 +203,7 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	err := h.database.WithContext(c.Request.Context()).Model(&schedule).
-		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "UpdatedAt").
+		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "Answers", "UpdatedAt").
 		Updates(&schedule).Error
 	if err != nil {
 		fail(c, "update", err)
@@ -459,7 +464,15 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 			return false
 		}
 	}
+	if _, problem := survey.Resolve(job.Survey, input.Answers); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, "The survey of the job: "+problem)
+		return false
+	}
 	audit.From(c).Describe("%s", job.Name)
+	if input.Answers == nil {
+		input.Answers = map[string]any{}
+	}
+	schedule.Answers = input.Answers
 	if input.Channels == nil {
 		input.Channels = []string{}
 	}
@@ -500,7 +513,10 @@ func toSchedule(schedule model.JobSchedule, user model.AuthUser) Schedule {
 		Owner: schedule.User.Username, Own: schedule.UserID == user.ID,
 		Cron: schedule.Cron, RunAt: schedule.RunAt, TimeZone: schedule.TimeZone,
 		Enabled: schedule.Enabled, NextRun: schedule.NextRun, TimeLimit: schedule.TimeLimit,
-		Notify: schedule.Notify, Channels: schedule.Channels,
+		Notify: schedule.Notify, Channels: schedule.Channels, Answers: schedule.Answers,
+	}
+	if shown.Answers == nil {
+		shown.Answers = map[string]any{}
 	}
 	if shown.Channels == nil {
 		shown.Channels = []string{}

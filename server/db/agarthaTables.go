@@ -15,6 +15,7 @@ func migrateAgarthaTables() error {
 		&agartha.UserSettings{},
 		&agartha.JobSchedule{},
 		&agartha.JobRun{},
+		&agartha.APIToken{},
 		&agartha.AuditEntry{},
 		&agartha.Session{},
 		&agartha.SessionUserMap{},

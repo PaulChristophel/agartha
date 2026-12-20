@@ -17,6 +17,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -35,8 +36,10 @@ type Run struct {
 	ScheduleID *uint  `json:"schedule_id"`
 	State      string `json:"state" enums:"starting,running,succeeded,failed,missed"`
 	// JID is empty until Salt started the job.
-	JID               string             `json:"jid"`
-	OnMaster          bool               `json:"on_master"`
+	JID      string `json:"jid"`
+	OnMaster bool   `json:"on_master"`
+	// Playbook is what ran, if the job was a playbook, with the survey answered.
+	Playbook          *model.PlaybookJob `json:"playbook"`
 	Minions           []string           `json:"minions"`
 	Problems          []model.RunProblem `json:"problems"`
 	Message           string             `json:"message"`
@@ -45,11 +48,14 @@ type Run struct {
 	FinishedAt        *time.Time         `json:"finished_at"`
 }
 
-// Input is a playbook to run: either a saved job, or a playbook with its options.
+// Input is what to run: a saved job with the answers to its survey, or a playbook with its options.
 type Input struct {
 	SavedJobID uint               `json:"saved_job_id"`
+	Answers    map[string]any     `json:"answers" swaggertype:"object"`
 	Name       string             `json:"name"`
 	Playbook   *model.PlaybookJob `json:"playbook"`
+
+	command model.JobCommand
 }
 
 // Stopped tells whether there was something to stop.
@@ -74,10 +80,11 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 // list retrieves the latest runs.
 //
 //	@Summary		List runs.
-//	@Description	Returns the latest 50 jobs that Agartha started for the caller. Superusers see the runs of any schedule.
+//	@Description	Returns the latest 50 jobs that Agartha started for the caller. Superusers see the runs of any schedule or job.
 //	@Tags			Runs
 //	@Produce		json
-//	@Param			schedule_id	query		int	false	"Only the runs of this schedule"
+//	@Param			schedule_id	query		int		false	"Only the runs of this schedule"
+//	@Param			jid			query		string	false	"Only the run of this Salt job"
 //	@Success		200			{array}		Run
 //	@Failure		400			{object}	httputil.HTTPError400
 //	@Failure		401			{object}	httputil.HTTPError401
@@ -100,7 +107,11 @@ func (h handler) list(c *gin.Context) {
 		}
 		query = query.Where("schedule_id = ?", id)
 	}
-	if schedule == "" || !user.IsSuperuser {
+	jid := c.Query("jid")
+	if jid != "" {
+		query = query.Where("jid = ?", jid)
+	}
+	if (schedule == "" && jid == "") || !user.IsSuperuser {
 		query = query.Where("user_id = ?", user.ID)
 	}
 	var stored []model.JobRun
@@ -152,10 +163,10 @@ func (h handler) detail(c *gin.Context) {
 	c.JSON(http.StatusOK, ToRun(run))
 }
 
-// create runs a playbook.
+// create runs a saved job or a playbook.
 //
-//	@Summary		Run a playbook.
-//	@Description	Copies a playbook to the minions and starts it there, or runs it from the Salt master. It answers before that, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions.
+//	@Summary		Run a saved job or a playbook.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
@@ -173,9 +184,12 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	token, ok := saltToken(c)
-	if !ok {
-		return
+	// API tokens have no Salt session. The service signs in as their owner instead.
+	token := ""
+	if _, viaToken := middleware.APITokenName(c); !viaToken {
+		if token, ok = saltToken(c); !ok {
+			return
+		}
 	}
 	var input Input
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
@@ -194,32 +208,50 @@ func (h handler) create(c *gin.Context) {
 			fail(c, "start", err)
 			return
 		}
-		input.Name, input.Playbook = job.Name, job.Playbook
+		command, playbook, problem := survey.Apply(job, input.Answers)
+		if problem != "" {
+			httputil.NewError(c, http.StatusBadRequest, problem)
+			return
+		}
+		input.Name, input.Playbook, input.command = job.Name, playbook, command
+	} else if len(input.Answers) > 0 {
+		httputil.NewError(c, http.StatusBadRequest, "Only saved jobs have surveys to answer.")
+		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
+	command := input.command
+	targeted := command.Client == "local" || command.Client == "ssh"
 	message := ""
 	switch {
-	case input.Playbook == nil:
-		message = "A playbook is required."
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
 		message = "A name with at most 255 characters is required."
-	default:
+	case input.Playbook != nil:
 		message = runs.ValidatePlaybook(*input.Playbook)
+	case input.SavedJobID == 0:
+		message = "A playbook is required."
+	case strings.TrimSpace(command.Fun) == "" || (targeted && strings.TrimSpace(command.Tgt) == ""):
+		message = "The command needs a function and a target."
 	}
 	if message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return
 	}
 	record := audit.From(c)
-	record.Describe("%s", runs.Summary(input.Name, *input.Playbook))
+	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
+	if input.Playbook != nil {
+		record.Describe("%s", runs.Summary(input.Name, *input.Playbook))
+	} else {
+		record.SetAction("salt.run")
+		record.Describe("%s: %s on %s", input.Name, command.Fun, command.Tgt)
+	}
 	master := saltaccess.From(c).MasterCommands
-	if input.Playbook.Place == model.OnMaster && !master {
+	if input.Playbook != nil && input.Playbook.Place == model.OnMaster && !master {
 		httputil.NewError(c, http.StatusForbidden, sentence(runs.ErrMasterDenied))
 		return
 	}
 	// The job adds its ID to this entry later.
 	record.Save()
-	run, err := h.service.StartPlaybook(c.Request.Context(), user, runs.Job{Name: input.Name, Playbook: input.Playbook}, token, master, record.ID())
+	run, err := h.service.Start(c.Request.Context(), user, job, token, master, record.ID())
 	if err != nil {
 		fail(c, "start", err)
 		return
@@ -276,7 +308,7 @@ func saltToken(c *gin.Context) (string, bool) {
 // ToRun returns a run as the API shows it.
 func ToRun(run model.JobRun) Run {
 	shown := Run{
-		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster,
+		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook,
 		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
 		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt,
 	}
