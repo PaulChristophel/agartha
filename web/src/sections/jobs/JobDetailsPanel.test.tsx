@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { it, vi, expect, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen, cleanup } from '@testing-library/react';
@@ -5,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import JobDetailsPanel from './JobDetailsPanel.tsx';
 
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('src/api/client.ts', () => ({
   apiClient: api,
   isApiError: (error: unknown) => error instanceof Error && 'status' in error,
@@ -63,9 +64,11 @@ it('waits for a job on the master, which Salt records when it finishes', async (
   api.get.mockRejectedValue(Object.assign(new Error('missing'), { status: 404 }));
   const show = (onMaster: boolean) =>
     render(
-      <QueryClientProvider client={new QueryClient()}>
-        <JobDetailsPanel jid="job-1" submittedAt={Date.now()} onMaster={onMaster} />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <JobDetailsPanel jid="job-1" submittedAt={Date.now()} onMaster={onMaster} />
+        </QueryClientProvider>
+      </MemoryRouter>
     );
 
   show(true);
@@ -77,4 +80,45 @@ it('waits for a job on the master, which Salt records when it finishes', async (
   show(false);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(screen.getByRole('alert')).toBeInTheDocument();
+});
+
+it('finds a running playbook by its job, shows what it did and stops it', async () => {
+  const user = userEvent.setup();
+  const script = '# Agartha playbook 4 version 2 run ab12\n…';
+  let found = true;
+  api.get.mockImplementation((_url: string, options?: { params?: { tag?: string } }) => {
+    const tag = options?.params?.tag;
+    const event = (data: unknown) =>
+      Promise.resolve({ data: { results: [{ data, alter_time: new Date().toISOString() }] } });
+    if (found && tag === 'salt/run/2026/new') {
+      return event({ fun: 'runner.salt.cmd', fun_args: ['cmd.run_all', script] });
+    }
+    if (tag === 'agartha/playbook/ab12') {
+      return event({ tasks: 2, lines: ['TASK [Install]', 'changed: [web1]', 'TASK [Restart]'] });
+    }
+    return Promise.reject(Object.assign(new Error('missing'), { status: 404 }));
+  });
+  api.post.mockResolvedValue({ data: { return: [{ stdout: 'stopping' }] } });
+  const show = () =>
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <JobDetailsPanel jid="2026" />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+  show();
+  expect(await screen.findByText(/Tasks started: 2/)).toBeInTheDocument();
+  expect(screen.getByText('changed: [web1]')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(api.post).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
+  expect(api.post.mock.calls[0][1][0].arg[1]).toMatch(/^# Agartha stop run ab12\n/);
+  cleanup();
+
+  found = false;
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load job details');
 });

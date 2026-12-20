@@ -143,6 +143,8 @@ export function formatPlaybook(id: string, { plays, stats }: PlaybookReturn): st
 export interface MasterRun {
   id: string;
   version: string;
+  /** Finds the progress of the run. Runs that older versions of Agartha started have none. */
+  run?: string;
   result: unknown;
 }
 
@@ -153,9 +155,29 @@ export function masterRunOf(value: unknown): MasterRun | null {
   }
   const script: unknown = value.fun_args[1];
   const match =
-    typeof script === 'string' ? /^# Agartha playbook (\d+) version (\d+)\n/.exec(script) : null;
-  return match && { id: match[1], version: match[2], result: value.return };
+    typeof script === 'string'
+      ? /^# Agartha playbook (\d+) version (\d+)(?: run ([0-9a-f]+))?\n/.exec(script)
+      : null;
+  return match && { id: match[1], version: match[2], run: match[3], result: value.return };
 }
+
+/** Formats the lines that agartha_progress.py notes while a playbook runs. */
+export function formatProgress(lines: string[]): string {
+  return lines
+    .flatMap((line) => {
+      const text = clean(line);
+      if (/^(PLAY|TASK|HANDLER) \[/.test(text)) return ['', heading(text)];
+      if (/^(failed|unreachable):/.test(text)) return [red(text)];
+      if (text.startsWith('changed:')) return [lightYellow(text)];
+      if (text.startsWith('ok:')) return [green(text)];
+      return [/^(skipping:|failed \(ignored\))/.test(text) ? cyan(text) : text];
+    })
+    .join('\n')
+    .trim();
+}
+
+/** Whether a run ended without the output of Ansible, such as when someone stopped it. */
+export const isInterrupted = ({ result }: MasterRun) => !isDict(result) || !result.stdout;
 
 export function formatMasterRun(id: string, { result }: MasterRun): string {
   if (!isDict(result)) return `${red(clean(id))}:\n    ${red(scalar(result))}`;

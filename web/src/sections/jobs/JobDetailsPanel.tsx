@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 
 import {
   Box,
@@ -21,12 +22,17 @@ import {
 } from '@mui/material';
 
 import useJobDetails from 'src/hooks/jid/useJobDetails.ts';
+import { useMasterRun } from 'src/hooks/jid/useMasterRun.ts';
 
+import { masterRunOf, isInterrupted } from 'src/utils/playbookOutput.ts';
 import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
+
+import { isApiError } from 'src/api/client.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
 import JobActions from './JobActions.tsx';
+import PlaybookProgress from './PlaybookProgress.tsx';
 
 function timestamp(value: string | null) {
   if (!value) return 'Unknown';
@@ -64,11 +70,24 @@ export default function JobDetailsPanel({
   /** Whether the job runs on the Salt master rather than on minions. */
   onMaster?: boolean;
 }) {
-  const { data, error, isPending, isFetching, refetch, autoRefresh } = useJobDetails(
+  const [missing, setMissing] = useState(false);
+  const { data: started } = useMasterRun(jid, onMaster || missing, onMaster);
+  const { data, error, isPending, isFetching, refetch, refreshInterval } = useJobDetails(
     jid,
-    submittedAt,
-    onMaster
+    started ? new Date(started.startedAt).getTime() : submittedAt,
+    onMaster || Boolean(started)
   );
+  // Salt doesn't know jobs on the master by their ID before they finish, but their events tell.
+  const notFound = isApiError(error) && error.status === 404;
+  useEffect(() => {
+    if (notFound) setMissing(true);
+  }, [notFound]);
+  useEffect(() => {
+    if (notFound && started) void refetch();
+  }, [notFound, started, refetch]);
+  const running = isPending && (onMaster || Boolean(started));
+  const finished = data && masterRunOf(data.returns[0]?.return);
+  const interrupted = finished && isInterrupted(finished) ? finished.run : undefined;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
@@ -99,12 +118,12 @@ export default function JobDetailsPanel({
         >
           {isFetching
             ? 'Updating…'
-            : autoRefresh && !error
-              ? 'Refreshes every 5 seconds while visible, for up to 2 minutes.'
+            : refreshInterval
+              ? `Refreshes every ${refreshInterval / 1000} seconds while visible.`
               : 'Automatic refresh paused. Refresh to check for new returns.'}
         </Typography>
       </Stack>
-      {isPending && (
+      {isPending && !running && (
         <Stack
           direction="row"
           spacing={2}
@@ -113,15 +132,17 @@ export default function JobDetailsPanel({
           }}
         >
           <CircularProgress size={24} />
-          <Typography>
-            {onMaster
-              ? `Job ${jid} is running on the Salt master. Its output appears when it finishes.`
-              : submittedAt
-                ? 'Waiting for job data…'
-                : 'Loading job details…'}
-          </Typography>
+          <Typography>{submittedAt ? 'Waiting for job data…' : 'Loading job details…'}</Typography>
         </Stack>
       )}
+      {running && (
+        <Typography>
+          Job <Link to={`/job/${jid}`}>{jid}</Link> is running on the Salt master. Its output
+          appears when it finishes. You can leave this page and open the job again later.
+        </Typography>
+      )}
+      {running && started?.run && <PlaybookProgress running run={started.run} />}
+      {interrupted && <PlaybookProgress running={false} run={interrupted} />}
       {error && (
         <Alert severity="error">
           {data

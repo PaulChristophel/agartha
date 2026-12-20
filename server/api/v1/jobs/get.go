@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
@@ -17,16 +18,18 @@ import (
 
 // Detail combines a stored job and all its returns. Unknown counts remain null.
 type Detail struct {
-	JID             string             `json:"jid"`
-	Load            custom.JSON        `json:"load"`
-	Returns         []model.SaltReturn `json:"returns"`
-	TargetedCount   *int               `json:"targeted_count"`
-	ReturnedCount   int                `json:"returned_count"`
-	SuccessfulCount int                `json:"successful_count"`
-	FailedCount     int                `json:"failed_count"`
-	PendingCount    *int               `json:"pending_count"`
-	StartedAt       *time.Time         `json:"started_at"`
-	LastReturnAt    *time.Time         `json:"last_return_at"`
+	JID     string             `json:"jid"`
+	Load    custom.JSON        `json:"load"`
+	Returns []model.SaltReturn `json:"returns"`
+	// Targets are the minions that the job was sent to.
+	Targets         []string   `json:"targets"`
+	TargetedCount   *int       `json:"targeted_count"`
+	ReturnedCount   int        `json:"returned_count"`
+	SuccessfulCount int        `json:"successful_count"`
+	FailedCount     int        `json:"failed_count"`
+	PendingCount    *int       `json:"pending_count"`
+	StartedAt       *time.Time `json:"started_at"`
+	LastReturnAt    *time.Time `json:"last_return_at"`
 }
 
 type handler struct {
@@ -37,7 +40,7 @@ type handler struct {
 // getJob retrieves a job with its complete stored returns.
 //
 // @Summary Get a job with its returns and summary.
-// @Description Returns the original load and the stored returns of all minions that the user can read, ordered by minion ID. Targeted and pending counts are null unless load.Minions or load.minions contains a resolved list of minion IDs; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at.
+// @Description Returns the original load and the stored returns of all minions that the user can read, ordered by minion ID. targets lists the minions that the job was sent to, from load.Minions, load.minions or the event that Salt sent when it published the job. Without any of these, targets and the targeted and pending counts are null; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at.
 // @Tags Jobs
 // @Produce json
 // @Param jid path string true "Stored job identifier"
@@ -67,7 +70,28 @@ func (h handler) getJob(c *gin.Context) {
 		return
 	}
 	scope.HideMinions(job.Load.Data)
-	c.JSON(http.StatusOK, summarize(job, returns))
+	targets, known := resolvedTargets(job.Load)
+	if !known {
+		var err error
+		if targets, err = h.publishedTargets(database, job.JID, scope); err != nil {
+			h.fail(c, err)
+			return
+		}
+	}
+	c.JSON(http.StatusOK, summarize(job, returns, targets))
+}
+
+// publishedTargets reads the targeted minions from the event of a job, because many returners don't
+// store them with the job. It returns nil if there is none.
+func (h handler) publishedTargets(database *gorm.DB, jid string, scope saltaccess.Scope) ([]string, error) {
+	var event model.SaltEvent
+	result := database.Table(h.tables.SaltEvents).Select("data").Where("tag = ?", "salt/job/"+jid+"/new").Limit(1).Find(&event)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	scope.HideMinions(event.Data.Data)
+	targets, _ := resolvedTargets(event.Data)
+	return targets, nil
 }
 
 func (h handler) fail(c *gin.Context, err error) {
@@ -75,8 +99,9 @@ func (h handler) fail(c *gin.Context, err error) {
 	httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch job details.")
 }
 
-func summarize(job model.JID, returns []model.SaltReturn) Detail {
-	detail := Detail{JID: job.JID, Load: job.Load, Returns: returns, StartedAt: job.AlterTime, ReturnedCount: len(returns)}
+// summarize counts the returns. Without known targets, they are nil.
+func summarize(job model.JID, returns []model.SaltReturn, targets []string) Detail {
+	detail := Detail{Targets: targets, JID: job.JID, Load: job.Load, Returns: returns, StartedAt: job.AlterTime, ReturnedCount: len(returns)}
 	returnedIDs := make(map[string]bool, len(returns))
 	for _, ret := range returns {
 		returnedIDs[ret.ID] = true
@@ -89,9 +114,9 @@ func summarize(job model.JID, returns []model.SaltReturn) Detail {
 			detail.LastReturnAt = ret.AlterTime
 		}
 	}
-	if targets, known := resolvedTargets(job.Load); known {
+	if targets != nil {
 		targeted, pending := len(targets), 0
-		for id := range targets {
+		for _, id := range targets {
 			if !returnedIDs[id] {
 				pending++
 			}
@@ -101,7 +126,8 @@ func summarize(job model.JID, returns []model.SaltReturn) Detail {
 	return detail
 }
 
-func resolvedTargets(load custom.JSON) (map[string]bool, bool) {
+// resolvedTargets returns each targeted minion once, in order.
+func resolvedTargets(load custom.JSON) ([]string, bool) {
 	object, ok := load.Data.(map[string]any)
 	if !ok {
 		return nil, false
@@ -114,13 +140,14 @@ func resolvedTargets(load custom.JSON) (map[string]bool, bool) {
 	if !ok {
 		return nil, false
 	}
-	targets := make(map[string]bool, len(list))
+	targets := make([]string, 0, len(list))
 	for _, value := range list {
 		id, ok := value.(string)
 		if !ok || id == "" {
 			return nil, false
 		}
-		targets[id] = true
+		targets = append(targets, id)
 	}
-	return targets, true
+	slices.Sort(targets)
+	return slices.Compact(targets), true
 }
