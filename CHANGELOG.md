@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.29.0](https://github.com/PaulChristophel/agartha/compare/v0.28.0...v0.29.0) (2026-12-20)
+
+
+### Features
+
+* limit what users can read to the minions Salt lets them manage ([2b717a6](https://github.com/PaulChristophel/agartha/commit/2b717a613727457fa5ef15b7941112d5d571c74e))
+* limit what users can read to the minions Salt lets them manage ([ac5f3f0](https://github.com/PaulChristophel/agartha/commit/ac5f3f05abf37fbd420ae1fd8ef9a4cbe4d359bc))
+
+
+### Bug Fixes
+
+* create the audit log table in databases with JSONB storage ([bf0b758](https://github.com/PaulChristophel/agartha/commit/bf0b758dd34e30067aa86a0e1d4b54df821de2d6))
+* create the audit log table in databases with JSONB storage ([1592b54](https://github.com/PaulChristophel/agartha/commit/1592b5459a36ce6decd904439cf5e122e2824fe1))
+
 ## [0.28.0](https://github.com/PaulChristophel/agartha/compare/v0.27.0...v0.28.0) (2026-12-20)
 
 
