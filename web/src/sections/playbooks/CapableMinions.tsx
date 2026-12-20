@@ -70,7 +70,8 @@ const CapableMinions: React.FC<{ tgt: string; tgtType: string }> = ({ tgt, tgtTy
         <>
           <Typography variant="h6">Ansible installation</Typography>
           <Typography variant="body2">
-            This can take several minutes. When it’s done, find capable minions again.
+            This can take several minutes. The minion may restart 10 seconds after it returns. Then
+            find capable minions again.
           </Typography>
           <JobDetailsPanel
             key={install.data.jid}
@@ -92,8 +93,11 @@ const CapableMinions: React.FC<{ tgt: string; tgtType: string }> = ({ tgt, tgtTy
           <Typography sx={{ overflowWrap: 'anywhere' }}>{installing.join(', ')}</Typography>
           <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
             Salt’s own pip installs the latest version from PyPI, or from the index set on the
-            minion, and links the commands into /usr/local/bin. It takes about 600 MB of disk space
-            on each minion.
+            minion. It takes about 600 MB of disk space on each minion.
+          </Typography>
+          <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
+            A systemd drop-in then adds Ansible to the path of the salt-minion service. The service
+            restarts once for that, which stops other jobs that are running on the minion.
           </Typography>
         </ConfirmDialog>
       )}
