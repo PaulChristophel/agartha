@@ -83,6 +83,7 @@ Agartha shows users the minions that their Salt permissions let them run somethi
 - `web*: [test.*]` opens the grains, pillar, conformity, jobs and results of the matching minions. A function without a target, such as `test.ping`, or the target `*` opens all.
 - The runners that show such data count too: `@runner` opens everything and `@jobs` all jobs and results.
 - Events and the raw Salt cache need access to all minions and jobs. Salt's `tokens` and `master_keys` cache banks are never shown.
+- Salt stores the token of the user and the master's publisher key with each job. Agartha never shows them, but they stay in Salt's `jids` table.
 - Superusers and staff see everything.
 - Targets can combine names, globs, `L@` lists and `E@` regular expressions with `and`, `or`, `not` and parentheses. Other matchers, such as `G@` or `ldap(...)`, still work for running commands but open nothing for reading; the server log names them.
 

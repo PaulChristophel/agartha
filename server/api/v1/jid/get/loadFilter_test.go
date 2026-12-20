@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/logger"
+	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -72,10 +74,10 @@ func TestGetJIDsAppliesLoadQueryBeforeCountAndResults(t *testing.T) {
 	query := `{"logic":"and","clauses":[{"scope":"root","path":["fun"],` +
 		`"operator":"eq","value":"state.sls","value_type":"string"}]}`
 	countQuery := `SELECT count\(\*\) FROM "jids" WHERE \(\(EXISTS \(SELECT 1 FROM ` +
-		`\(SELECT jsonb_extract_path\("load", \$1\) AS value\) AS load_target WHERE ` +
+		`\(SELECT jsonb_extract_path\(` + regexp.QuoteMeta(model.LoadWithoutCredentials) + `, \$1\) AS value\) AS load_target WHERE ` +
 		`load_target.value = CAST\(\$2 AS jsonb\)\)\)\) AND alter_time >= \$3`
 	selectionQuery := `SELECT "jid","alter_time" FROM "jids" WHERE \(\(EXISTS \(SELECT 1 FROM ` +
-		`\(SELECT jsonb_extract_path\("load", \$1\) AS value\) AS load_target WHERE ` +
+		`\(SELECT jsonb_extract_path\(` + regexp.QuoteMeta(model.LoadWithoutCredentials) + `, \$1\) AS value\) AS load_target WHERE ` +
 		`load_target.value = CAST\(\$2 AS jsonb\)\)\)\) AND alter_time >= \$3 ` +
 		`ORDER BY alter_time desc LIMIT \$4`
 
@@ -108,7 +110,7 @@ func TestBuildLoadQueryClauseSupportsNestedAndArbitraryEntries(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Contains(t, predicate, `jsonb_extract_path("load", ?)`)
+	require.Contains(t, predicate, `jsonb_extract_path(`+model.LoadWithoutCredentials+`, ?)`)
 	require.Contains(t, predicate, "CROSS JOIN LATERAL jsonb_each")
 	require.Equal(t, []any{"return", "result", "false"}, args)
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"gorm.io/gorm"
 )
 
@@ -101,14 +102,14 @@ func buildLoadQueryClause(clause loadQueryClause) (string, []any, error) {
 	var args []any
 	switch scope {
 	case "root":
-		target, args = loadJSONBExtractExpression(`"load"`, clause.Path)
+		target, args = loadJSONBExtractExpression(model.LoadWithoutCredentials, clause.Path)
 	case "key", "state":
 		if clause.Key == "" {
 			return "", nil, errors.New("key is required for key scope")
 		}
-		target, args = loadJSONBExtractExpression(`"load"`, append([]string{clause.Key}, clause.Path...))
+		target, args = loadJSONBExtractExpression(model.LoadWithoutCredentials, append([]string{clause.Key}, clause.Path...))
 	case "any_key", "any_state":
-		containerTarget, containerArgs := loadJSONBExtractExpression(`"load"`, clause.ContainerPath)
+		containerTarget, containerArgs := loadJSONBExtractExpression(model.LoadWithoutCredentials, clause.ContainerPath)
 		target, args = loadJSONBExtractExpression("load_entry.value", clause.Path)
 		predicate, comparisonArgs, err := buildLoadComparison(target, clause)
 		if err != nil {
