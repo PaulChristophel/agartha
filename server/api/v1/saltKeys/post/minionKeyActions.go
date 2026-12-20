@@ -3,7 +3,9 @@ package saltKeys
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/gin-gonic/gin"
@@ -52,6 +54,7 @@ func AcceptMinionKeys(c *gin.Context) {
 	}
 
 	minions := uniqueStrings(req.Match.all())
+	audit.From(c).Describe("%s", strings.Join(minions, ", "))
 	if err := acceptMinionKeys(db.DB.Table(table), minions); err != nil {
 		writeSaltKeysError(c, err)
 		return
@@ -83,6 +86,7 @@ func RejectMinionKeys(c *gin.Context) {
 	}
 
 	minions := uniqueStrings(req.Match.all())
+	audit.From(c).Describe("%s", strings.Join(minions, ", "))
 	if err := rejectMinionKeys(db.DB.Table(table), minions); err != nil {
 		writeSaltKeysError(c, err)
 		return
@@ -113,6 +117,7 @@ func DeleteMinionKeys(c *gin.Context) {
 		return
 	}
 
+	audit.From(c).Describe("%s", strings.Join(uniqueStrings(req.Match.all()), ", "))
 	if err := deleteMinionKeys(db.DB.Table(table), req.Match); err != nil {
 		writeSaltKeysError(c, err)
 		return

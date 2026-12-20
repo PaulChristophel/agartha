@@ -4,9 +4,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"gorm.io/gorm"
@@ -94,13 +96,18 @@ func RetrieveToken(c *gin.Context) {
 	var creds credentials
 	db := db.DB // Assuming db.DB is a *gorm.DB instance
 
+	record := audit.From(c)
 	if err := c.ShouldBindJSON(&creds); err != nil {
+		// Nobody tried to sign in.
+		record.Skip()
 		httputil.NewError(c, http.StatusBadRequest, "Missing username or password.")
 		return
 	}
 
+	record.SetSignIn(creds.Username, creds.Method)
 	userData, err := auth(creds, c)
 	if err != nil {
+		record.Fail(failureReason(err))
 		sugar.Errorf("Error authenticating user %s: %+v", creds.Username, err)
 		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
 		return
@@ -151,6 +158,8 @@ func RetrieveToken(c *gin.Context) {
 			return
 		}
 	}
+
+	record.SetUser(user.ID, user.Username)
 
 	// Create JWT token
 	maxAge := (time.Hour * 8)
@@ -252,6 +261,15 @@ func RetrieveToken(c *gin.Context) {
 	c.JSON(http.StatusOK, Token{Token: "Bearer " + tokenString})
 }
 
+// failureReason explains a failed sign-in in the audit log. The address in a CAS error holds the
+// ticket, so it is left out.
+func failureReason(err error) string {
+	if request, ok := errors.AsType[*url.Error](err); ok {
+		return "the sign-in service could not be reached: " + request.Err.Error()
+	}
+	return err.Error()
+}
+
 // GetSession returns the active user associated with the HttpOnly session cookie.
 func GetSession(c *gin.Context) {
 	user, ok := middleware.AuthenticatedUser(c)
@@ -265,6 +283,14 @@ func GetSession(c *gin.Context) {
 // Logout expires the browser session and removes all server-side credentials.
 func Logout(c *gin.Context) {
 	session := sessions.Default(c)
+	record := audit.From(c)
+	username, _ := session.Get("username").(string)
+	if userID, ok := session.Get("user_id").(uint); ok && username != "" {
+		record.SetUser(userID, username)
+		record.Describe("Sign out")
+	} else {
+		record.Skip()
+	}
 	session.Clear()
 	session.Options(sessions.Options{
 		Path:     "/",

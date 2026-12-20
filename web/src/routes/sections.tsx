@@ -20,6 +20,7 @@ export const RunPage = lazy(() => import('src/pages/run'));
 export const SavedJobsPage = lazy(() => import('src/pages/savedJobs'));
 export const PlaybooksPage = lazy(() => import('src/pages/playbooks'));
 export const PlaybookPage = lazy(() => import('src/pages/playbook'));
+export const AuditLogPage = lazy(() => import('src/pages/auditLog'));
 export const KeysPage = lazy(() => import('src/pages/keys'));
 export const Page404 = lazy(() => import('src/pages/page-not-found'));
 
@@ -52,6 +53,7 @@ export default function Router() {
         { path: 'saved-jobs', element: <SavedJobsPage /> },
         { path: 'playbooks', element: <PlaybooksPage /> },
         { path: 'playbook/:id', element: <PlaybookPage /> },
+        { path: 'audit-log', element: <AuditLogPage /> },
         { path: 'keys', element: <KeysPage /> },
       ],
     },

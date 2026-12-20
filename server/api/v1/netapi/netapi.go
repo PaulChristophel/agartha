@@ -15,11 +15,15 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/PaulChristophel/agartha/server/api/validate"
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/gin-contrib/sessions"
 	"gorm.io/gorm"
 )
+
+// maxJobAnswer limits the answers that are searched for job IDs.
+const maxJobAnswer = 64 << 10
 
 func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 
@@ -39,18 +43,22 @@ func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 	}
 
 	// Proxy handler for exact match
-	r.Any("/netapi", middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+	r.Any("/netapi", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
+		proxy(c, target, r.BasePath(), recordJobs(c))
 	})
 
 	// Proxy handler for exact match
-	r.Any("/netapi/", middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+	r.Any("/netapi/", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
+		proxy(c, target, r.BasePath(), recordJobs(c))
 	})
 
 	// Proxy handler for login
 	r.Any("/netapi/login", DecodeTokenAndCreateCredentials(), func(c *gin.Context) {
 		proxy(c, target, r.BasePath(), cacheSaltPermissions(c, database))
+		if c.Writer.Status() < http.StatusBadRequest {
+			// The browser does this right after each recorded sign-in.
+			audit.From(c).Skip()
+		}
 	})
 
 	// Proxy handler for logout
@@ -146,6 +154,31 @@ func proxy(c *gin.Context, target, repl string, modifyResponse func(*http.Respon
 
 	// Forward the request to the proxy
 	proxy.ServeHTTP(c.Writer, c.Request)
+}
+
+func recordCommands(c *gin.Context) {
+	audit.From(c).SaltCommands(c.Request)
+}
+
+// recordJobs notes the job IDs that Salt returns for asynchronous commands. Such answers are short.
+func recordJobs(c *gin.Context) func(*http.Response) error {
+	record := audit.From(c)
+	if record == nil {
+		return nil
+	}
+	return func(response *http.Response) error {
+		if response.ContentLength < 1 || response.ContentLength > maxJobAnswer {
+			return nil
+		}
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			return fmt.Errorf("read Salt response: %w", err)
+		}
+		_ = response.Body.Close()
+		response.Body = io.NopCloser(bytes.NewReader(body))
+		record.SetJobs(body)
+		return nil
+	}
 }
 
 func cacheSaltPermissions(c *gin.Context, database *gorm.DB) func(*http.Response) error {

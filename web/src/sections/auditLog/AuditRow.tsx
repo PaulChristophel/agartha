@@ -1,0 +1,108 @@
+import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+
+import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
+import Button from '@mui/material/Button';
+import TableRow from '@mui/material/TableRow';
+import TableCell from '@mui/material/TableCell';
+
+import type { AuditEntry } from 'src/hooks/auditLog/useAuditLog.ts';
+
+import formatTime from 'src/utils/formatTime.ts';
+
+const ACTIONS: Record<string, string> = {
+  'auth.login': 'Sign in',
+  'auth.logout': 'Sign out',
+  'salt.run': 'Run Salt command',
+  'salt.login': 'Connect to Salt',
+  'key.accept': 'Accept minion key',
+  'key.reject': 'Reject minion key',
+  'key.delete': 'Delete minion key',
+  'key.write': 'Write minion key',
+  'key.run': 'Run key command',
+  'playbook.create': 'Create playbook',
+  'playbook.import': 'Import playbook',
+  'playbook.update': 'Change playbook',
+  'playbook.delete': 'Delete playbook',
+  'saved_job.create': 'Create saved job',
+  'saved_job.update': 'Change saved job',
+  'saved_job.delete': 'Delete saved job',
+  'cache.create': 'Write Salt cache',
+  'cache.delete': 'Delete Salt cache',
+  'other.change': 'Other change',
+};
+
+const Result: React.FC<{ status: number }> = ({ status }) => {
+  if (status === 0) return <Chip size="small" color="warning" label="Not finished" />;
+  if (status < 400) return <Chip size="small" color="success" label="OK" />;
+  return <Chip size="small" color="error" label={status === 403 ? 'Denied' : 'Failed'} />;
+};
+
+const AuditRow: React.FC<{ entry: AuditEntry }> = ({ entry }) => {
+  const [open, setOpen] = useState(false);
+  const { details } = entry;
+  const facts: [string, React.ReactNode][] = [
+    ['Reason', details.reason],
+    ['Sign-in method', details.method],
+    [
+      'Jobs',
+      details.jids?.map((jid) => (
+        <Link key={jid} to={`/job/${jid}`} style={{ marginRight: 8 }}>
+          {jid}
+        </Link>
+      )),
+    ],
+    ['Request', details.request],
+    ['HTTP status', entry.status || 'No response yet'],
+    ['Forwarded for (can be faked)', details.forwarded_for],
+    ['Browser', entry.user_agent],
+  ];
+
+  return (
+    <>
+      <TableRow hover>
+        <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatTime(entry.time)}</TableCell>
+        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+          {entry.username}
+          {!entry.known && ' (not verified)'}
+        </TableCell>
+        <TableCell>{ACTIONS[entry.action] ?? entry.action}</TableCell>
+        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+          {entry.action.startsWith('auth.') ? details.reason : entry.summary}
+        </TableCell>
+        <TableCell>
+          <Result status={entry.status} />
+        </TableCell>
+        <TableCell>{entry.client_ip}</TableCell>
+        <TableCell>
+          <Button size="small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            Details
+          </Button>
+        </TableCell>
+      </TableRow>
+      {open && (
+        <TableRow>
+          <TableCell colSpan={7} sx={{ bgcolor: 'action.hover', overflowWrap: 'anywhere' }}>
+            {facts
+              .filter(([, value]) => value)
+              .map(([name, value]) => (
+                <div key={name}>
+                  <b>{name}:</b> {value}
+                </div>
+              ))}
+            {details.commands?.map((command, index) => (
+              <Box key={index} sx={{ mt: 1, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                {command.client} {command.function}
+                {command.target && ` on ${command.target} (${command.target_type || 'glob'})`}
+                {command.arguments && `\n${command.arguments}`}
+              </Box>
+            ))}
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  );
+};
+
+export default AuditRow;

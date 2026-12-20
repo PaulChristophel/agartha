@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -104,6 +105,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	template := model.JobTemplate{UserID: user.ID}
+	audit.From(c).Describe("%s", input.Name)
 	input.apply(&template)
 	if err := h.database.WithContext(c.Request.Context()).Omit("User").Create(&template).Error; err != nil {
 		fail(c, "create", err)
@@ -190,6 +192,9 @@ func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate
 			First(&template, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
+	}
+	if err == nil {
+		audit.From(c).Describe("%s", template.Name)
 	}
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):

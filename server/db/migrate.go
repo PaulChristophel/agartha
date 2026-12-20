@@ -115,6 +115,13 @@ func Migrate(options config.SaltDBTables) error {
 			return err
 		}
 
+		// Configure AuditEntry
+		err = DB.AutoMigrate(&agartha.AuditEntry{})
+		if err != nil {
+			log.Printf("Error during migration: %v", err)
+			return err
+		}
+
 		// Configure Session
 		err = DB.AutoMigrate(&agartha.Session{})
 		if err != nil {
