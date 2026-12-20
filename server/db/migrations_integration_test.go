@@ -52,13 +52,21 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 		require.NoError(t, errors.Join(sourceErr, databaseErr))
 	})
 
+	_, err = verificationDB.Exec(`INSERT INTO user_settings (user_id, token) VALUES (1, 'old hash'), (2, '')`)
+	require.NoError(t, err)
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 3)
+	requireMigrationVersion(t, migrator, 4)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
 	requireConformityUsesCacheWithoutKeyTable(t, verificationDB)
 	requireConformityUsesAcceptedDatabaseKeys(t, verificationDB)
+	var kept int
+	require.NoError(t, verificationDB.QueryRow(`SELECT count(*) FROM user_settings WHERE token <> ''`).Scan(&kept))
+	require.Zero(t, kept, "hashes of old Salt passwords remain")
+
+	require.NoError(t, migrator.Steps(-1))
+	requireMigrationVersion(t, migrator, 3)
 
 	require.NoError(t, migrator.Steps(-1))
 	requireMigrationVersion(t, migrator, 2)
@@ -68,8 +76,8 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	requireMigrationVersion(t, migrator, 1)
 	requireLegacyViewAfterDown(t, verificationDB)
 
-	require.NoError(t, migrator.Steps(2))
-	requireMigrationVersion(t, migrator, 3)
+	require.NoError(t, migrator.Steps(3))
+	requireMigrationVersion(t, migrator, 4)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 }
@@ -108,7 +116,7 @@ func TestSQLMigrationsInApplicationSchema(t *testing.T) {
 	})
 
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 3)
+	requireMigrationVersion(t, migrator, 4)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
 	requireConformityUsesCacheWithoutKeyTable(t, verificationDB)
 	requireConformityUsesAcceptedDatabaseKeys(t, verificationDB)
