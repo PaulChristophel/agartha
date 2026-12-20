@@ -15,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -44,7 +45,7 @@ import (
 //	@Param			order_by		query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. bank,psql_key desc,alter_time asc,id)"
 //	@Security		Bearer
 func GetSaltCache(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := saltaccess.Cache(db.DB, table)
 	log := logger.GetLogger()
 	var saltCaches []model.SaltCache
 

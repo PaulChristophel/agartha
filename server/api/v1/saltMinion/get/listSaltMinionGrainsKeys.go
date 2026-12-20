@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/dto"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
@@ -55,7 +54,7 @@ func ListSaltMinionGrainsKeys(c *gin.Context) {
 		zap.Int("per_page", perPage))
 
 	// Create the base query
-	query := db.DB.Table("mat_salt_minions_grains_keys")
+	query := grainsKeyList.visible(c)
 
 	// Apply exact includes if provided
 	if exactIncludes != "" {

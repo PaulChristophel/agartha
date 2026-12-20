@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -43,7 +44,7 @@ func GetSaltMinionID(c *gin.Context) {
 	}
 
 	// Find the saltCache with the given minionID
-	if err := db.Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
+	if err := db.Scopes(saltaccess.From(c).Minions("minion_id")).Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
 		log.Error("Failed to fetch salt minion data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt minion data.")
 		return

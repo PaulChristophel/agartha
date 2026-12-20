@@ -12,6 +12,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/model/custom"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -60,6 +61,7 @@ func TestJobDetail(t *testing.T) {
 				}
 			}
 			router := gin.New()
+			router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
 			AddRoutes(router.Group("/api/v1"), database, config.SaltDBTables{JIDs: "custom_jobs", SaltReturns: "custom_returns", UseJSONB: scenario == "jsonb"})
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/jobs/20260904120000000000", nil))

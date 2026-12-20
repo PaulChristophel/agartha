@@ -3,12 +3,15 @@ import React from 'react';
 import Grid from '@mui/material/Grid';
 import Container from '@mui/material/Container';
 
+import AccessNote from 'src/components/AccessNote.tsx';
+
 import KeysWidget from './KeysWidget.tsx';
 import StatusWidget from './StatusWidget.tsx';
 import ConformityWidget from './ConformityWidget.tsx';
 
 const AppView: React.FC = () => (
   <Container maxWidth="xl">
+    <AccessNote of="jobs" />
     <Grid container spacing={3}>
       <Grid
         size={{

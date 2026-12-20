@@ -15,6 +15,7 @@ import { RouterLink } from 'src/routes/components';
 import { useResponsive } from 'src/hooks/use-responsive';
 
 import { useSession } from 'src/api/session.ts';
+import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
 
 import Logo from 'src/components/logo';
 import Scrollbar from 'src/components/scrollbar';
@@ -32,6 +33,7 @@ interface NavProps {
 export default function Nav({ openNav, onCloseNav }: NavProps) {
   const pathname = usePathname();
   const superuser = useSession().authUser?.is_superuser ?? false;
+  const fullAccess = isFullAccess(useSaltAccess());
 
   const upLg = useResponsive('up', 'lg');
 
@@ -73,7 +75,8 @@ export default function Nav({ openNav, onCloseNav }: NavProps) {
         item.type === 'divider' ? (
           <Divider key={index} sx={{ my: 1.5 }} /> // Add Divider component
         ) : (
-          (!item.superuser || superuser) && <NavItem key={item.title} item={item} />
+          (!item.superuser || superuser) &&
+          (!item.fullAccess || fullAccess) && <NavItem key={item.title} item={item} />
         )
       )}
     </Stack>

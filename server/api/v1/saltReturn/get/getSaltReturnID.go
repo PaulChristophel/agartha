@@ -8,6 +8,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -31,7 +32,7 @@ import (
 //	@Param			load_full_ret	query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
 //	@Security		Bearer
 func GetSaltReturnID(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
 	log := logger.GetLogger()
 	var saltReturn model.SaltReturn
 

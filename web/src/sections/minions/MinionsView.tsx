@@ -12,6 +12,8 @@ import { toColonNotation, toJSONPathNotation } from 'src/utils/grainKeys.ts';
 
 import { usePreferences } from 'src/api/preferences.ts';
 
+import AccessNote from 'src/components/AccessNote.tsx';
+
 import MinionsTable from './MinionsTable.tsx';
 import MinionsSearch from './MinionsSearch.tsx';
 
@@ -243,6 +245,7 @@ const MinionsView: React.FC = () => {
       <Typography variant="h6" gutterBottom>
         Minions
       </Typography>
+      <AccessNote of="minions" />
       <Button variant="contained" onClick={exportToCSV} sx={{ mb: 2 }}>
         Export to CSV
       </Button>

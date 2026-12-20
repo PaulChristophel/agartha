@@ -11,6 +11,8 @@ import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.
 
 import { usePreferences } from 'src/api/preferences.ts';
 
+import AccessNote from 'src/components/AccessNote.tsx';
+
 import ConformityTable from './ConformityTable.tsx';
 import SearchConformity from './ConformitySearch.tsx';
 
@@ -114,6 +116,7 @@ const ConformityView: React.FC = () => {
       <Typography variant="h6" gutterBottom>
         Conformity
       </Typography>
+      <AccessNote of="jobs" />
       <Button variant="contained" onClick={exportToCSV} sx={{ mb: 2 }}>
         Export to CSV
       </Button>

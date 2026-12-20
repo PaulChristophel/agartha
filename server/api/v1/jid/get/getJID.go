@@ -7,6 +7,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -27,7 +28,8 @@ import (
 //	@Param			jid	path	string	false	"jid to return"
 //	@Security		Bearer
 func GetJID(c *gin.Context) {
-	db := db.DB.Table(table)
+	scope := saltaccess.From(c)
+	db := db.DB.Table(table).Scopes(scope.Jobs(returnsTable, useJSONB))
 	log := logger.GetLogger()
 	var jids model.JID
 
@@ -51,5 +53,6 @@ func GetJID(c *gin.Context) {
 
 	log.Debug("Successfully retrieved jid", zap.String("jid", id))
 	// Return the jid with the Id
+	scope.HideMinions(jids.Load.Data)
 	c.JSON(http.StatusOK, jids)
 }

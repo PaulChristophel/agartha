@@ -22,6 +22,7 @@ import { fShortenNumber } from 'src/utils/formatNumber.ts';
 
 import { Version } from 'src/config.ts';
 import { useSession } from 'src/api/session.ts';
+import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
 
 import useStatus from './useStatus.ts';
 import saltVersion from './saltVersion.ts';
@@ -30,6 +31,20 @@ interface StatusWidgetProps {
   sx?: SxProps<Theme>;
   [key: string]: unknown; // To allow other props
 }
+
+const LATEST = {};
+
+const EventsRow: React.FC = () => {
+  const { isLoading, totalCount } = useEventPaginated(LATEST, 1, 1);
+  return (
+    <TableRow>
+      <TableCell align="left">Events</TableCell>
+      <TableCell align="right">
+        {isLoading ? <CircularProgress size={20} /> : fShortenNumber(totalCount)}
+      </TableCell>
+    </TableRow>
+  );
+};
 
 const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
   const [saltVersionData, setSaltVersionData] = useState<string | null>(null);
@@ -47,11 +62,7 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
     1,
     1
   );
-  const { isLoading: isEventLoading, totalCount: totalEventCount } = useEventPaginated(
-    queryParams,
-    1,
-    1
-  );
+  const fullAccess = isFullAccess(useSaltAccess());
 
   useEffect(() => {
     const fetchSaltVersion = async () => {
@@ -129,16 +140,7 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
                     {isJIDLoading ? <CircularProgress size={20} /> : fShortenNumber(totalJIDCount)}
                   </TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell align="left">Events</TableCell>
-                  <TableCell align="right">
-                    {isEventLoading ? (
-                      <CircularProgress size={20} />
-                    ) : (
-                      fShortenNumber(totalEventCount)
-                    )}
-                  </TableCell>
-                </TableRow>
+                {fullAccess && <EventsRow />}
                 <TableRow>
                   <TableCell align="left">Returns</TableCell>
                   <TableCell align="right">

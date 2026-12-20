@@ -75,6 +75,8 @@ const LoginView: React.FC = () => {
     queryClient.removeQueries({ queryKey: queryKeys.preferences.all() });
     sessionStore.setAuthenticated(authUser);
     await postSaltAuth();
+    // Salt has just told what this user can read.
+    queryClient.removeQueries({ queryKey: queryKeys.saltAccess.all() });
 
     // Redirect to the home page
     router.push('/');

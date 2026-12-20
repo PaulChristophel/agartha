@@ -10,6 +10,7 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -26,6 +27,8 @@ const (
 // SaltPermissionRequired authorizes an operational Salt capability. Staff and
 // superusers are explicit operational overrides; ordinary users are authorized
 // from the effective Salt permissions cached after Salt login.
+//
+// It also sets the minions whose data the handlers may return.
 func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := AuthenticatedUser(c)
@@ -35,6 +38,7 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			return
 		}
 		if user.IsSuperuser || user.IsStaff {
+			saltaccess.Set(c, saltaccess.Everything())
 			c.Next()
 			return
 		}
@@ -53,6 +57,7 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
+		saltaccess.Set(c, saltaccess.Parse(permissions))
 		c.Next()
 	}
 }

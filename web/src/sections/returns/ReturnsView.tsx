@@ -6,6 +6,8 @@ import Typography from '@mui/material/Typography';
 
 import { usePreferences } from 'src/api/preferences.ts';
 
+import AccessNote from 'src/components/AccessNote.tsx';
+
 import ReturnsTable from './ReturnsTable.tsx';
 import ReturnsSearch from './ReturnsSearch.tsx';
 import {
@@ -101,6 +103,7 @@ const ReturnsView: React.FC = () => {
       <Typography variant="h6" gutterBottom>
         Returns
       </Typography>
+      <AccessNote of="jobs" />
       <ReturnsSearch
         minionID={minionID}
         setMinionID={setMinionID}

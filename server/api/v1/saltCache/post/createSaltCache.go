@@ -9,6 +9,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	custom "github.com/PaulChristophel/agartha/server/model/custom"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -45,6 +46,11 @@ func CreateSaltCache(c *gin.Context) {
 	if err := c.ShouldBindJSON(&input); err != nil {
 		log.Error("Invalid input", zap.Error(err))
 		httputil.NewError(c, http.StatusBadRequest, "Invalid input.")
+		return
+	}
+
+	if saltaccess.IsCredentialBank(input.Bank) {
+		httputil.NewError(c, http.StatusForbidden, "Permission denied: this bank holds credentials.")
 		return
 	}
 

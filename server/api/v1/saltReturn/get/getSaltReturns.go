@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -51,7 +52,7 @@ import (
 //	@Param			order_by			query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,fun desc)"
 //	@Security		Bearer
 func GetSaltReturns(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
 	log := logger.GetLogger()
 	var saltReturns []model.SaltReturn
 

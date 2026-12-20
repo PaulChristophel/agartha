@@ -76,6 +76,18 @@ Authenticated, active users can request a Salt eauth token. Salt authorizes comm
 
 Local authentication validates passwords stored in `auth_user`; the former demonstration credentials are not accepted. LDAP identities are taken from the authenticated directory entry, and CAS identities are taken from a successful CAS service-validation assertion.
 
+### What users can read
+
+Agartha shows users the minions that their Salt permissions let them run something on:
+
+- `web*: [test.*]` opens the grains, pillar, conformity, jobs and results of the matching minions. A function without a target, such as `test.ping`, or the target `*` opens all.
+- The runners that show such data count too: `@runner` opens everything and `@jobs` all jobs and results.
+- Events and the raw Salt cache need access to all minions and jobs. Salt's `tokens` and `master_keys` cache banks are never shown.
+- Superusers and staff see everything.
+- Targets can combine names, globs, `L@` lists and `E@` regular expressions with `and`, `or`, `not` and parentheses. Other matchers, such as `G@` or `ldap(...)`, still work for running commands but open nothing for reading; the server log names them.
+
+Permissions are read at sign-in, so changes in Salt apply from the next one.
+
 ### Single sign-on
 
 Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name in the configuration. Register Agartha at the sign-in service with `https://<host>/cas` as the CAS service, or `https://<host>/auth/oidc/callback` as the OpenID Connect redirect address.
