@@ -252,7 +252,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
-	saltaccess.AddRoutes(saltOperational)
+	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))
 	conformity.AddRoutes(saltOperational)
 	jid.SetOptions(saltDBTables)
 	jid.AddRoutes(saltOperational)

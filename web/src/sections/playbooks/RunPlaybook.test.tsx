@@ -23,6 +23,7 @@ vi.mock('../run/PillarEditor.tsx', () => ({ default: () => null }));
 
 const playbook = {
   name: 'Test',
+  owner: 'someone',
   content_version: 1,
   groups: [],
   requirements: [],
@@ -65,5 +66,6 @@ describe('RunPlaybook', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(mocks.onMaster).toHaveBeenCalledOnce();
     expect(mocks.onMinions).not.toHaveBeenCalled();
+    expect(screen.getByText(/someone wrote this playbook/)).toBeInTheDocument();
   });
 });

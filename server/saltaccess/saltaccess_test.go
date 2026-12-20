@@ -46,18 +46,22 @@ func TestParse(t *testing.T) {
 
 func TestMasterCommands(t *testing.T) {
 	for permissions, want := range map[string]bool{
-		`["@runner"]`:                              true,
-		`[".*","@runner"]`:                         true,
-		`["@salt"]`:                                true,
-		`[{"@runner":["salt.cmd"]}]`:               true,
-		`[{"@runner":["jobs.*","salt.*"]}]`:        true,
-		`[{"@salt":["cmd"]}]`:                      true,
-		`[".*"]`:                                   false,
-		`[{"*":[".*"]}]`:                           false,
-		`["salt.cmd"]`:                             false,
-		`["@wheel","@jobs"]`:                       false,
-		`[{"@runner":["salt.execute"]}]`:           false,
-		`[{"@runner":[{"salt.cmd":{"args":[]}}]}]`: false,
+		`[".*","@runner"]`:                              true,
+		`["cmd.*","@salt"]`:                             true,
+		`[{"*":["cmd.*"]},"@runner"]`:                   true,
+		`[".*",{"@runner":["salt.cmd"]}]`:               true,
+		`[".*",{"@runner":["jobs.*","salt.*"]}]`:        true,
+		`[".*",{"@salt":["cmd"]}]`:                      true,
+		`["@runner"]`:                                   false,
+		`["test.*","@runner"]`:                          false,
+		`[{"*":["test.ping"]},"@runner"]`:               false,
+		`[{"web*":[".*"]},"@runner"]`:                   false,
+		`[".*"]`:                                        false,
+		`[{"*":[".*"]}]`:                                false,
+		`["salt.cmd"]`:                                  false,
+		`[".*","@wheel","@jobs"]`:                       false,
+		`[".*",{"@runner":["salt.execute"]}]`:           false,
+		`[".*",{"@runner":[{"salt.cmd":{"args":[]}}]}]`: false,
 	} {
 		require.Equal(t, want, parse(t, permissions).MasterCommands, permissions)
 	}
