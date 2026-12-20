@@ -13,6 +13,8 @@ type Response struct {
 	AllMinions bool     `json:"all_minions"`
 	AllJobs    bool     `json:"all_jobs"`
 	Targets    []string `json:"targets" example:"web*"`
+	// MasterCommands tells whether Salt allows the runner salt.cmd.
+	MasterCommands bool `json:"master_commands"`
 }
 
 func AddRoutes(rg *gin.RouterGroup) {
@@ -21,8 +23,8 @@ func AddRoutes(rg *gin.RouterGroup) {
 
 // get returns what the signed-in user can read.
 //
-//	@Summary		Get which minions and jobs the signed-in user can read.
-//	@Description	Follows the permissions that Salt returned at the last sign-in. targets lists the minion matchers that apply if all_minions or all_jobs is false.
+//	@Summary		Get which minions and jobs the signed-in user can read, and whether they can run commands on the master.
+//	@Description	Follows the permissions that Salt returned at the last sign-in. targets lists the minion matchers that apply if all_minions or all_jobs is false. master_commands tells whether the runner salt.cmd is allowed; staff and superusers always get true, but Salt still decides when they use it.
 //	@Tags			SaltAccess
 //	@Produce		json
 //	@Success		200	{object}	Response
@@ -36,5 +38,5 @@ func get(c *gin.Context) {
 	if targets == nil {
 		targets = []string{}
 	}
-	c.JSON(http.StatusOK, Response{AllMinions: scope.AllMinions, AllJobs: scope.AllJobs, Targets: targets})
+	c.JSON(http.StatusOK, Response{AllMinions: scope.AllMinions, AllJobs: scope.AllJobs, Targets: targets, MasterCommands: scope.MasterCommands})
 }

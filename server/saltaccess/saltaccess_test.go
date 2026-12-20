@@ -44,6 +44,25 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestMasterCommands(t *testing.T) {
+	for permissions, want := range map[string]bool{
+		`["@runner"]`:                              true,
+		`[".*","@runner"]`:                         true,
+		`["@salt"]`:                                true,
+		`[{"@runner":["salt.cmd"]}]`:               true,
+		`[{"@runner":["jobs.*","salt.*"]}]`:        true,
+		`[{"@salt":["cmd"]}]`:                      true,
+		`[".*"]`:                                   false,
+		`[{"*":[".*"]}]`:                           false,
+		`["salt.cmd"]`:                             false,
+		`["@wheel","@jobs"]`:                       false,
+		`[{"@runner":["salt.execute"]}]`:           false,
+		`[{"@runner":[{"salt.cmd":{"args":[]}}]}]`: false,
+	} {
+		require.Equal(t, want, parse(t, permissions).MasterCommands, permissions)
+	}
+}
+
 func TestTargets(t *testing.T) {
 	ids := []string{"web1", "web2.example.com", "db1", "db2", "other"}
 	for expression, want := range map[string][]string{

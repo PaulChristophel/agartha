@@ -19,7 +19,7 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
-import { useSession } from 'src/api/session.ts';
+import { useSaltAccess } from 'src/api/saltAccess.ts';
 import { usePreferences } from 'src/api/preferences.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
@@ -59,10 +59,9 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   disabled,
 }) => {
   const preferences = usePreferences();
-  // Salt decides who may do this. Others don't see it, because it bypasses limits on minions.
-  const superuser = useSession().authUser?.is_superuser ?? false;
+  const masterAllowed = useSaltAccess()?.master_commands ?? false;
   const [place, setPlace] = useState('minions');
-  const onMaster = superuser && place === 'master';
+  const onMaster = masterAllowed && place === 'master';
   const [tgt, setTgt] = useState(preferences.target);
   const [tgtType, setTgtType] = useState(preferences.target_type);
   // With one group there is nothing to choose: without it, nothing would run.
@@ -106,7 +105,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   return (
     <Stack spacing={2}>
       <Typography variant="h5">Run version {playbook.content_version}</Typography>
-      {superuser && (
+      {masterAllowed && (
         <TextField
           select
           label="Run Ansible"

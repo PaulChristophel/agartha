@@ -16,7 +16,7 @@ describe('AccessNote', () => {
   it('stays away until access is known and for users who see everything', () => {
     const { rerender } = render(<AccessNote of="minions" />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    mocks.access = { all_minions: true, all_jobs: true, targets: [] };
+    mocks.access = { all_minions: true, all_jobs: true, targets: [], master_commands: false };
     rerender(<AccessNote of="jobs" />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -26,13 +26,14 @@ describe('AccessNote', () => {
       all_minions: false,
       all_jobs: false,
       targets: ['web*', 'a', 'b', 'c', 'd', 'e', 'f'],
+      master_commands: false,
     };
     render(<AccessNote of="jobs" />);
     expect(screen.getByRole('alert')).toHaveTextContent('web*, a, b, c, d and 2 more.');
   });
 
   it('follows minions and jobs separately', () => {
-    mocks.access = { all_minions: false, all_jobs: true, targets: [] };
+    mocks.access = { all_minions: false, all_jobs: true, targets: [], master_commands: false };
     const { rerender } = render(<AccessNote of="jobs" />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     rerender(<AccessNote of="minions" />);

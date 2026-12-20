@@ -32,12 +32,14 @@ type Scope struct {
 	AllJobs    bool
 	// Targets are the minion matchers that apply, as written in Salt's configuration.
 	Targets []string
-	minions anyOf
+	// MasterCommands means that the runner salt.cmd is allowed, which runs any command on the master.
+	MasterCommands bool
+	minions        anyOf
 }
 
 // Everything is the scope of administrators.
 func Everything() Scope {
-	return Scope{AllMinions: true, AllJobs: true}
+	return Scope{AllMinions: true, AllJobs: true, MasterCommands: true}
 }
 
 // Full reports whether the user can read data that doesn't belong to one minion, such as events.
@@ -56,7 +58,13 @@ func Parse(permissions any) Scope {
 	if !ok {
 		entries = []any{permissions}
 	}
+	scope := parseReading(entries)
+	// Access to all minions doesn't include the master.
+	scope.MasterCommands = allowsRunner(entries, "salt", "cmd")
+	return scope
+}
 
+func parseReading(entries []any) Scope {
 	var scope Scope
 	var exact names
 	for _, entry := range entries {
