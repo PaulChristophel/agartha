@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.33.0](https://github.com/PaulChristophel/agartha/compare/v0.32.0...v0.33.0) (2026-12-20)
+
+
+### Features
+
+* show the progress of playbooks on the Salt master and stop jobs ([02d88b4](https://github.com/PaulChristophel/agartha/commit/02d88b49e2ba6bc93ff9d68a900007c4bd85d313))
+* show the progress of playbooks on the Salt master and stop jobs ([53f1a89](https://github.com/PaulChristophel/agartha/commit/53f1a894d502a0fc45fc93815f50f87ab2d64433))
+
+
+### Bug Fixes
+
+* hide Salt credentials in stored jobs ([ec9044d](https://github.com/PaulChristophel/agartha/commit/ec9044d846d4aa4d0e897696db8b940079a567f8))
+* hide Salt credentials in stored jobs ([bf0b07f](https://github.com/PaulChristophel/agartha/commit/bf0b07f39859334e5bac9697a14cafba7582d601))
+* offer playbook runs from the master only with full Salt access ([4dd0043](https://github.com/PaulChristophel/agartha/commit/4dd00433f440903cd048ea1fdd96c5ce93fb30bc))
+* offer playbook runs from the master only with full Salt access ([413dbc4](https://github.com/PaulChristophel/agartha/commit/413dbc43b7edb1ee4d85127a9f784ef644eff510))
+
 ## [0.32.0](https://github.com/PaulChristophel/agartha/compare/v0.31.0...v0.32.0) (2026-12-20)
 
 
