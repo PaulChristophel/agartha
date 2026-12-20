@@ -9,7 +9,7 @@ export interface SaltAccess {
   all_jobs: boolean;
   /** The minions that the user can read if not all, as matchers like "web*". */
   targets: string[];
-  /** Whether the user may run commands on the Salt master with the runner salt.cmd. */
+  /** Whether the user may run any command on the Salt master and on all minions. */
   master_commands: boolean;
 }
 

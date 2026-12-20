@@ -62,6 +62,32 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 	}
 }
 
+// SaltMasterCommands adds to the scope whether the user can run commands on the master. Staff and
+// superusers need the permission from Salt too, because Salt decides what they can run.
+func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user, ok := AuthenticatedUser(c)
+		if !ok || (!user.IsSuperuser && !user.IsStaff) {
+			c.Next()
+			return
+		}
+		var settings model.UserSettings
+		// Without stored permissions, the user hasn't signed in to Salt.
+		if err := database.Select("salt_permissions").Where("user_id = ?", user.ID).Limit(1).Find(&settings).Error; err != nil {
+			httputil.NewError(c, http.StatusInternalServerError, "Unable to authorize Salt access.")
+			c.Abort()
+			return
+		}
+		var permissions any
+		if json.Unmarshal([]byte(settings.SaltPermissions), &permissions) == nil {
+			scope := saltaccess.From(c)
+			scope.MasterCommands = saltaccess.Parse(permissions).MasterCommands
+			saltaccess.Set(c, scope)
+		}
+		c.Next()
+	}
+}
+
 // SaltPermissionForMethodRequired treats safe HTTP methods as reads and all
 // other methods as Salt operations.
 func SaltPermissionForMethodRequired(database *gorm.DB) gin.HandlerFunc {

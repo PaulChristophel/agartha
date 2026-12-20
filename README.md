@@ -86,6 +86,8 @@ Agartha shows users the minions that their Salt permissions let them run somethi
 - Superusers and staff see everything.
 - Targets can combine names, globs, `L@` lists and `E@` regular expressions with `and`, `or`, `not` and parentheses. Other matchers, such as `G@` or `ldap(...)`, still work for running commands but open nothing for reading; the server log names them.
 
+Playbooks can run from the Salt master only for users who may run any command both there (`@runner` or `salt.cmd`) and on all minions (`.*` or `cmd.*`), because the master controls every minion. This decides what Agartha offers. Salt itself accepts `salt.cmd` from everyone who is granted it, so grant it only to people who may control all minions.
+
 Permissions are read at sign-in, so changes in Salt apply from the next one.
 
 ### Single sign-on

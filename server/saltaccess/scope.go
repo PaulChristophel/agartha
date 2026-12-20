@@ -32,14 +32,15 @@ type Scope struct {
 	AllJobs    bool
 	// Targets are the minion matchers that apply, as written in Salt's configuration.
 	Targets []string
-	// MasterCommands means that the runner salt.cmd is allowed, which runs any command on the master.
+	// MasterCommands means that the user can run any command on the master and on all minions. The
+	// master controls every minion, so the first must not be offered without the second.
 	MasterCommands bool
 	minions        anyOf
 }
 
-// Everything is the scope of administrators.
+// Everything is the scope of administrators for reading. What they can run is up to Salt.
 func Everything() Scope {
-	return Scope{AllMinions: true, AllJobs: true, MasterCommands: true}
+	return Scope{AllMinions: true, AllJobs: true}
 }
 
 // Full reports whether the user can read data that doesn't belong to one minion, such as events.
@@ -59,8 +60,8 @@ func Parse(permissions any) Scope {
 		entries = []any{permissions}
 	}
 	scope := parseReading(entries)
-	// Access to all minions doesn't include the master.
-	scope.MasterCommands = allowsRunner(entries, "salt", "cmd")
+	// Being able to read all minions isn't enough: "test.ping" opens that too.
+	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
 	return scope
 }
 
@@ -137,6 +138,19 @@ func allowsRunner(entries []any, module, function string) bool {
 			return allowsFunction(entry["@runner"], module+"."+function) ||
 				allowsFunction(entry["@runners"], module+"."+function) ||
 				allowsFunction(entry["@"+module], function)
+		}
+		return false
+	})
+}
+
+// allowsOnAllMinions only counts rules for every minion, not several that together match them all.
+func allowsOnAllMinions(entries []any, function string) bool {
+	return slices.ContainsFunc(entries, func(entry any) bool {
+		switch entry := entry.(type) {
+		case string:
+			return !strings.HasPrefix(entry, "@") && allowsFunction(entry, function)
+		case map[string]any:
+			return len(entry) == 1 && allowsFunction(entry["*"], function)
 		}
 		return false
 	})

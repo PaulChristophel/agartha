@@ -9,6 +9,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -343,4 +344,30 @@ func authorizationStatus(
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(method, "/protected", nil))
 	return response.Code
+}
+
+func TestSaltMasterCommandsFollowsSaltForAdministrators(t *testing.T) {
+	for permissions, want := range map[string]bool{
+		`[".*","@runner"]`:            true,
+		`["@runner"]`:                 false,
+		`[{"web*":[".*"]},"@runner"]`: false,
+		`[]`:                          false,
+		``:                            false,
+	} {
+		database, mock := authorizationTestDatabase(t)
+		rows := sqlmock.NewRows([]string{"salt_permissions"})
+		if permissions != "" {
+			rows.AddRow(permissions)
+		}
+		mock.ExpectQuery(`SELECT "salt_permissions" FROM "user_settings"`).WillReturnRows(rows)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set(authUserContextKey, model.AuthUser{ID: 7, IsSuperuser: true})
+		saltaccess.Set(c, saltaccess.Everything())
+		SaltMasterCommands(database)(c)
+		scope := saltaccess.From(c)
+		require.Equal(t, want, scope.MasterCommands, permissions)
+		require.True(t, scope.Full())
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }

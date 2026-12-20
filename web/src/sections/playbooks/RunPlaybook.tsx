@@ -19,6 +19,7 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { useSession } from 'src/api/session.ts';
 import { useSaltAccess } from 'src/api/saltAccess.ts';
 import { usePreferences } from 'src/api/preferences.ts';
 
@@ -59,6 +60,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   disabled,
 }) => {
   const preferences = usePreferences();
+  const username = useSession().authUser?.username;
   const masterAllowed = useSaltAccess()?.master_commands ?? false;
   const [place, setPlace] = useState('minions');
   const onMaster = masterAllowed && place === 'master';
@@ -120,6 +122,12 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {onMaster ? MASTER_HELP : MINION_HELP}
       </Typography>
+      {onMaster && playbook.owner !== username && (
+        <Alert severity="warning">
+          {playbook.owner} wrote this playbook. From the Salt master it runs with the master’s
+          rights and can reach every minion, even in a check, so read it first.
+        </Alert>
+      )}
       {playbook.warnings.length > 0 && (
         <Alert severity="warning">
           {playbook.warnings.map((warning) => (
