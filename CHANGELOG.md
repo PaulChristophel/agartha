@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.0](https://github.com/PaulChristophel/agartha/compare/v0.30.0...v0.31.0) (2026-12-20)
+
+
+### Features
+
+* run playbooks from the Salt master ([234003a](https://github.com/PaulChristophel/agartha/commit/234003ab3ebfad051991ea76836ee3405aea870f))
+* run playbooks from the Salt master ([5c79d43](https://github.com/PaulChristophel/agartha/commit/5c79d435bb79a1f1002ad3ac9adbf1a43e7eefc5))
+
 ## [0.30.0](https://github.com/PaulChristophel/agartha/compare/v0.29.1...v0.30.0) (2026-12-20)
 
 
