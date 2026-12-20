@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.32.0](https://github.com/PaulChristophel/agartha/compare/v0.31.0...v0.32.0) (2026-12-20)
+
+
+### Features
+
+* let Salt decide who can run playbooks from the master ([5145442](https://github.com/PaulChristophel/agartha/commit/514544214147f747638a14de9df539ba6ec37850))
+* let Salt decide who can run playbooks from the master ([d3938af](https://github.com/PaulChristophel/agartha/commit/d3938afc8b24f25439ddeb567768d54d3ee4768f))
+
 ## [0.31.0](https://github.com/PaulChristophel/agartha/compare/v0.30.0...v0.31.0) (2026-12-20)
 
 
