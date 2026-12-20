@@ -19,11 +19,13 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { useSession } from 'src/api/session.ts';
 import { usePreferences } from 'src/api/preferences.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import CapableMinions from './CapableMinions.tsx';
+import { runFromMaster } from './masterPlaybook.ts';
 import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
 import { parsePillar, TARGET_TYPES } from '../run/command.ts';
 import { runPlaybook, type PlaybookRun } from './runPlaybook.ts';
@@ -36,6 +38,11 @@ const TAGS = /^[\w.,-]*$/;
 // The groups become section names in an inventory file, and part of its name.
 const GROUP = /^\w[\w.-]*$/;
 const MAX_GROUPS_LENGTH = 200;
+
+const MINION_HELP =
+  'Agartha copies the playbook to each minion, which then runs it on itself. No SSH keys are involved. Minions don’t wait for each other, so a playbook can’t coordinate steps between servers.';
+const MASTER_HELP =
+  'One Ansible on the Salt master reaches the minions through Salt, so it can coordinate steps between servers. The minions need Python, but neither Ansible nor SSH keys. Every task takes several Salt jobs, so this is slow for many minions. The fetch module doesn’t work.';
 
 function parseVariables(text: string): { variables: Record<string, unknown>; error: string } {
   try {
@@ -52,6 +59,10 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   disabled,
 }) => {
   const preferences = usePreferences();
+  // Salt decides who may do this. Others don't see it, because it bypasses limits on minions.
+  const superuser = useSession().authUser?.is_superuser ?? false;
+  const [place, setPlace] = useState('minions');
+  const onMaster = superuser && place === 'master';
   const [tgt, setTgt] = useState(preferences.target);
   const [tgtType, setTgtType] = useState(preferences.target_type);
   // With one group there is nothing to choose: without it, nothing would run.
@@ -65,7 +76,8 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
 
   const run = useMutation({
     mutationFn: async (options: PlaybookRun) => ({
-      ...(await runPlaybook(playbook, options)),
+      ...(await (onMaster ? runFromMaster : runPlaybook)(playbook, options)),
+      onMaster,
       submittedAt: Date.now(),
     }),
   });
@@ -94,10 +106,20 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   return (
     <Stack spacing={2}>
       <Typography variant="h5">Run version {playbook.content_version}</Typography>
+      {superuser && (
+        <TextField
+          select
+          label="Run Ansible"
+          value={place}
+          onChange={(event) => setPlace(event.target.value)}
+          sx={{ maxWidth: 320 }}
+        >
+          <MenuItem value="minions">On each minion</MenuItem>
+          <MenuItem value="master">From the Salt master</MenuItem>
+        </TextField>
+      )}
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Agartha copies the playbook to each minion, which then runs it on itself. No SSH keys are
-        involved. Minions don’t wait for each other, so a playbook can’t coordinate steps between
-        servers.
+        {onMaster ? MASTER_HELP : MINION_HELP}
       </Typography>
       {playbook.warnings.length > 0 && (
         <Alert severity="warning">
@@ -152,7 +174,9 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
           />
         </Grid>
       </Grid>
-      <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
+      {!onMaster && (
+        <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
+      )}
       <Autocomplete
         multiple
         freeSolo
@@ -201,7 +225,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
       {disabled && <Typography variant="body2">Save your changes to run them.</Typography>}
 
       {run.isPending && <LinearProgress aria-label="Starting the playbook" />}
-      {run.isPending && playbook.requirements.length > 0 && (
+      {run.isPending && !onMaster && playbook.requirements.length > 0 && (
         <Typography variant="body2">
           The minions first install what {requirementFiles.join(' and ')} lists, which can take
           minutes. Keep this page open until the playbook starts.
@@ -210,7 +234,9 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
       {run.error && <Alert severity="error">{errorMessage(run.error)}</Alert>}
       {run.data && run.data.problems.length > 0 && (
         <Alert severity="error">
-          These minions could not be prepared, so the playbook doesn’t run there:
+          {run.data.onMaster
+            ? 'These minions are left out of the playbook:'
+            : 'These minions could not be prepared, so the playbook doesn’t run there:'}
           {run.data.problems.map(({ minion, message }) => (
             <div key={minion}>
               {minion}: {message}
@@ -219,7 +245,12 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
         </Alert>
       )}
       {run.data?.jid && (
-        <JobDetailsPanel key={run.data.jid} jid={run.data.jid} submittedAt={run.data.submittedAt} />
+        <JobDetailsPanel
+          key={run.data.jid}
+          jid={run.data.jid}
+          submittedAt={run.data.submittedAt}
+          onMaster={run.data.onMaster}
+        />
       )}
 
       {confirming && (
@@ -233,6 +264,12 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
             This changes the minions that match {tgtType} “{tgt.trim()}”
             {groups.length > 0 && `, as members of ${groups.join(', ')}`}.
           </Typography>
+          {onMaster && (
+            <Typography sx={{ mt: 2 }}>
+              It runs with the rights of the Salt master, not yours. Tasks for localhost change the
+              master itself.
+            </Typography>
+          )}
         </ConfirmDialog>
       )}
     </Stack>

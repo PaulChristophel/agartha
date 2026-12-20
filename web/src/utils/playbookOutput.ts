@@ -138,3 +138,40 @@ export function formatPlaybook(id: string, { plays, stats }: PlaybookReturn): st
   });
   return lines.join('\n');
 }
+
+/** A playbook that Agartha ran on the Salt master, as stored by Salt. */
+export interface MasterRun {
+  id: string;
+  version: string;
+  result: unknown;
+}
+
+/** Recognizes the return of a job that masterPlaybook.ts started. */
+export function masterRunOf(value: unknown): MasterRun | null {
+  if (!isDict(value) || value.fun !== 'runner.salt.cmd' || !Array.isArray(value.fun_args)) {
+    return null;
+  }
+  const script: unknown = value.fun_args[1];
+  const match =
+    typeof script === 'string' ? /^# Agartha playbook (\d+) version (\d+)\n/.exec(script) : null;
+  return match && { id: match[1], version: match[2], result: value.return };
+}
+
+export function formatMasterRun(id: string, { result }: MasterRun): string {
+  if (!isDict(result)) return `${red(clean(id))}:\n    ${red(scalar(result))}`;
+  const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    parsed = null;
+  }
+  const playbook = isPlaybookReturn(parsed) ? formatPlaybook(id, parsed) : null;
+  if (playbook && result.retcode === 0) return playbook;
+  const messages = [...(playbook ? [] : linesOf(stdout)), ...linesOf(result.stderr)];
+  return [
+    playbook ?? `${red(clean(id))}:`,
+    ...(playbook && messages.length > 0 ? [''] : []),
+    ...messages.map((line) => `    ${red(line)}`),
+  ].join('\n');
+}

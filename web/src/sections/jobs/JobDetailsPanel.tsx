@@ -57,13 +57,17 @@ function Payload({
 export default function JobDetailsPanel({
   jid,
   submittedAt,
+  onMaster = false,
 }: {
   jid: string;
   submittedAt?: number;
+  /** Whether the job runs on the Salt master rather than on minions. */
+  onMaster?: boolean;
 }) {
   const { data, error, isPending, isFetching, refetch, autoRefresh } = useJobDetails(
     jid,
-    submittedAt
+    submittedAt,
+    onMaster
   );
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -109,7 +113,13 @@ export default function JobDetailsPanel({
           }}
         >
           <CircularProgress size={24} />
-          <Typography>{submittedAt ? 'Waiting for job data…' : 'Loading job details…'}</Typography>
+          <Typography>
+            {onMaster
+              ? `Job ${jid} is running on the Salt master. Its output appears when it finishes.`
+              : submittedAt
+                ? 'Waiting for job data…'
+                : 'Loading job details…'}
+          </Typography>
         </Stack>
       )}
       {error && (

@@ -1,5 +1,6 @@
 import { it, expect, describe } from 'vitest';
 
+import { masterRunOf } from './playbookOutput.ts';
 import { parseAnsi, formatMinion } from './saltOutput.ts';
 
 const plain = (value: unknown) =>
@@ -57,5 +58,36 @@ describe('playbook output', () => {
     expect(plain(playbook({ localhost: { failed: true, msg: '\x1b[2Jtext' } }))).toContain(
       '    text'
     );
+  });
+});
+
+describe('runs from the Salt master', () => {
+  const masterRun = (result: unknown) => ({
+    fun: 'runner.salt.cmd',
+    fun_args: ['cmd.run_all', '# Agartha playbook 12 version 3\nrest', { stdin: 'secret' }],
+    return: result,
+  });
+
+  it('shows the playbook that ran', () => {
+    const value = masterRun({
+      retcode: 0,
+      stderr: 'a warning',
+      stdout: JSON.stringify(playbook({ web1: { changed: true } })),
+    });
+    expect(masterRunOf(value)).toMatchObject({ id: '12', version: '3' });
+    expect(plain(value)).toContain('changed: [web1]');
+    expect(plain(value)).not.toContain('a warning');
+  });
+
+  it('shows why nothing ran, without the script and its input', () => {
+    expect(plain(masterRun({ retcode: 1, stderr: 'no locale', stdout: '' }))).toBe(
+      'web1:\n    no locale'
+    );
+    expect(plain(masterRun('Exception'))).toBe('web1:\n    Exception');
+  });
+
+  it('leaves other commands on the master alone', () => {
+    expect(masterRunOf({ fun: 'runner.salt.cmd', fun_args: ['test.ping'] })).toBeNull();
+    expect(masterRunOf([])).toBeNull();
   });
 });

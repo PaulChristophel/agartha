@@ -27,7 +27,11 @@ export interface JobDetails {
   last_return_at: string | null;
 }
 
-export default function useJobDetails(jid: string, submittedAt?: number) {
+// How long a job on the master may take until the page stops waiting for it.
+const MASTER_TIME_LIMIT = 2 * 60 * 60_000;
+
+/** Salt records jobs that run on the master when they finish, so those are waited for longer. */
+export default function useJobDetails(jid: string, submittedAt?: number, onMaster = false) {
   const [autoRefresh, setAutoRefresh] = useState(true);
   useEffect(() => {
     setAutoRefresh(true);
@@ -51,8 +55,8 @@ export default function useJobDetails(jid: string, submittedAt?: number) {
     retry: (count, error) =>
       Boolean(
         submittedAt &&
-        Date.now() - submittedAt < 30_000 &&
-        count < 5 &&
+        Date.now() - submittedAt < (onMaster ? MASTER_TIME_LIMIT : 30_000) &&
+        (onMaster || count < 5) &&
         isApiError(error) &&
         error.status === 404
       ),

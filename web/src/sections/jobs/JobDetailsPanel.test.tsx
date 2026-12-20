@@ -6,9 +6,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import JobDetailsPanel from './JobDetailsPanel.tsx';
 
 const api = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('src/api/client.ts', () => ({ apiClient: api, isApiError: () => false }));
+vi.mock('src/api/client.ts', () => ({
+  apiClient: api,
+  isApiError: (error: unknown) => error instanceof Error && 'status' in error,
+}));
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -52,4 +56,25 @@ it('keeps unknown counts distinct, filters returns locally, and preserves result
     await screen.findByText('Could not refresh. Showing previously loaded results.')
   ).toBeInTheDocument();
   expect(screen.getByRole('cell', { name: 'beta' })).toBeInTheDocument();
+});
+
+it('waits for a job on the master, which Salt records when it finishes', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  api.get.mockRejectedValue(Object.assign(new Error('missing'), { status: 404 }));
+  const show = (onMaster: boolean) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <JobDetailsPanel jid="job-1" submittedAt={Date.now()} onMaster={onMaster} />
+      </QueryClientProvider>
+    );
+
+  show(true);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(screen.getByText(/is running on the Salt master/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  cleanup();
+
+  show(false);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(screen.getByRole('alert')).toBeInTheDocument();
 });
