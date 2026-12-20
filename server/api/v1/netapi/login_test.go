@@ -52,5 +52,5 @@ func TestDecodeTokenAndCreateCredentialsUsesServerSessionToken(t *testing.T) {
 	router.ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusOK, response.Code)
-	require.JSONEq(t, `{"username":"alice","password":"Bearer server-side-token","eauth":"agartha"}`, response.Body.String())
+	require.JSONEq(t, `{"username":"alice","password":"db545371cc57a96ecdc724e78de812b78b31bfd9398739d78e2a38f8309a9843","eauth":"agartha"}`, response.Body.String())
 }

@@ -263,7 +263,7 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 		sql := `INSERT INTO user_settings (user_id, token, created, salt_permissions, settings)
                 VALUES (?, crypt(?, gen_salt('bf', 8)), ?, ?, ?)
                 RETURNING user_id;`
-		err = db.Raw(sql, settings.UserID, "Bearer "+tokenString, settings.Created, settings.SaltPermissions, settings.Settings).Scan(&settings.UserID).Error
+		err = db.Raw(sql, settings.UserID, model.SaltPassword("Bearer "+tokenString), settings.Created, settings.SaltPermissions, settings.Settings).Scan(&settings.UserID).Error
 		if err != nil {
 			sugar.Errorf("Error inserting user settings with hashed token: %v", err)
 			return "", &signInError{http.StatusInternalServerError, "Database error during creation", ssoFailed}
@@ -274,7 +274,7 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 		return "", &signInError{http.StatusInternalServerError, "Database error.", ssoFailed}
 	} else {
 		sql := `UPDATE user_settings SET token = crypt(?, gen_salt('bf', 8)) WHERE user_id = ?`
-		err := db.Exec(sql, "Bearer "+tokenString, user.ID).Error
+		err := db.Exec(sql, model.SaltPassword("Bearer "+tokenString), user.ID).Error
 		if err != nil {
 			sugar.Errorf("Error updating user settings with hashed token: %v", err)
 			return "", &signInError{http.StatusInternalServerError, "Database error during update", ssoFailed}
