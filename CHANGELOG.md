@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.34.1](https://github.com/PaulChristophel/agartha/compare/v0.34.0...v0.34.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* send Salt a hash of the whole session token ([fcac9d0](https://github.com/PaulChristophel/agartha/commit/fcac9d015ed97ad371548adc483a84ace9774a2c))
+* send Salt a hash of the whole session token ([4acaff4](https://github.com/PaulChristophel/agartha/commit/4acaff47f60709c1a50dd211f685ea39a958a344))
+
 ## [0.34.0](https://github.com/PaulChristophel/agartha/compare/v0.33.0...v0.34.0) (2026-12-20)
 
 
