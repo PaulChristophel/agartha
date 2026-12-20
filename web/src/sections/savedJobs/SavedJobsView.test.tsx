@@ -8,6 +8,7 @@ import SavedJobsView from './SavedJobsView.tsx';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 
+vi.mock('src/api/session.ts', () => ({ useSession: () => ({ authUser: { username: 'me' } }) }));
 vi.mock('src/api/client.ts', () => ({
   apiClient: { ...mocks, isAxiosError: () => false },
   isApiError: () => false,
@@ -28,13 +29,46 @@ const job = {
     args: [],
     kwargs: {},
   },
+  playbook: null,
   shared: true,
   owner: 'someone',
   editable: false,
 };
 
+const playbooks = [{ id: 12, name: 'Site', owner: 'someone', version: 7, shared: true }];
+const playbookJob = {
+  ...job,
+  id: 5,
+  name: 'Update',
+  command: { client: '', tgt: '', fun: '', args: [], kwargs: {} },
+  playbook: {
+    playbook_id: 12,
+    version: 3,
+    place: 'minions',
+    tgt: 'db*',
+    tgtType: 'glob',
+    groups: [],
+    variables: {},
+    tags: '',
+    skipTags: '',
+    check: false,
+  },
+};
+const finished = {
+  id: 4,
+  state: 'failed',
+  jid: '',
+  message: 'No minions matched the target.',
+  problems: [],
+};
+
 const renderJobs = async (jobs: object[]) => {
-  mocks.get.mockResolvedValue({ data: jobs });
+  mocks.get.mockImplementation((url: string) => {
+    if (url.endsWith('saved_jobs')) return Promise.resolve({ data: jobs });
+    if (url.endsWith('playbooks')) return Promise.resolve({ data: playbooks });
+    if (url.endsWith('runs/4')) return Promise.resolve({ data: finished });
+    return Promise.resolve({ data: [] });
+  });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
@@ -87,5 +121,30 @@ describe('SavedJobsView', () => {
         command: expect.objectContaining({ tgt: 'web1', kwargs: { test: true } }),
       })
     );
+  });
+
+  it('runs a playbook on the server and follows it', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValue({ data: { ...finished, state: 'starting', message: '' } });
+    await renderJobs([playbookJob]);
+    expect(await screen.findByText('Site, version 3, on db*')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs', { saved_job_id: 5 });
+    expect(await screen.findByText(finished.message, {}, { timeout: 3000 })).toBeInTheDocument();
+  });
+
+  it('copies a shared playbook run with its version', async () => {
+    const user = userEvent.setup();
+    await renderJobs([playbookJob]);
+    expect(screen.queryByRole('button', { name: 'Schedule…' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      name: 'Update copy',
+      shared: false,
+      playbook: playbookJob.playbook,
+    });
   });
 });

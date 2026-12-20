@@ -11,7 +11,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
-import { checkMinions } from './runPlaybook.ts';
+import { checkMinions } from './minions.ts';
 import { installAnsible } from './installAnsible.ts';
 import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
 

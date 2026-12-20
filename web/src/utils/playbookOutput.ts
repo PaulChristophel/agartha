@@ -148,7 +148,7 @@ export interface MasterRun {
   result: unknown;
 }
 
-/** Recognizes the return of a job that masterPlaybook.ts started. */
+/** Recognizes the return of a job that the server started on the master. */
 export function masterRunOf(value: unknown): MasterRun | null {
   if (!isDict(value) || value.fun !== 'runner.salt.cmd' || !Array.isArray(value.fun_args)) {
     return null;

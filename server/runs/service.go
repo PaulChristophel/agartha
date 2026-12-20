@@ -1,0 +1,434 @@
+// Package runs starts playbooks and scheduled jobs through Salt and follows them to their end.
+package runs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/config"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/saltlogin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+const (
+	// interval is how often the service looks for due schedules and new results.
+	interval = 10 * time.Second
+	// heartbeat must be much shorter than silence, after which a run counts as abandoned.
+	heartbeat = 20 * time.Second
+	silence   = 2 * time.Minute
+	// userLimit ends the watch over runs that users started themselves.
+	userLimit = 24 * time.Hour
+	// keepDays is how long finished runs stay in the history.
+	keepDays = 90
+
+	saveTimeout = 10 * time.Second
+)
+
+var active = []string{model.RunStarting, model.RunRunning}
+
+// Service runs jobs in the background. Several servers can share a database.
+type Service struct {
+	database     *gorm.DB
+	records      records
+	salt         *saltapi.Client
+	notifier     *notify.Notifier
+	log          *zap.Logger
+	pollInterval time.Duration
+
+	work    context.Context
+	cancel  context.CancelFunc
+	pending sync.WaitGroup
+}
+
+// New creates the service. Jobs can start right away, but only Run follows them.
+func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier *notify.Notifier, log *zap.Logger) *Service {
+	work, cancel := context.WithCancel(context.Background())
+	return &Service{
+		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(saltURL), notifier: notifier, log: log,
+		pollInterval: time.Second, work: work, cancel: cancel,
+	}
+}
+
+// Run starts what is due and watches what runs, until the context ends. Jobs that Salt doesn't have
+// yet are given up then.
+func (s *Service) Run(ctx context.Context) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	var cleaned time.Time
+	for {
+		s.report("start what is due", s.startDue(ctx))
+		s.report("follow runs", s.watch(ctx))
+		s.report("end abandoned runs", s.endAbandoned(ctx))
+		if time.Since(cleaned) > time.Hour {
+			cleaned = time.Now()
+			s.report("clean up the history", s.cleanUp(ctx))
+		}
+		select {
+		case <-ctx.Done():
+			s.cancel()
+			s.pending.Wait()
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Service) report(task string, err error) {
+	if err != nil && !errors.Is(err, context.Canceled) {
+		s.log.Error("Failed to "+task, zap.Error(err))
+	}
+}
+
+// Job is what to run: a playbook, or otherwise a command.
+type Job struct {
+	Name     string
+	Command  model.JobCommand
+	Playbook *model.PlaybookJob
+}
+
+// direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
+func (j Job) direct() bool {
+	return j.Playbook == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
+}
+
+// session is a signed-in user with the permission that Salt itself can't check completely.
+type session struct {
+	salt           *saltapi.Session
+	masterCommands bool
+}
+
+// StartPlaybook runs a playbook for a user who is signed in to Salt. It returns right away: copying
+// the playbook and installing what it needs can take minutes.
+func (s *Service) StartPlaybook(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
+	run := model.JobRun{
+		UserID: user.ID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
+		Deadline: time.Now().Add(userLimit),
+	}
+	if err := s.database.WithContext(ctx).Omit("User", "Schedule").Create(&run).Error; err != nil {
+		return run, fmt.Errorf("store the run: %w", err)
+	}
+	signedIn := session{salt: s.salt.Session(token), masterCommands: masterCommands}
+	s.pending.Go(func() {
+		s.execute(run, user, job, entry, false, func(context.Context) (session, func(), error) {
+			return signedIn, func() {}, nil
+		})
+	})
+	return run, nil
+}
+
+// signInAs signs the owner of a schedule in to Salt.
+func (s *Service) signInAs(user model.AuthUser) func(context.Context) (session, func(), error) {
+	return func(ctx context.Context) (session, func(), error) {
+		salt, permissions, err := saltlogin.AsUser(ctx, s.database, s.salt, user)
+		if err != nil {
+			return session{}, nil, err
+		}
+		end := func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+			defer cancel()
+			s.report("sign out of Salt", salt.Logout(ctx))
+		}
+		return session{salt: salt, masterCommands: saltaccess.Parse(permissions).MasterCommands}, end, nil
+	}
+}
+
+// execute starts the job and stores what became of it. From then on, watch follows it.
+func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry uint64, unattended bool, signIn func(context.Context) (session, func(), error)) {
+	ctx, cancel := context.WithDeadline(s.work, run.Deadline)
+	defer cancel()
+	s.pending.Go(func() { s.beat(ctx, run.ID) })
+
+	started, err := s.launch(ctx, &run, user, job, unattended, signIn)
+	if err != nil {
+		message := sentence(err)
+		switch {
+		case s.work.Err() != nil:
+			message = "Agartha was stopped while it worked on this run."
+		case errors.Is(err, context.DeadlineExceeded):
+			message = "The time limit was reached."
+		}
+		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, message, "")
+		s.finish(run, model.RunFailed, message)
+		return
+	}
+	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", started.jid)
+	run.JID, run.OnMaster = started.jid, started.onMaster
+	run.Minions, run.Problems = append([]string{}, started.minions...), append([]model.RunProblem{}, started.problems...)
+	if started.jid == "" {
+		state, message := model.RunSucceeded, ""
+		if len(run.Problems) > 0 {
+			state = model.RunFailed
+			if !job.direct() {
+				message = "The job didn't start, because no minion was ready."
+			}
+		}
+		s.finish(run, state, message)
+		return
+	}
+	run.State = model.RunRunning
+	saving, done := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer done()
+	s.report("store a started run", s.database.WithContext(saving).Model(&run).
+		Where("state = ?", model.RunStarting).
+		Select("State", "JID", "Minions", "Problems", "OnMaster").Updates(&run).Error)
+}
+
+func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, unattended bool, signIn func(context.Context) (session, func(), error)) (launch, error) {
+	var playbook playbooks.Detail
+	if job.Playbook != nil {
+		var err error
+		if playbook, err = playbooks.Load(ctx, s.database, user, job.Playbook.PlaybookID, job.Playbook.Version); err != nil {
+			return launch{}, err
+		}
+		if unattended && job.Playbook.Version == 0 && playbook.Owner != user.Username {
+			// Otherwise the owner of the playbook could run anything with the rights of this user.
+			return launch{}, errors.New("the playbook belongs to someone else, so the saved job must name a fixed version")
+		}
+	}
+	signedIn, end, err := signIn(ctx)
+	if err != nil {
+		return launch{}, err
+	}
+	defer end()
+	switch {
+	case job.Playbook == nil:
+		return s.startCommand(ctx, signedIn.salt, run, job)
+	case job.Playbook.Place != model.OnMaster:
+		return s.startOnMinions(ctx, signedIn.salt, playbook, *job.Playbook)
+	case !signedIn.masterCommands:
+		return launch{}, ErrMasterDenied
+	}
+	return s.startOnMaster(ctx, signedIn.salt, playbook, *job.Playbook)
+}
+
+func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *model.JobRun, job Job) (launch, error) {
+	if job.direct() {
+		s.report("store a started run", s.database.WithContext(ctx).Model(run).Update("state", model.RunRunning).Error)
+		answers, err := salt.Call(ctx, job.Command)
+		if err != nil {
+			return launch{}, err
+		}
+		return judge(answers)
+	}
+	started, err := salt.Start(ctx, job.Command)
+	if err != nil {
+		return launch{}, err
+	}
+	if started.JID == "" {
+		return launch{}, errNoMatch
+	}
+	return launch{jid: started.JID, minions: started.Minions, onMaster: job.Command.Client != "local"}, nil
+}
+
+// judge reads the answers of a batch, or of salt-ssh. Each holds the results of some minions.
+func judge(answers []any) (launch, error) {
+	done := launch{problems: []model.RunProblem{}}
+	for _, answer := range answers {
+		results := object(answer)
+		for _, minion := range sortedKeys(results) {
+			if results[minion] == nil {
+				continue
+			}
+			done.minions = append(done.minions, minion)
+			if answerFailed(results[minion]) {
+				done.problems = append(done.problems, model.RunProblem{Minion: minion, Message: failedThere})
+			}
+		}
+	}
+	if len(done.minions) == 0 {
+		return launch{}, errNoMatch
+	}
+	return done, nil
+}
+
+// beat shows other servers that this one still works on a run.
+func (s *Service) beat(ctx context.Context, id uint) {
+	for sleep(ctx, heartbeat) == nil {
+		result := s.database.WithContext(ctx).Model(&model.JobRun{}).
+			Where("id = ? AND state IN ?", id, active).Update("heartbeat", gorm.Expr("now()"))
+		s.report("show that a run is in progress", result.Error)
+	}
+}
+
+const (
+	failedThere = "The job failed on this minion."
+	tooLate     = "There was no result within the time limit."
+)
+
+// watch ends the runs whose results are complete, or whose time is up.
+func (s *Service) watch(ctx context.Context) error {
+	var running []model.JobRun
+	err := s.database.WithContext(ctx).Where("state = ? AND jid <> ''", model.RunRunning).Order("id").Find(&running).Error
+	if err != nil {
+		return err
+	}
+	for _, run := range running {
+		found, err := s.records.results(ctx, run.JID)
+		if err != nil {
+			return err
+		}
+		late := time.Now().After(run.Deadline)
+		if run.OnMaster {
+			switch {
+			case len(found) > 0 && runnerSucceeded(found[0]) && len(run.Problems) == 0:
+				s.finish(run, model.RunSucceeded, "")
+			case len(found) > 0 && runnerSucceeded(found[0]):
+				s.finish(run, model.RunFailed, "")
+			case len(found) > 0:
+				s.finish(run, model.RunFailed, "The job failed.")
+			case late:
+				s.finish(run, model.RunFailed, tooLate)
+			}
+			continue
+		}
+		answered := make(map[string]result, len(found))
+		for _, item := range found {
+			answered[item.ID] = item
+		}
+		waiting := false
+		for _, minion := range run.Minions {
+			item, ok := answered[minion]
+			if !ok {
+				waiting = true
+				run.Problems = append(run.Problems, model.RunProblem{Minion: minion, Message: tooLate})
+			} else if !item.Success {
+				run.Problems = append(run.Problems, model.RunProblem{Minion: minion, Message: failedThere})
+			}
+		}
+		switch {
+		case waiting && !late:
+		case len(run.Problems) > 0:
+			s.finish(run, model.RunFailed, "")
+		default:
+			s.finish(run, model.RunSucceeded, "")
+		}
+	}
+	return nil
+}
+
+// endAbandoned ends runs whose server stopped before Salt had the job.
+func (s *Service) endAbandoned(ctx context.Context) error {
+	var abandoned []model.JobRun
+	err := s.database.WithContext(ctx).
+		Where("state IN ? AND jid = '' AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
+		Find(&abandoned).Error
+	for _, run := range abandoned {
+		s.finish(run, model.RunFailed, "Agartha was stopped while it worked on this run.")
+	}
+	return err
+}
+
+func (s *Service) cleanUp(ctx context.Context) error {
+	return s.database.WithContext(ctx).
+		Where("state NOT IN ? AND created_at < now() - make_interval(days => ?)", active, keepDays).
+		Delete(&model.JobRun{}).Error
+}
+
+// finish stores the result and tells about it. If several servers come to the result at the same
+// time, only one of them does.
+func (s *Service) finish(run model.JobRun, state, message string) {
+	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
+	defer cancel()
+	now := time.Now()
+	run.State, run.Message, run.FinishedAt = state, message, &now
+	result := s.database.WithContext(ctx).Model(&run).Where("state IN ?", active).
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt").Updates(&run)
+	if result.Error != nil {
+		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
+		return
+	}
+	if result.RowsAffected == 1 && run.ScheduleID != nil {
+		s.pending.Go(func() { s.tell(run) })
+	}
+}
+
+const maxNamedMinions = 20
+
+// tell notifies the channels that the schedule names. It leaves out the output of the job, which can
+// hold secrets.
+func (s *Service) tell(run model.JobRun) {
+	ctx := context.Background()
+	var schedule model.JobSchedule
+	if err := s.database.WithContext(ctx).Preload("User").First(&schedule, *run.ScheduleID).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			s.report("load the schedule of a run", err)
+		}
+		return
+	}
+	if schedule.Notify == model.NotifyNever || (schedule.Notify == model.NotifyFailure && run.State == model.RunSucceeded) {
+		return
+	}
+	problems := []string{}
+	for _, channel := range schedule.Channels {
+		if err := s.notifier.Send(ctx, channel, schedule.User.Email, describe(run)); err != nil {
+			s.log.Error("Failed to send a notification", zap.Uint("run", run.ID), zap.String("channel", channel), zap.Error(err))
+			name := channel
+			if channel == notify.OwnEmail {
+				name = "Email"
+			}
+			problems = append(problems, name+": "+err.Error())
+		}
+	}
+	if len(problems) > 0 {
+		s.report("store why a notification failed", s.database.WithContext(ctx).Model(&run).
+			Update("notification_error", strings.Join(problems, "\n")).Error)
+	}
+}
+
+func describe(run model.JobRun) notify.Message {
+	message := notify.Message{Event: run.State, Path: "/schedules?schedule=" + fmt.Sprint(*run.ScheduleID)}
+	if run.JID != "" {
+		message.Path = "/job/" + run.JID
+	}
+	switch run.State {
+	case model.RunSucceeded:
+		message.Title = run.Name + " succeeded"
+		if count := len(run.Minions); count > 0 {
+			message.Lines = append(message.Lines, fmt.Sprintf("Minions: %d", count))
+		}
+	case model.RunMissed:
+		message.Title = run.Name + " didn't run"
+	default:
+		message.Title = run.Name + " failed"
+	}
+	if run.Message != "" {
+		message.Lines = append(message.Lines, run.Message)
+	}
+	if count := len(run.Problems); count > 0 {
+		names := make([]string, 0, maxNamedMinions)
+		for _, problem := range run.Problems[:min(count, maxNamedMinions)] {
+			names = append(names, problem.Minion)
+		}
+		line := fmt.Sprintf("Minions with problems (%d): %s", count, strings.Join(names, ", "))
+		if count > maxNamedMinions {
+			line += ", …"
+		}
+		message.Lines = append(message.Lines, line)
+	}
+	return message
+}
+
+// sentence turns an error into something to show.
+func sentence(err error) string {
+	message := err.Error()
+	if message == "" {
+		return "Unknown error."
+	}
+	message = strings.ToUpper(message[:1]) + message[1:]
+	if !strings.HasSuffix(message, ".") {
+		message += "."
+	}
+	return message
+}

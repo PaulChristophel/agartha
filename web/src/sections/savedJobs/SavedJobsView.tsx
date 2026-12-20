@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMutation } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -17,6 +18,9 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import { startRun } from 'src/hooks/runs/useRuns.ts';
+import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
+import { useSchedules } from 'src/hooks/schedules/useSchedules.ts';
 import {
   useSavedJobs,
   type SavedJob,
@@ -25,6 +29,8 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { useSession } from 'src/api/session.ts';
+
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { runPath } from '../run/form.ts';
@@ -32,21 +38,45 @@ import OutputView from '../run/OutputView.tsx';
 import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
+import RunOutcome from '../playbooks/RunOutcome.tsx';
+import ScheduleDialog from '../schedules/ScheduleDialog.tsx';
 
 const code = { fontFamily: 'monospace', fontSize: 14, overflowWrap: 'anywhere' } as const;
+
+/** Describes a job in one line: a command, or a playbook with where it runs. */
+function describeJob({ command, playbook }: SavedJob, names: Map<number, string>): string {
+  if (!playbook) return formatCommandLine(command);
+  return [
+    `${names.get(playbook.playbook_id) ?? `Playbook ${playbook.playbook_id}`},`,
+    playbook.version ? `version ${playbook.version},` : 'latest version,',
+    `on ${playbook.tgtType === 'glob' ? '' : `${playbook.tgtType} `}${playbook.tgt}`,
+    ...(playbook.place === 'master' ? ['from the Salt master'] : []),
+    ...(playbook.check ? ['(check only)'] : []),
+  ].join(' ');
+}
 
 const SavedJobsView: React.FC = () => {
   const { data: jobs = [], error, isPending } = useSavedJobs();
   const deleteJob = useDeleteSavedJob();
   const { results, run, clear } = useRunner();
+  const { data: playbooks = [] } = usePlaybooks();
+  const { data: schedules = [] } = useSchedules();
+  const username = useSession().authUser?.username;
+  const playbookRun = useMutation({
+    mutationFn: (id: number) => startRun({ saved_job_id: id }),
+  });
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<SavedJob | 'new' | null>(null);
   const [running, setRunning] = useState<SavedJob | null>(null);
+  const [copying, setCopying] = useState<SavedJob | null>(null);
+  const [scheduling, setScheduling] = useState<SavedJob | null>(null);
   const [deleting, setDeleting] = useState<SavedJob | null>(null);
 
   const wanted = search.trim().toLowerCase();
+  const names = new Map(playbooks.map(({ id, name }) => [id, name]));
+  const isScheduled = (job: SavedJob) => schedules.some(({ job_id }) => job_id === job.id);
   const rows = jobs
-    .map((job) => ({ job, line: formatCommandLine(job.command) }))
+    .map((job) => ({ job, line: describeJob(job, names) }))
     .filter(({ job, line }) =>
       [job.name, job.description, job.owner, line].some((text) =>
         text.toLowerCase().includes(wanted)
@@ -101,18 +131,38 @@ const SavedJobsView: React.FC = () => {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={code}>{line}</TableCell>
+                  <TableCell sx={job.playbook ? { overflowWrap: 'anywhere' } : code}>
+                    {line}
+                  </TableCell>
                   <TableCell>
                     {job.owner}
                     {job.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    {isScheduled(job) && <Chip size="small" label="Scheduled" sx={{ ml: 1 }} />}
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <TableCell>
                     <Button size="small" onClick={() => setRunning(job)}>
                       Run
                     </Button>
-                    <Button size="small" component={Link} to={runPath(job.command)}>
-                      Open in Run
+                    <Button
+                      size="small"
+                      component={Link}
+                      to={
+                        job.playbook
+                          ? `/playbook/${job.playbook.playbook_id}?${job.playbook.version ? `version=${job.playbook.version}&` : ''}job=${job.id}`
+                          : runPath(job.command)
+                      }
+                    >
+                      {job.playbook ? 'Open' : 'Open in Run'}
                     </Button>
+                    {job.owner === username ? (
+                      <Button size="small" onClick={() => setScheduling(job)}>
+                        Schedule…
+                      </Button>
+                    ) : (
+                      <Button size="small" onClick={() => setCopying(job)}>
+                        Copy
+                      </Button>
+                    )}
                     {job.editable && (
                       <>
                         <Button size="small" onClick={() => setEditing(job)}>
@@ -131,6 +181,11 @@ const SavedJobsView: React.FC = () => {
         </TableContainer>
       )}
       <OutputView results={results} onClear={clear} />
+      <RunOutcome
+        isPending={playbookRun.isPending}
+        error={playbookRun.error}
+        run={playbookRun.data}
+      />
 
       {editing && (
         <SaveJobDialog
@@ -138,19 +193,32 @@ const SavedJobsView: React.FC = () => {
           onClose={() => setEditing(null)}
         />
       )}
+      {copying && <SaveJobDialog copy job={copying} onClose={() => setCopying(null)} />}
+      {scheduling && <ScheduleDialog jobId={scheduling.id} onClose={() => setScheduling(null)} />}
       {running && (
         <ConfirmDialog
           title={`Run ${running.name}?`}
           action="Run"
           onClose={() => setRunning(null)}
           onConfirm={() => {
-            void run(running.command);
+            if (running.playbook) playbookRun.mutate(running.id);
+            else void run(running.command);
             setRunning(null);
           }}
         >
-          <Box component="code" sx={code}>
-            {formatCommandLine(running.command)}
-          </Box>
+          {running.playbook ? (
+            <Typography sx={{ overflowWrap: 'anywhere' }}>{describeJob(running, names)}</Typography>
+          ) : (
+            <Box component="code" sx={code}>
+              {formatCommandLine(running.command)}
+            </Box>
+          )}
+          {running.playbook?.place === 'master' && (
+            <Typography sx={{ mt: 2 }}>
+              It runs with the rights of the Salt master, not yours. Tasks for localhost change the
+              master itself.
+            </Typography>
+          )}
         </ConfirmDialog>
       )}
       {deleting && (
@@ -169,6 +237,7 @@ const SavedJobsView: React.FC = () => {
             {deleting.shared
               ? 'This removes it for everyone and can’t be undone.'
               : 'This can’t be undone.'}
+            {isScheduled(deleting) && ' Its schedules are deleted too.'}
           </Typography>
           {deleteJob.error && <Alert severity="error">{errorMessage(deleteJob.error)}</Alert>}
         </ConfirmDialog>

@@ -5,49 +5,81 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Checkbox from '@mui/material/Checkbox';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import type { PlaybookJob } from 'src/hooks/runs/useRuns.ts';
+import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSaveJob, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { useSession } from 'src/api/session.ts';
+
 import type { RunCommand } from '../run/command.ts';
+import { command as newCommand } from '../playbooks/salt.ts';
 import { parseCommandLine, formatCommandLine } from '../run/cli.ts';
 
 interface SaveJobDialogProps {
   /** The command to save as a new job. */
   command?: RunCommand;
+  /** The playbook run to save, as a new job or in the given one. */
+  playbook?: PlaybookJob;
   /** An existing job to change instead. */
   job?: SavedJob;
+  /** Whether to save the job as a new one. */
+  copy?: boolean;
   onClose: () => void;
 }
 
-const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ command, job, onClose }) => {
-  const original = job?.command ?? command;
-  const originalLine = original ? formatCommandLine(original) : '';
-  const [name, setName] = useState(job?.name ?? '');
+const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClose, ...props }) => {
+  const playbook = props.playbook ?? job?.playbook;
+  const original = props.command ?? job?.command;
+  const originalLine = original && !playbook ? formatCommandLine(original) : '';
+  const username = useSession().authUser?.username;
+  const { data: playbooks = [] } = usePlaybooks(Boolean(playbook));
+  const stored = playbooks.find(({ id }) => id === playbook?.playbook_id);
+  // Whoever owns the playbook could otherwise change what a scheduled job does.
+  const mayFollow = stored?.owner === username;
+  const [name, setName] = useState(job ? `${job.name}${copy ? ' copy' : ''}` : '');
   const [description, setDescription] = useState(job?.description ?? '');
   const [line, setLine] = useState(originalLine);
-  const [shared, setShared] = useState(job?.shared ?? false);
+  const [shared, setShared] = useState((!copy && job?.shared) ?? false);
+  const [latest, setLatest] = useState(
+    job?.playbook ? job.playbook.version === 0 : playbook?.version === 0
+  );
   const [lineError, setLineError] = useState('');
   const saveJob = useSaveJob();
+  const fixed = playbook?.version || stored?.version || 0;
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
-    let parsed: RunCommand;
-    try {
-      // Writing the command out and reading it back could change the type of an argument.
-      parsed = original && line === originalLine ? original : parseCommandLine(line.trim());
-    } catch (error) {
-      setLineError(errorMessage(error));
-      return;
+    let parsed = newCommand({});
+    if (!playbook) {
+      try {
+        // Writing the command out and reading it back could change the type of an argument.
+        parsed = original && line === originalLine ? original : parseCommandLine(line.trim());
+      } catch (error) {
+        setLineError(errorMessage(error));
+        return;
+      }
     }
     saveJob.mutate(
-      { id: job?.id, input: { name, description, command: parsed, shared } },
+      {
+        id: copy ? undefined : job?.id,
+        input: {
+          name,
+          description,
+          command: parsed,
+          playbook: playbook ? { ...playbook, version: latest ? 0 : fixed } : null,
+          shared,
+        },
+      },
       { onSuccess: onClose }
     );
   };
@@ -55,7 +87,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ command, job, onClose }) 
   return (
     <Dialog open fullWidth maxWidth="sm" onClose={onClose}>
       <form onSubmit={submit}>
-        <DialogTitle>{job ? 'Edit saved job' : 'Save job'}</DialogTitle>
+        <DialogTitle>{job && !copy ? 'Edit saved job' : 'Save job'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
@@ -72,20 +104,46 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ command, job, onClose }) 
               value={description}
               onChange={(event) => setDescription(event.target.value)}
             />
-            <TextField
-              required
-              multiline
-              label="Command"
-              placeholder="salt '*' state.apply"
-              value={line}
-              error={lineError !== ''}
-              helperText={lineError || 'Written as on the command line.'}
-              onChange={(event) => {
-                setLineError('');
-                setLine(event.target.value);
-              }}
-              slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
-            />
+            {playbook ? (
+              <>
+                <TextField
+                  select
+                  label="Playbook version"
+                  value={latest ? 'latest' : 'fixed'}
+                  onChange={(event) => setLatest(event.target.value === 'latest')}
+                  helperText={
+                    latest && stored && !mayFollow
+                      ? `${stored.owner} can change what this job does, so it can’t be scheduled.`
+                      : undefined
+                  }
+                >
+                  <MenuItem value="fixed" disabled={!fixed}>
+                    Always version {fixed || '…'}
+                  </MenuItem>
+                  <MenuItem value="latest">The latest version at the time of the run</MenuItem>
+                </TextField>
+                {!props.playbook && (
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    To change the target and the options, open the job from the list.
+                  </Typography>
+                )}
+              </>
+            ) : (
+              <TextField
+                required
+                multiline
+                label="Command"
+                placeholder="salt '*' state.apply"
+                value={line}
+                error={lineError !== ''}
+                helperText={lineError || 'Written as on the command line.'}
+                onChange={(event) => {
+                  setLineError('');
+                  setLine(event.target.value);
+                }}
+                slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
+              />
+            )}
             <FormControlLabel
               control={
                 <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
@@ -94,8 +152,9 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ command, job, onClose }) 
             />
             {shared && (
               <Alert severity="info">
-                Everyone with Salt access will see the whole command, so leave out passwords. Only
-                you and superusers can change it.
+                Everyone with Salt access will see the whole job, so leave out passwords. Only you
+                and superusers can change it.
+                {stored && !stored.shared && ' To run it, others also need to see the playbook.'}
               </Alert>
             )}
             {saveJob.error && <Alert severity="error">{errorMessage(saveJob.error)}</Alert>}
@@ -106,7 +165,9 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ command, job, onClose }) 
           <Button
             type="submit"
             variant="contained"
-            disabled={!name.trim() || !line.trim() || saveJob.isPending}
+            disabled={
+              !name.trim() || (playbook ? !latest && !fixed : !line.trim()) || saveJob.isPending
+            }
           >
             Save
           </Button>

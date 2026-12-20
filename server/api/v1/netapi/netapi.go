@@ -18,7 +18,9 @@ import (
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	"github.com/PaulChristophel/agartha/server/saltlogin"
 	"github.com/gin-contrib/sessions"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -54,7 +56,17 @@ func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 
 	// Proxy handler for login
 	r.Any("/netapi/login", DecodeTokenAndCreateCredentials(), func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), cacheSaltPermissions(c, database))
+		signIn := func() error {
+			proxy(c, target, r.BasePath(), cacheSaltPermissions(c, database))
+			return nil
+		}
+		if err := saltlogin.Shared(c.Request.Context(), database, c.GetUint("user_id"), signIn); err != nil {
+			logger.GetLogger().Error("Failed to sign in to Salt", zap.Error(err))
+			if !c.Writer.Written() {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to sign in to Salt"})
+			}
+			return
+		}
 		if c.Writer.Status() < http.StatusBadRequest {
 			// The browser does this right after each recorded sign-in.
 			audit.From(c).Skip()

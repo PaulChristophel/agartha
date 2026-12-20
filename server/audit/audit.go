@@ -54,6 +54,17 @@ var actions = map[string]string{
 	"PUT /api/v1/saved_jobs/:id":    "saved_job.update",
 	"DELETE /api/v1/saved_jobs/:id": "saved_job.delete",
 
+	"POST /api/v1/runs":                  "playbook.run",
+	"POST /api/v1/runs/master/:run/stop": "playbook.stop",
+
+	"POST /api/v1/schedules":            "schedule.create",
+	"PUT /api/v1/schedules/:id":         "schedule.update",
+	"PUT /api/v1/schedules/:id/enabled": "schedule.update",
+	"DELETE /api/v1/schedules/:id":      "schedule.delete",
+	// The job records itself, as it does when its time comes.
+	"POST /api/v1/schedules/:id/run":  "",
+	"POST /api/v1/notifications/test": "notification.test",
+
 	"POST /api/v1/salt_cache/":             "cache.create",
 	"DELETE /api/v1/salt_cache/uuid/:uuid": "cache.delete",
 	"DELETE /api/v1/salt_cache/bank/:bank": "cache.delete",

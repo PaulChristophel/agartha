@@ -11,9 +11,10 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Autocomplete from '@mui/material/Autocomplete';
-import LinearProgress from '@mui/material/LinearProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import type { SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import { startRun, type PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import { isDict } from 'src/utils/saltOutput.ts';
@@ -25,11 +26,10 @@ import { usePreferences } from 'src/api/preferences.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import RunOutcome from './RunOutcome.tsx';
 import CapableMinions from './CapableMinions.tsx';
-import { runFromMaster } from './masterPlaybook.ts';
-import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
+import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
 import { parsePillar, TARGET_TYPES } from '../run/command.ts';
-import { runPlaybook, type PlaybookRun } from './runPlaybook.ts';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
@@ -55,32 +55,40 @@ function parseVariables(text: string): { variables: Record<string, unknown>; err
   }
 }
 
-const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = ({
-  playbook,
-  disabled,
-}) => {
+interface RunPlaybookProps {
+  playbook: PlaybookDetail;
+  disabled: boolean;
+  /** A saved run of this playbook that fills in the form. */
+  saved?: SavedJob;
+}
+
+const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) => {
+  const initial = saved?.playbook;
   const preferences = usePreferences();
   const username = useSession().authUser?.username;
   const masterAllowed = useSaltAccess()?.master_commands ?? false;
-  const [place, setPlace] = useState('minions');
+  const [place, setPlace] = useState<PlaybookJob['place']>(initial?.place ?? 'minions');
   const onMaster = masterAllowed && place === 'master';
-  const [tgt, setTgt] = useState(preferences.target);
-  const [tgtType, setTgtType] = useState(preferences.target_type);
+  const [tgt, setTgt] = useState(initial?.tgt ?? preferences.target);
+  const [tgtType, setTgtType] = useState(initial?.tgtType ?? preferences.target_type);
   // With one group there is nothing to choose: without it, nothing would run.
-  const [groups, setGroups] = useState(playbook.groups.length === 1 ? playbook.groups : []);
+  const [groups, setGroups] = useState(
+    initial?.groups ?? (playbook.groups.length === 1 ? playbook.groups : [])
+  );
   const [groupText, setGroupText] = useState('');
-  const [variableText, setVariableText] = useState('');
-  const [tags, setTags] = useState('');
-  const [skipTags, setSkipTags] = useState('');
-  const [check, setCheck] = useState(true);
+  const [variableText, setVariableText] = useState(() =>
+    Object.keys(initial?.variables ?? {}).length > 0
+      ? JSON.stringify(initial?.variables, null, 2)
+      : ''
+  );
+  const [tags, setTags] = useState(initial?.tags ?? '');
+  const [skipTags, setSkipTags] = useState(initial?.skipTags ?? '');
+  const [check, setCheck] = useState(initial?.check ?? true);
+  const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   const run = useMutation({
-    mutationFn: async (options: PlaybookRun) => ({
-      ...(await (onMaster ? runFromMaster : runPlaybook)(playbook, options)),
-      onMaster,
-      submittedAt: Date.now(),
-    }),
+    mutationFn: (job: PlaybookJob) => startRun({ name: playbook.name, playbook: job }),
   });
 
   const { variables, error } = parseVariables(variableText);
@@ -96,12 +104,22 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
     tgt.trim() !== '' &&
     !error &&
     tagsValid &&
-    skipTagsValid &&
-    !run.isPending;
-  const requirementFiles = [...new Set(playbook.requirements.map(({ file }) => file))];
+    skipTagsValid;
+  const job: PlaybookJob = {
+    playbook_id: playbook.id,
+    version: playbook.content_version,
+    place: onMaster ? 'master' : 'minions',
+    tgt: tgt.trim(),
+    tgtType,
+    groups,
+    variables,
+    tags,
+    skipTags,
+    check,
+  };
   const start = () => {
     setConfirming(false);
-    run.mutate({ tgt: tgt.trim(), tgtType, groups, variables, tags, skipTags, check });
+    run.mutate(job);
   };
 
   return (
@@ -112,7 +130,7 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
           select
           label="Run Ansible"
           value={place}
-          onChange={(event) => setPlace(event.target.value)}
+          onChange={(event) => setPlace(event.target.value as PlaybookJob['place'])}
           sx={{ maxWidth: 320 }}
         >
           <MenuItem value="minions">On each minion</MenuItem>
@@ -220,10 +238,13 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
         label="Check only: show what would change without changing it"
       />
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Button disabled={!ready} onClick={() => setSaving(true)}>
+          Save as job…
+        </Button>
         <Button
           variant="contained"
           color={check ? 'warning' : 'primary'}
-          disabled={!ready}
+          disabled={!ready || run.isPending}
           onClick={() => (check ? start() : setConfirming(true))}
         >
           {check ? 'Check' : 'Run'}
@@ -231,35 +252,15 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
       </Stack>
       {disabled && <Typography variant="body2">Save your changes to run them.</Typography>}
 
-      {run.isPending && <LinearProgress aria-label="Starting the playbook" />}
-      {run.isPending && !onMaster && playbook.requirements.length > 0 && (
-        <Typography variant="body2">
-          The minions first install what {requirementFiles.join(' and ')} lists, which can take
-          minutes. Keep this page open until the playbook starts.
-        </Typography>
-      )}
-      {run.error && <Alert severity="error">{errorMessage(run.error)}</Alert>}
-      {run.data && run.data.problems.length > 0 && (
-        <Alert severity="error">
-          {run.data.onMaster
-            ? 'These minions are left out of the playbook:'
-            : 'These minions could not be prepared, so the playbook doesn’t run there:'}
-          {run.data.problems.map(({ minion, message }) => (
-            <div key={minion}>
-              {minion}: {message}
-            </div>
-          ))}
-        </Alert>
-      )}
-      {run.data?.jid && (
-        <JobDetailsPanel
-          key={run.data.jid}
-          jid={run.data.jid}
-          submittedAt={run.data.submittedAt}
-          onMaster={run.data.onMaster}
+      <RunOutcome isPending={run.isPending} error={run.error} run={run.data} />
+
+      {saving && (
+        <SaveJobDialog
+          playbook={job}
+          job={saved?.editable ? saved : undefined}
+          onClose={() => setSaving(false)}
         />
       )}
-
       {confirming && (
         <ConfirmDialog
           title={`Run ${playbook.name}?`}

@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 
 import { Alert, Stack, Button, Typography, LinearProgress } from '@mui/material';
 
+import { stopOnMaster } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybookProgress } from 'src/hooks/jid/useMasterRun.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -10,8 +11,6 @@ import { formatProgress } from 'src/utils/playbookOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
-
-import { stopOnMaster } from '../playbooks/masterPlaybook.ts';
 
 /** Shows what a playbook on the Salt master has done so far. */
 export default function PlaybookProgress({ run, running }: { run: string; running: boolean }) {

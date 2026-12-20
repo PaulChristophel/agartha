@@ -62,8 +62,9 @@ export interface PlaybookVersion {
 
 const URL = '/api/v1/playbooks';
 
-export const usePlaybooks = () =>
+export const usePlaybooks = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: queryKeys.playbooks.list(),
     queryFn: async ({ signal }) => (await apiClient.get<Playbook[]>(URL, { signal })).data,
   });

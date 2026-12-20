@@ -70,6 +70,18 @@ Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to 
 
 Once the application is running, open your web browser and navigate to http://localhost:8080 to access the Agartha interface. Log in with your credentials and start managing your Salt jobs and minions.
 
+### Schedules and notifications
+
+Saved jobs hold a command or a playbook run. Their owner can schedule them on the Schedules page, once or repeatedly.
+
+- Agartha starts scheduled jobs itself through the Salt API, so it must be running at the time. A job that is more than 10 minutes late, or whose previous run hasn't finished, is skipped and listed as missed. Several Agartha servers can share a database; each job starts only once.
+- Jobs run as their owner, with the Salt permissions that the owner has at that time. Agartha signs in to Salt for each run and stores no password for it. This needs `salt.auth: agartha`, the eauth module that checks the tokens in Agartha's database.
+- Users can only schedule their own saved jobs, and only follow the latest version of their own playbooks. Otherwise someone else could change what runs with their permissions.
+- The time limit decides when missing results count as a failure. It doesn't stop the job.
+- The list of runs is kept for 90 days.
+
+Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.

@@ -98,7 +98,7 @@ it('finds a running playbook by its job, shows what it did and stops it', async 
     }
     return Promise.reject(Object.assign(new Error('missing'), { status: 404 }));
   });
-  api.post.mockResolvedValue({ data: { return: [{ stdout: 'stopping' }] } });
+  api.post.mockResolvedValue({ data: { stopping: true } });
   const show = () =>
     render(
       <MemoryRouter>
@@ -115,7 +115,7 @@ it('finds a running playbook by its job, shows what it did and stops it', async 
   expect(api.post).not.toHaveBeenCalled();
   await user.click(await screen.findByRole('button', { name: 'Stop' }));
   expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
-  expect(api.post.mock.calls[0][1][0].arg[1]).toMatch(/^# Agartha stop run ab12\n/);
+  expect(api.post.mock.calls[0][0]).toBe('/api/v1/runs/master/ab12/stop');
   cleanup();
 
   found = false;
