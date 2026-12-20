@@ -39,6 +39,9 @@ export const queryKeys = {
   auditLog: {
     list: (params: object) => ['audit-log', params] as const,
   },
+  preferences: {
+    all: () => ['preferences'] as const,
+  },
   playbooks: {
     all: () => ['playbooks'] as const,
     list: () => ['playbooks', 'list'] as const,

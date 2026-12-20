@@ -9,6 +9,8 @@ import usePostConformity from 'src/hooks/conformity/usePostConformity.ts';
 import useConformityStatus from 'src/hooks/conformity/useConformityStatus.ts';
 import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.ts';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import ConformityTable from './ConformityTable.tsx';
 import SearchConformity from './ConformitySearch.tsx';
 
@@ -31,7 +33,8 @@ const ConformityView: React.FC = () => {
   const [success, setSuccess] = useState(query.get('success') || '');
   const [since, setSince] = useState(query.get('since') || '');
   const [until, setUntil] = useState(query.get('until') || '');
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || 50);
+  const { rows_per_page: preferredRows } = usePreferences();
+  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 50);
   const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
   const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
 

@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 
+import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useSaltEvent from 'src/hooks/saltEvent/useSaltEvent.ts';
@@ -46,12 +47,13 @@ export default function EventDetailsView() {
   }
 
   return (
-    <div
-      style={{
-        padding: '20px',
-        border: '1px solid #ccc',
-        borderRadius: '8px',
-        backgroundColor: '#f9f9f9',
+    <Box
+      sx={{
+        p: 2.5,
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 1,
+        bgcolor: 'background.neutral',
       }}
     >
       <h1>Event Details</h1>
@@ -63,6 +65,6 @@ export default function EventDetailsView() {
         <h2>Data:</h2>
         <SaltOutput output={formatPayload(eventData)} data={eventData} />
       </div>
-    </div>
+    </Box>
   );
 }

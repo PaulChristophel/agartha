@@ -32,6 +32,18 @@
   <body>
     <div id="root"></div>
     <script>
+      // Keeps the page from flashing white before the dark theme is ready. See src/api/preferences.ts.
+      (function () {
+        try {
+          var theme = localStorage.getItem("agartha-theme");
+          var deviceIsDark = matchMedia("(prefers-color-scheme: dark)").matches;
+          if (theme === "dark" || (theme === "system" && deviceIsDark)) {
+            document.documentElement.style.backgroundColor = "#161C24";
+          }
+        } catch (error) {
+          // The theme applies once the app starts.
+        }
+      })();
       const global = globalThis;
       window.config = {
         SaltAPIEndpoint: "{{.SaltAPIEndpoint}}",

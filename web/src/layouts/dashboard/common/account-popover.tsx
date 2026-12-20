@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
@@ -12,38 +12,16 @@ import MenuList from '@mui/material/MenuList';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 
-import { getAuthUser } from 'src/hooks/auth/getAuthUser.ts';
-
 import { logout } from 'src/api/auth.ts';
-import { sessionStore } from 'src/api/session.ts';
-
-const MENU_OPTIONS: { label: string; icon: string }[] = [
-  // {
-  //   label: 'Home',
-  //   icon: 'eva:home-fill',
-  // },
-  // {
-  //   label: 'Profile',
-  //   icon: 'eva:person-fill',
-  // },
-  // {
-  //   label: 'Settings',
-  //   icon: 'eva:settings-2-fill',
-  // },
-];
+import { preferencesStore } from 'src/api/preferences.ts';
+import { useSession, sessionStore } from 'src/api/session.ts';
 
 export default function AccountPopover() {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const [userInfo, setUserInfo] = useState({ first_name: '', last_name: '', email: '' });
+  const { authUser } = useSession();
+  const userInfo = authUser ?? { first_name: '', last_name: '', email: '' };
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    const cachedSettings = getAuthUser();
-    if (cachedSettings) {
-      setUserInfo(cachedSettings);
-    }
-  }, []);
 
   const handleOpen = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -59,6 +37,7 @@ export default function AccountPopover() {
     } finally {
       sessionStore.clear();
       queryClient.clear();
+      preferencesStore.clear();
       navigate('/login');
     }
   };
@@ -66,6 +45,7 @@ export default function AccountPopover() {
   return (
     <>
       <IconButton
+        aria-label="Account"
         onClick={handleOpen}
         sx={{
           width: 40,
@@ -118,11 +98,9 @@ export default function AccountPopover() {
         <Divider sx={{ borderStyle: 'dashed' }} />
 
         <MenuList disablePadding>
-          {MENU_OPTIONS.map((option) => (
-            <MenuItem key={option.label} onClick={handleClose}>
-              {option.label}
-            </MenuItem>
-          ))}
+          <MenuItem component={Link} to="/preferences" onClick={handleClose}>
+            Preferences
+          </MenuItem>
 
           <Divider sx={{ borderStyle: 'dashed', m: 0 }} />
 

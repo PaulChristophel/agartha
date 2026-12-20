@@ -25,7 +25,7 @@ const RunView: React.FC = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Box sx={{ p: 3, borderRadius: 1, border: '1px solid #444' }}>
+      <Box sx={{ p: 3, borderRadius: 1, border: 1, borderColor: 'text.secondary' }}>
         <Typography variant="h5" gutterBottom>
           Run
         </Typography>

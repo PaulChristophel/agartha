@@ -1,13 +1,14 @@
-import { alpha, type Shadows } from '@mui/material/styles';
+import { alpha, type Shadows, type PaletteMode } from '@mui/material/styles';
 
-import { grey } from './palette';
+import { grey, common } from './palette';
 
 // ----------------------------------------------------------------------
 
-export function shadows(): Shadows {
-  const transparent1 = alpha(grey[500], 0.2);
-  const transparent2 = alpha(grey[500], 0.14);
-  const transparent3 = alpha(grey[500], 0.12);
+export function shadows(mode: PaletteMode): Shadows {
+  const color = mode === 'dark' ? common.black : grey[500];
+  const transparent1 = alpha(color, 0.2);
+  const transparent2 = alpha(color, 0.14);
+  const transparent3 = alpha(color, 0.12);
 
   return [
     'none',

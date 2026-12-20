@@ -65,6 +65,8 @@ const LoginView: React.FC = () => {
         queryFn: ({ signal }) => getSession(signal),
         staleTime: 0,
       });
+      // Someone else may have been signed in before.
+      queryClient.removeQueries({ queryKey: queryKeys.preferences.all() });
       sessionStore.setAuthenticated(authUser);
       await postSaltAuth();
 

@@ -7,15 +7,17 @@ import { sessionStore } from 'src/api/session.ts';
 
 import AuthWrapper from './AuthWrapper.tsx';
 
-const mocks = vi.hoisted(() => ({ getSession: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getSession: vi.fn(), loadPreferences: vi.fn() }));
 
 vi.mock('src/api/auth.ts', () => ({ getSession: mocks.getSession }));
+vi.mock('src/api/preferences.ts', () => ({ loadPreferences: mocks.loadPreferences }));
 
 describe('AuthWrapper', () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
     sessionStore.reset();
+    mocks.loadPreferences.mockResolvedValue({});
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -56,6 +58,13 @@ describe('AuthWrapper', () => {
 
     expect(await screen.findByText('protected page')).toBeInTheDocument();
     expect(sessionStore.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('shows the page when the preferences can’t be loaded', async () => {
+    mocks.getSession.mockResolvedValue({ id: 1, username: 'alice' });
+    mocks.loadPreferences.mockRejectedValue(new Error('Server error'));
+    renderRoute();
+    expect(await screen.findByText('protected page')).toBeInTheDocument();
   });
 
   it('redirects to login when the cookie session has expired', async () => {

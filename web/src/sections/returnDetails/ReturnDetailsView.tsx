@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 
+import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 
@@ -27,12 +28,13 @@ export default function ReturnDetailsPage() {
   }
 
   return (
-    <div
-      style={{
-        padding: '20px',
-        border: '1px solid #ccc',
-        borderRadius: '8px',
-        backgroundColor: '#f9f9f9',
+    <Box
+      sx={{
+        p: 2.5,
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 1,
+        bgcolor: 'background.neutral',
       }}
     >
       <h1>Return Details</h1>
@@ -58,6 +60,6 @@ export default function ReturnDetailsPage() {
         <h2>Return:</h2>
         <SaltOutput output={formatPayload(fullRet)} data={fullRet} />
       </div>
-    </div>
+    </Box>
   );
 }

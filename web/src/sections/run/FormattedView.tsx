@@ -12,6 +12,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import { readForm, writeForm, type FormState } from './form.ts';
@@ -54,7 +56,8 @@ const FormattedView: React.FC<{
   onRun: (command: RunCommand) => void;
   onSave: (command: RunCommand) => void;
 }> = ({ onRun, onSave }) => {
-  const [form, setForm] = useState(readForm);
+  const preferences = usePreferences();
+  const [form, setForm] = useState(() => readForm(preferences));
   const [scheduled, setScheduled] = useState(false);
   const [schedule, setSchedule] = useState<Schedule>({
     name: '',

@@ -2,6 +2,8 @@ import { json } from '@codemirror/lang-json';
 import { yaml } from '@codemirror/lang-yaml';
 import CodeMirror from '@uiw/react-codemirror';
 
+import { useTheme } from '@mui/material/styles';
+
 interface PillarEditorProps {
   value: string;
   onChange: (value: string) => void;
@@ -18,11 +20,13 @@ export default function PillarEditor({
   readOnly = false,
   plain = false,
 }: PillarEditorProps) {
+  const { mode } = useTheme().palette;
   const language = value.trim().startsWith('{') || value.trim().startsWith('[') ? json() : yaml();
 
   return (
     <CodeMirror
       value={value}
+      theme={mode}
       minHeight={minHeight}
       readOnly={readOnly}
       extensions={plain ? [] : [language]}

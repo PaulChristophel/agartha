@@ -7,6 +7,8 @@ import useAcceptKeyDict from 'src/hooks/netapi/wheel/useAcceptKeyDict.ts';
 import useDeleteKeyDict from 'src/hooks/netapi/wheel/useDeleteKeyDict.ts';
 import useRejectKeyDict from 'src/hooks/netapi/wheel/useRejectKeyDict.ts';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import KeysTable, { Order, KeyRow, KeyState } from './KeysTable.tsx';
 
 interface SaltKeyMatch {
@@ -65,7 +67,7 @@ export default function KeysView({ reload = () => window.location.reload() }: Ke
   const [orderBy, setOrderBy] = React.useState<keyof KeyRow>('state');
   const [selected, setSelected] = React.useState<readonly number[]>([]);
   const [page, setPage] = React.useState(0);
-  const [rowsPerPage, setRowsPerPage] = React.useState(50);
+  const [rowsPerPage, setRowsPerPage] = React.useState(usePreferences().rows_per_page || 50);
   const [filterText, setFilterText] = React.useState('');
   const { minions, minionsDenied, minionsPre, minionsRejected, isLoading } = useKeys();
   const { acceptKeys } = useAcceptKeyDict();

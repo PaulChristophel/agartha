@@ -4,6 +4,8 @@ import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import EventsTable from './EventsTable.tsx';
 import EventsSearch from './EventsSearch.tsx';
 import { parseDataFilter, serializeDataFilter, type DataFilterState } from './dataFilter.ts';
@@ -20,7 +22,8 @@ const EventsView: React.FC = () => {
   const [tag, setTag] = useState(query.get('tag') || '');
   const [since, setSince] = useState(query.get('since') || '');
   const [until, setUntil] = useState(query.get('until') || '');
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || 25);
+  const { rows_per_page: preferredRows } = usePreferences();
+  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 25);
   const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
   const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
   const [dataFilter, setDataFilter] = useState<DataFilterState>(() =>
