@@ -10,7 +10,7 @@ import { masterRunOf } from 'src/utils/playbookOutput.ts';
 import { runPath } from '../run/form.ts';
 import StopJobDialog from './StopJobDialog.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
-import { playbookFromPath } from '../playbooks/runPlaybook.ts';
+import { playbookFromPath } from '../playbooks/minions.ts';
 import { pendingMinions, commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
 
 /** Lets a past job be run again, retried where it didn't succeed, stopped, or saved. */

@@ -83,3 +83,34 @@ playbooks:
     - gist.githubusercontent.com
     - codeload.github.com
     - gitlab.com
+notifications:
+  # Agartha's own address, for links in messages. Leave empty for messages without links.
+  url: https://agartha.example.com
+  # With a mail server, users can have results sent to the email address of their account.
+  email:
+    # Host and port. Leave empty to turn email off.
+    server: ""
+    # starttls, tls (usually port 465) or none.
+    security: starttls
+    from: Agartha <agartha@example.com>
+    # Leave both empty if the server accepts mail without signing in. Set the password through
+    # AGARTHA_NOTIFICATIONS_EMAIL_PASSWORD in production.
+    username: ""
+    password: ""
+  # Users see only the names of these. Keep the addresses of webhooks secret: whoever knows one can
+  # post there.
+  channels: []
+  #  - name: Operations mailing list
+  #    type: email
+  #    to: [operations@example.com]
+  #  # A workflow in Teams that starts when a webhook request is received.
+  #  - name: Operations in Teams
+  #    type: teams
+  #    url: https://example.webhook.office.com/REPLACE_WITH_SECRET
+  #  - name: Operations in Slack
+  #    type: slack
+  #    url: https://hooks.slack.com/services/REPLACE_WITH_SECRET
+  #  # Gets JSON with event (succeeded, failed, missed or test), title, lines and url.
+  #  - name: Monitoring
+  #    type: webhook
+  #    url: https://monitoring.example.com/hooks/REPLACE_WITH_SECRET

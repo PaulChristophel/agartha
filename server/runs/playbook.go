@@ -1,0 +1,273 @@
+package runs
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+)
+
+// folder is where minions keep playbooks. Only root can write below it, so nobody else on a minion
+// can swap files before they run. playbookFromPath in the web pages reads the names of the files.
+const folder = "/var/cache/salt/agartha/playbooks"
+
+const (
+	// firstAnswer is how long to wait for minions that may be down. Others take a second or two.
+	firstAnswer = 20 * time.Second
+	// nextAnswer is for minions that answered before. Unpacking a large project can take a while.
+	nextAnswer = 2 * time.Minute
+	// installTime is how long installing the requirements may take.
+	installTime = 15 * time.Minute
+)
+
+// launch is a job that was started.
+type launch struct {
+	// jid is empty if no minion was ready.
+	jid      string
+	minions  []string
+	problems []model.RunProblem
+	onMaster bool
+}
+
+// pathOf names the files of a version on a minion, so that a job shows exactly what it ran.
+func pathOf(playbook playbooks.Detail) string {
+	return fmt.Sprintf("%s/%d-v%d-%s", folder, playbook.ID, playbook.ContentVersion, playbook.Checksum[:12])
+}
+
+func sortedGroups(groups []string) []string {
+	sorted := slices.Clone(groups)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
+}
+
+// copying prepares minions. Those where a step fails are reported and left out of the next ones.
+type copying struct {
+	service  *Service
+	salt     *saltapi.Session
+	problems []model.RunProblem
+}
+
+func (c *copying) step(ctx context.Context, command model.JobCommand, patience time.Duration, succeeded func(any) bool) ([]string, error) {
+	answers, err := c.service.ask(ctx, c.salt, command, patience)
+	if err != nil {
+		return nil, err
+	}
+	ready := []string{}
+	for _, minion := range sortedKeys(answers) {
+		answer := answers[minion]
+		if succeeded(answer) {
+			ready = append(ready, minion)
+			continue
+		}
+		message, _ := answer.(string)
+		if fields := object(answer); fields != nil {
+			message, _ = fields["comment"].(string)
+		}
+		if message == "" {
+			message = noAnswer
+		}
+		c.problems = append(c.problems, model.RunProblem{Minion: minion, Message: message})
+	}
+	return ready, nil
+}
+
+func writeFile(file, contents string) (string, []any, map[string]any) {
+	return "file.manage_file", []any{file}, map[string]any{
+		"sfn": "", "ret": nil, "source": nil, "source_sum": nil, "user": nil, "group": nil,
+		"mode": "0600", "attrs": nil, "saltenv": "base", "backup": "",
+		"makedirs": true, "dir_mode": "0700",
+		"contents": contents, "show_changes": false,
+	}
+}
+
+func wasWritten(answer any) bool {
+	written, _ := object(answer)["result"].(bool)
+	return written
+}
+
+// copyProject puts the archive on the minions that don't have it yet, and unpacks it.
+func (c *copying) copyProject(ctx context.Context, playbook playbooks.Detail, minions []string) ([]string, error) {
+	base := pathOf(playbook)
+	archive := base + ".zip"
+	// Salt repeats the arguments of a job in every return, so the archive is sent only where needed.
+	present, err := c.service.ask(ctx, c.salt, onMinions(minions, "file.find", []any{folder}, map[string]any{
+		// The name holds the checksum. The size tells whether the file is complete.
+		"name": path.Base(archive), "type": "f", "size": fmt.Sprintf("%db", len(playbook.Archive)), "maxdepth": 1,
+	}), nextAnswer)
+	if err != nil {
+		return nil, err
+	}
+	ready, missing := []string{}, []string{}
+	for _, minion := range minions {
+		if found, _ := present[minion].([]any); slices.Contains(found, any(archive)) {
+			ready = append(ready, minion)
+		} else {
+			missing = append(missing, minion)
+		}
+	}
+	if len(missing) > 0 {
+		received, err := c.step(ctx, onMinions(missing, "hashutil.base64_decodefile", nil, map[string]any{
+			"instr": base64.StdEncoding.EncodeToString(playbook.Archive), "outfile": archive,
+		}), nextAnswer, func(answer any) bool { return answer == true })
+		if err != nil {
+			return nil, err
+		}
+		ready = append(ready, received...)
+		slices.Sort(ready)
+	}
+	if len(ready) == 0 {
+		return ready, nil
+	}
+	return c.step(ctx, onMinions(ready, "archive.unzip", []any{archive, base}, nil), nextAnswer, func(answer any) bool {
+		_, unpacked := answer.([]any)
+		return unpacked
+	})
+}
+
+func inventoryFor(groups []string) string {
+	var lines strings.Builder
+	lines.WriteString("localhost ansible_connection=local\n")
+	for _, name := range groups {
+		lines.WriteString("[" + name + "]\nlocalhost\n")
+	}
+	return lines.String()
+}
+
+// startOnMinions copies a playbook to the minions and starts it on those that received it. Each
+// minion runs the playbook on itself, as a member of the chosen groups.
+func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob) (launch, error) {
+	groups, base := sortedGroups(job.Groups), pathOf(playbook)
+	var inventory strings.Builder
+	inventory.WriteString(folder + "/inventory")
+	for _, name := range groups {
+		inventory.WriteString("+" + name)
+	}
+	inventory.WriteString(".ini")
+	isProject := len(playbook.Archive) > 0
+
+	copying := copying{service: s, salt: salt}
+	function, args, kwargs := writeFile(inventory.String(), inventoryFor(groups))
+	// This also creates the folder.
+	ready, err := copying.step(ctx, model.JobCommand{
+		Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs,
+	}, firstAnswer, wasWritten)
+	if err != nil {
+		return launch{}, err
+	}
+	if len(ready) == 0 && len(copying.problems) == 0 {
+		return launch{}, errNoMatch
+	}
+	file := base + ".yml"
+	if len(ready) > 0 {
+		if isProject {
+			file = base + "/" + playbook.Entry
+			ready, err = copying.copyProject(ctx, playbook, ready)
+		} else {
+			function, args, kwargs = writeFile(file, playbook.Content)
+			ready, err = copying.step(ctx, onMinions(ready, function, args, kwargs), nextAnswer, wasWritten)
+		}
+		if err != nil {
+			return launch{}, err
+		}
+	}
+	if len(ready) > 0 && isProject && len(playbook.Requirements) > 0 {
+		if ready, err = copying.installRequirements(ctx, playbook, ready); err != nil {
+			return launch{}, err
+		}
+	}
+	if len(ready) == 0 {
+		return launch{problems: copying.problems}, nil
+	}
+
+	options := map[string]any{"inventory": inventory.String()}
+	if isProject {
+		options["rundir"] = base
+	}
+	if len(job.Variables) > 0 {
+		options["extra_vars"] = job.Variables
+	}
+	if job.Tags != "" {
+		options["tags"] = job.Tags
+	}
+	if job.SkipTags != "" {
+		options["skip_tags"] = job.SkipTags
+	}
+	if job.Check {
+		options["check"], options["diff"] = true, true
+	}
+	started, err := salt.Start(ctx, onMinions(ready, "ansible.playbooks", []any{file}, options))
+	if err != nil {
+		return launch{}, err
+	}
+	if started.JID == "" {
+		return launch{}, errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
+	}
+	return launch{jid: started.JID, minions: started.Minions, problems: copying.problems}, nil
+}
+
+// requirementsScript installs roles and collections next to the playbook, where Ansible always looks
+// and where they can't affect other playbooks. A finished installation is kept for the next runs of
+// this version.
+func requirementsScript(playbook playbooks.Detail) string {
+	target := path.Dir(playbook.Entry)
+	done := "'" + target + "/.agartha-requirements'"
+	lines := []string{
+		"set -e",
+		"[ ! -e " + done + " ] || exit 0",
+		// Ansible needs UTF-8, but Salt sets the C locale for commands.
+		"unset LANG LANGUAGE LC_ALL LC_CTYPE LC_COLLATE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME",
+		"unset LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION",
+	}
+	for _, item := range playbook.Requirements {
+		lines = append(lines, fmt.Sprintf("ansible-galaxy %s install -r '%s' -p '%s/%ss' </dev/null", item.Type, item.File, target, item.Type))
+	}
+	return strings.Join(append(lines, "touch "+done), "\n")
+}
+
+func (c *copying) installRequirements(ctx context.Context, playbook playbooks.Detail, minions []string) ([]string, error) {
+	started, err := c.salt.Start(ctx, onMinions(minions, "cmd.run_all", []any{requirementsScript(playbook)}, map[string]any{
+		"cwd": pathOf(playbook), "shell": "/bin/sh", "python_shell": true,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	if started.JID == "" {
+		return nil, errors.New("Salt did not start installing the requirements") //nolint:staticcheck // Salt is a name.
+	}
+	answers := map[string]any{}
+	for deadline := time.Now().Add(installTime); len(answers) < len(minions) && time.Now().Before(deadline); {
+		if err := sleep(ctx, c.service.pollInterval); err != nil {
+			return nil, err
+		}
+		found, err := c.service.records.results(ctx, started.JID)
+		if err != nil {
+			c.service.log.Sugar().Warnf("%v", err)
+			continue
+		}
+		for _, result := range found {
+			answers[result.ID] = result.Return.Data
+		}
+	}
+	ready := []string{}
+	for _, minion := range minions {
+		answer, answered := answers[minion]
+		code, known := exitCode(answer)
+		switch {
+		case !answered:
+			c.problems = append(c.problems, model.RunProblem{Minion: minion, Message: "The requirements were not installed in time (job " + started.JID + ")."})
+		case known && code == 0:
+			ready = append(ready, minion)
+		default:
+			c.problems = append(c.problems, model.RunProblem{Minion: minion, Message: "The requirements can't be installed: " + outputOf(answer)})
+		}
+	}
+	return ready, nil
+}

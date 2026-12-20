@@ -2,6 +2,7 @@ package playbooks
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -105,16 +106,16 @@ type handler struct {
 
 // list retrieves the caller's playbooks and the shared ones.
 //
-// @Summary List playbooks.
-// @Description Returns the caller's own playbooks and those that other users share, ordered by name.
-// @Tags Playbooks
-// @Produce json
-// @Success 200 {array} Playbook
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks [get]
-// @Security Bearer
+//	@Summary		List playbooks.
+//	@Description	Returns the caller's own playbooks and those that other users share, ordered by name.
+//	@Tags			Playbooks
+//	@Produce		json
+//	@Success		200	{array}		Playbook
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks [get]
+//	@Security		Bearer
 func (h handler) list(c *gin.Context) {
 	user, ok := currentUser(c)
 	if !ok {
@@ -139,19 +140,19 @@ func (h handler) list(c *gin.Context) {
 
 // detail retrieves a playbook with its contents.
 //
-// @Summary Get a playbook.
-// @Description Returns a playbook with its latest contents, or with those of the requested version.
-// @Tags Playbooks
-// @Produce json
-// @Param id path int true "Playbook ID"
-// @Param version query int false "Version, the latest by default"
-// @Success 200 {object} Detail
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks/{id} [get]
-// @Security Bearer
+//	@Summary		Get a playbook.
+//	@Description	Returns a playbook with its latest contents, or with those of the requested version.
+//	@Tags			Playbooks
+//	@Produce		json
+//	@Param			id		path		int	true	"Playbook ID"
+//	@Param			version	query		int	false	"Version, the latest by default"
+//	@Success		200		{object}	Detail
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		404		{object}	httputil.HTTPError404
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks/{id} [get]
+//	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
 	user, playbook, ok := h.find(c)
 	if !ok {
@@ -182,18 +183,18 @@ func (h handler) detail(c *gin.Context) {
 
 // versions lists the versions of a playbook.
 //
-// @Summary List the versions of a playbook.
-// @Description Returns who saved each version and when, latest first.
-// @Tags Playbooks
-// @Produce json
-// @Param id path int true "Playbook ID"
-// @Success 200 {array} Version
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks/{id}/versions [get]
-// @Security Bearer
+//	@Summary		List the versions of a playbook.
+//	@Description	Returns who saved each version and when, latest first.
+//	@Tags			Playbooks
+//	@Produce		json
+//	@Param			id	path		int	true	"Playbook ID"
+//	@Success		200	{array}		Version
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks/{id}/versions [get]
+//	@Security		Bearer
 func (h handler) versions(c *gin.Context) {
 	_, playbook, ok := h.find(c)
 	if !ok {
@@ -219,19 +220,19 @@ func (h handler) versions(c *gin.Context) {
 
 // create stores a playbook.
 //
-// @Summary Store a playbook.
-// @Description Stores an Ansible playbook as version 1, either a single file or a project with roles and other files. It does not run the playbook.
-// @Tags Playbooks
-// @Accept json
-// @Produce json
-// @Param playbook body Input true "Playbook"
-// @Success 201 {object} Detail
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks [post]
-// @Security Bearer
+//	@Summary		Store a playbook.
+//	@Description	Stores an Ansible playbook as version 1, either a single file or a project with roles and other files. It does not run the playbook.
+//	@Tags			Playbooks
+//	@Accept			json
+//	@Produce		json
+//	@Param			playbook	body		Input	true	"Playbook"
+//	@Success		201			{object}	Detail
+//	@Failure		400			{object}	httputil.HTTPError400
+//	@Failure		401			{object}	httputil.HTTPError401
+//	@Failure		403			{object}	httputil.HTTPError403
+//	@Failure		500			{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks [post]
+//	@Security		Bearer
 func (h handler) create(c *gin.Context) {
 	user, ok := currentUser(c)
 	if !ok {
@@ -265,22 +266,22 @@ func (h handler) create(c *gin.Context) {
 
 // update changes a playbook.
 //
-// @Summary Change a playbook.
-// @Description Stores changed contents as a new version. Only the owner can change a playbook. Superusers can also change shared ones. The request fails when the playbook has a newer version than the one given.
-// @Tags Playbooks
-// @Accept json
-// @Produce json
-// @Param id path int true "Playbook ID"
-// @Param playbook body Input true "Playbook with the latest known version"
-// @Success 200 {object} Detail
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 409 {object} map[string]any
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks/{id} [put]
-// @Security Bearer
+//	@Summary		Change a playbook.
+//	@Description	Stores changed contents as a new version. Only the owner can change a playbook. Superusers can also change shared ones. The request fails when the playbook has a newer version than the one given.
+//	@Tags			Playbooks
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		int		true	"Playbook ID"
+//	@Param			playbook	body		Input	true	"Playbook with the latest known version"
+//	@Success		200			{object}	Detail
+//	@Failure		400			{object}	httputil.HTTPError400
+//	@Failure		401			{object}	httputil.HTTPError401
+//	@Failure		403			{object}	httputil.HTTPError403
+//	@Failure		404			{object}	httputil.HTTPError404
+//	@Failure		409			{object}	map[string]any
+//	@Failure		500			{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks/{id} [put]
+//	@Security		Bearer
 func (h handler) update(c *gin.Context) {
 	user, playbook, ok := h.findEditable(c)
 	if !ok {
@@ -333,17 +334,17 @@ func (h handler) update(c *gin.Context) {
 
 // remove deletes a playbook.
 //
-// @Summary Delete a playbook.
-// @Description Deletes a playbook with all versions. Only the owner can delete a playbook. Superusers can also delete shared ones.
-// @Tags Playbooks
-// @Param id path int true "Playbook ID"
-// @Success 204
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/playbooks/{id} [delete]
-// @Security Bearer
+//	@Summary		Delete a playbook.
+//	@Description	Deletes a playbook with all versions. Only the owner can delete a playbook. Superusers can also delete shared ones.
+//	@Tags			Playbooks
+//	@Param			id	path	int	true	"Playbook ID"
+//	@Success		204
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/playbooks/{id} [delete]
+//	@Security		Bearer
 func (h handler) remove(c *gin.Context) {
 	_, playbook, ok := h.findEditable(c)
 	if !ok {
@@ -358,18 +359,18 @@ func (h handler) remove(c *gin.Context) {
 
 // importURL reads a playbook or project.
 //
-// @Summary Download or unpack a playbook.
-// @Description Reads a playbook or a whole project from an allowed Git host or from an uploaded zip file. Returns it without storing it.
-// @Tags Playbooks
-// @Accept json
-// @Produce json
-// @Param source body ImportInput true "Address or zip file"
-// @Success 200 {object} Imported
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Router /api/v1/playbooks/import [post]
-// @Security Bearer
+//	@Summary		Download or unpack a playbook.
+//	@Description	Reads a playbook or a whole project from an allowed Git host or from an uploaded zip file. Returns it without storing it.
+//	@Tags			Playbooks
+//	@Accept			json
+//	@Produce		json
+//	@Param			source	body		ImportInput	true	"Address or zip file"
+//	@Success		200		{object}	Imported
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Router			/api/v1/playbooks/import [post]
+//	@Security		Bearer
 func (h handler) importURL(c *gin.Context) {
 	var input ImportInput
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2*maxUploadSize)
@@ -532,6 +533,30 @@ func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model
 	found := analyze(version.Entry, version.Content, files)
 	detail.Groups, detail.Requirements, detail.Warnings = found.groups, found.requirements, found.warnings
 	return detail
+}
+
+// Load returns a version of a playbook that the user can see, or its latest one for version 0.
+func Load(ctx context.Context, database *gorm.DB, user model.AuthUser, id uint, number int) (Detail, error) {
+	var playbook model.Playbook
+	err := database.WithContext(ctx).Preload("User").Where("user_id = ? OR shared", user.ID).First(&playbook, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Detail{}, errors.New("the playbook was deleted or isn't shared any more")
+	}
+	if err != nil {
+		return Detail{}, fmt.Errorf("load the playbook: %w", err)
+	}
+	if number == 0 {
+		number = playbook.Version
+	}
+	var version model.PlaybookVersion
+	err = database.WithContext(ctx).Where("playbook_id = ? AND version = ?", playbook.ID, number).First(&version).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Detail{}, fmt.Errorf("the playbook has no version %d", number)
+	}
+	if err != nil {
+		return Detail{}, fmt.Errorf("load the playbook: %w", err)
+	}
+	return toDetail(playbook, version, user), nil
 }
 
 func sentence(err error) string {

@@ -1,0 +1,79 @@
+import { useQuery } from '@tanstack/react-query';
+
+import { queryKeys } from 'src/api/queryKeys.ts';
+import { apiClient, isApiError } from 'src/api/client.ts';
+
+/** A stored playbook with everything that is chosen to run it. */
+export interface PlaybookJob {
+  playbook_id: number;
+  /** 0 is the latest version at the time of the run. */
+  version: number;
+  place: 'minions' | 'master';
+  tgt: string;
+  tgtType: string;
+  /** The inventory groups that the minions belong to. */
+  groups: string[];
+  variables: Record<string, unknown>;
+  tags: string;
+  skipTags: string;
+  check: boolean;
+}
+
+/** A job that the server started for a user. */
+export interface Run {
+  id: number;
+  name: string;
+  schedule_id: number | null;
+  state: 'starting' | 'running' | 'succeeded' | 'failed' | 'missed';
+  /** Empty until Salt started the job. */
+  jid: string;
+  on_master: boolean;
+  minions: string[];
+  problems: { minion: string; message: string }[];
+  message: string;
+  notification_error: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+const URL = '/api/v1/runs';
+const POLL_INTERVAL = 1_000;
+
+/**
+ * Runs a playbook, and waits until Salt has the job or it failed. Copying the playbook and installing
+ * what it needs can take minutes. The server goes on with it if the page is closed.
+ */
+export async function startRun(
+  input: { saved_job_id: number } | { name: string; playbook: PlaybookJob }
+): Promise<Run> {
+  let { data: run } = await apiClient.post<Run>(URL, input);
+  while (run.state === 'starting') {
+    await new Promise((resolve) => {
+      setTimeout(resolve, POLL_INTERVAL);
+    });
+    try {
+      ({ data: run } = await apiClient.get<Run>(`${URL}/${run.id}`));
+    } catch (error) {
+      // The server can be briefly unavailable.
+      const status = isApiError(error) ? error.status : null;
+      if (status !== null && status < 500) throw error;
+    }
+  }
+  return run;
+}
+
+/** Stops a run on the master. Returns false if the master doesn’t run it, such as when it ended. */
+export async function stopOnMaster(run: string): Promise<boolean> {
+  const { data } = await apiClient.post<{ stopping: boolean }>(
+    `${URL}/master/${encodeURIComponent(run)}/stop`
+  );
+  return data.stopping;
+}
+
+export const useScheduleRuns = (schedule: number) =>
+  useQuery({
+    queryKey: queryKeys.schedules.runs(schedule),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Run[]>(URL, { params: { schedule_id: schedule }, signal })).data,
+    refetchInterval: 10_000,
+  });

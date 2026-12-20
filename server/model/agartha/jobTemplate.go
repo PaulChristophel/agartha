@@ -15,17 +15,43 @@ type JobCommand struct {
 	Kwargs  map[string]any `json:"kwargs" swaggertype:"object"`
 }
 
+// The places where Ansible can run.
+const (
+	OnMinions = "minions"
+	OnMaster  = "master"
+)
+
+// PlaybookJob is a stored playbook with everything that is chosen to run it.
+type PlaybookJob struct {
+	PlaybookID uint `json:"playbook_id" example:"12"`
+	// Version is 0 for the latest one at the time of the run.
+	Version int `json:"version" example:"3"`
+	// Place is where Ansible runs: on each of the minions, or on the Salt master.
+	Place   string `json:"place" example:"minions" enums:"minions,master"`
+	Tgt     string `json:"tgt" example:"web*"`
+	TgtType string `json:"tgtType" example:"glob"`
+	// Groups are the inventory groups that the minions belong to.
+	Groups    []string       `json:"groups"`
+	Variables map[string]any `json:"variables" swaggertype:"object"`
+	Tags      string         `json:"tags"`
+	SkipTags  string         `json:"skipTags"`
+	// Check shows what would change without changing it.
+	Check bool `json:"check"`
+}
+
 // JobTemplate is a saved job. Only its owner can see it unless it is shared.
 type JobTemplate struct {
 	ID          uint       `gorm:"primaryKey;autoIncrement:true"`
 	Name        string     `gorm:"type:varchar(255);not null;index"`
 	Description string     `gorm:"type:text;not null;default:''"`
 	Job         JobCommand `gorm:"type:jsonb;not null;serializer:json"`
-	UserID      uint       `gorm:"not null;index"`
-	User        AuthUser   `gorm:"foreignKey:UserID;references:ID"`
-	Shared      bool       `gorm:"index"`
-	CreatedAt   time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt   time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
+	// Playbook is set if the job runs a playbook. Then Job is empty.
+	Playbook  *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	UserID    uint         `gorm:"not null;index"`
+	User      AuthUser     `gorm:"foreignKey:UserID;references:ID"`
+	Shared    bool         `gorm:"index"`
+	CreatedAt time.Time    `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt time.Time    `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (JobTemplate) TableName() string {

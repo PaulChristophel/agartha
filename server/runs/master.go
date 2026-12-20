@@ -1,0 +1,167 @@
+package runs
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+)
+
+// The shell gets the first two between single quotes, so they may not contain any.
+var (
+	//go:embed master/program.py
+	programSource string
+	//go:embed master/stop.py
+	stopSource string
+	//go:embed master/reporter.py
+	reporterSource string
+	//go:embed master/agartha_progress.py
+	progressSource string
+)
+
+// ErrMasterDenied means that the user may not run commands on the Salt master.
+var ErrMasterDenied = errors.New("your Salt permissions don't let you run any command on the master (salt.cmd) and on all minions")
+
+// Salt's own pip puts Ansible in a folder that isn't on the path.
+const masterSetup = `for dir in /opt/saltstack/salt/extras-*/bin; do
+  [ ! -x "$dir/ansible-playbook" ] || PATH="$PATH:$dir"
+done
+PATH="$PATH:/opt/saltstack/salt/bin"
+export PATH`
+
+// masterScript starts with a line that masterRunOf in the web pages reads.
+func masterScript(playbook playbooks.Detail, run string) string {
+	return fmt.Sprintf(`# Agartha playbook %d version %d run %s
+%s
+if ! command -v ansible-playbook >/dev/null; then
+  echo 'Ansible is not installed on the Salt master.' >&2
+  exit 1
+fi
+exec python3 -c '%s' %s`, playbook.ID, playbook.ContentVersion, run, masterSetup, programSource, run)
+}
+
+func randomHex(size int) string {
+	random := make([]byte, size)
+	_, _ = rand.Read(random)
+	return hex.EncodeToString(random)
+}
+
+func onMaster(script string, stdin []byte) model.JobCommand {
+	kwargs := map[string]any{"shell": "/bin/sh", "python_shell": true}
+	if stdin != nil {
+		kwargs["stdin"], kwargs["stdin_raw_newlines"] = string(stdin), true
+	}
+	return model.JobCommand{Client: "runner", Fun: "salt.cmd", Args: []any{"cmd.run_all", script}, Kwargs: kwargs}
+}
+
+// masterInventory is JSON, which Ansible reads as YAML.
+func masterInventory(minions, groups []string) map[string]any {
+	hosts := make(map[string]any, len(minions))
+	for _, id := range minions {
+		hosts[id] = map[string]any{}
+	}
+	children := make(map[string]any, len(groups))
+	for _, name := range groups {
+		children[name] = map[string]any{"hosts": hosts}
+	}
+	return map[string]any{"all": map[string]any{
+		"hosts":    hosts,
+		"vars":     map[string]any{"ansible_connection": "community.general.saltstack"},
+		"children": children,
+	}}
+}
+
+// startOnMaster runs a playbook on the Salt master, from where Ansible reaches the minions through
+// Salt. They need Python but not Ansible. The caller must check the permissions of the user.
+func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob) (launch, error) {
+	answers, err := s.ask(ctx, salt, model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: "test.ping"}, firstAnswer)
+	if err != nil {
+		return launch{}, err
+	}
+	if len(answers) == 0 {
+		return launch{}, errNoMatch
+	}
+	minions, problems := []string{}, []model.RunProblem{}
+	for _, id := range sortedKeys(answers) {
+		if answers[id] == true {
+			minions = append(minions, id)
+		} else {
+			problems = append(problems, model.RunProblem{Minion: id, Message: noAnswer})
+		}
+	}
+	if len(minions) == 0 {
+		return launch{problems: problems}, nil
+	}
+
+	variables, requirements := job.Variables, playbook.Requirements
+	if variables == nil {
+		variables = map[string]any{}
+	}
+	if requirements == nil {
+		requirements = []playbooks.Requirement{}
+	}
+	input := map[string]any{
+		"check": job.Check, "tags": job.Tags, "skip-tags": job.SkipTags, "variables": variables,
+		"inventory":    masterInventory(minions, sortedGroups(job.Groups)),
+		"requirements": requirements,
+		"entry":        "playbook.yml", "content": playbook.Content, "archive": nil,
+		"files": map[string]string{"reporter.py": reporterSource, "agartha_progress.py": progressSource},
+	}
+	if len(playbook.Archive) > 0 {
+		input["entry"], input["content"], input["archive"] = playbook.Entry, "", playbook.Archive
+	}
+	stdin, err := json.Marshal(input)
+	if err != nil {
+		return launch{}, fmt.Errorf("encode the playbook: %w", err)
+	}
+	started, err := salt.Start(ctx, onMaster(masterScript(playbook, randomHex(16)), stdin))
+	if errors.Is(err, saltapi.ErrDenied) {
+		return launch{}, ErrMasterDenied
+	}
+	if err != nil {
+		return launch{}, err
+	}
+	if started.JID == "" {
+		return launch{}, errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
+	}
+	return launch{jid: started.JID, problems: problems, onMaster: true}, nil
+}
+
+var masterRunID = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
+
+// StopOnMaster stops a playbook that startOnMaster started. It returns false if the master doesn't
+// run it, for example because it has finished. The caller must check the permissions of the user.
+func (s *Service) StopOnMaster(ctx context.Context, token, run string) (bool, error) {
+	if !masterRunID.MatchString(run) {
+		return false, errors.New("the run has no valid ID")
+	}
+	script := fmt.Sprintf("# Agartha stop run %s\n%s\nexec python3 -c '%s' %s", run, masterSetup, stopSource, run)
+	answers, err := s.salt.Session(token).Call(ctx, onMaster(script, nil))
+	if errors.Is(err, saltapi.ErrDenied) {
+		return false, ErrMasterDenied
+	}
+	if err != nil {
+		return false, err
+	}
+	var answer any
+	if len(answers) > 0 {
+		answer = answers[0]
+	}
+	output, _ := object(answer)["stdout"].(string)
+	switch strings.TrimSpace(output) {
+	case "stopping":
+		return true, nil
+	case "not running":
+		return false, nil
+	}
+	return false, errors.New("the Salt master did not stop the playbook: " + outputOf(answer))
+}

@@ -75,6 +75,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_saved'),
   },
   {
+    title: 'schedules',
+    path: '/schedules',
+    icon: icon('ic_schedule'),
+  },
+  {
     type: 'divider', // Custom type to represent the horizontal line
   },
   {

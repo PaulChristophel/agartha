@@ -1,0 +1,54 @@
+package model
+
+import "time"
+
+// The states of a run.
+const (
+	// RunStarting means that the job isn't at Salt yet. Copying a playbook and installing what it
+	// needs comes first.
+	RunStarting  = "starting"
+	RunRunning   = "running"
+	RunSucceeded = "succeeded"
+	RunFailed    = "failed"
+	// RunMissed means that a schedule came up but its job was never started.
+	RunMissed = "missed"
+)
+
+// JobRun is a job that Agartha started itself: for a schedule, or a playbook for a user.
+type JobRun struct {
+	ID         uint         `gorm:"primaryKey;autoIncrement:true"`
+	UserID     uint         `gorm:"not null;index"`
+	User       AuthUser     `gorm:"foreignKey:UserID;references:ID"`
+	ScheduleID *uint        `gorm:"index"`
+	Schedule   *JobSchedule `gorm:"foreignKey:ScheduleID;references:ID;constraint:OnDelete:SET NULL"`
+	Name       string       `gorm:"type:varchar(255);not null"`
+	State      string       `gorm:"type:varchar(16);not null;index"`
+	// JID is empty until Salt started the job, and for commands that Salt only runs while the
+	// request is open.
+	JID string `gorm:"column:jid;type:varchar(20);not null;default:''"`
+	// OnMaster tells that the job runs on the Salt master rather than on minions.
+	OnMaster bool `gorm:"not null;default:false"`
+	// Minions are those that Salt sent the job to.
+	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
+	// Problems are what went wrong on single minions.
+	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
+	// Message explains why the run as a whole failed.
+	Message string `gorm:"type:text;not null;default:''"`
+	// NotificationError tells why nobody was told about the result.
+	NotificationError string `gorm:"type:text;not null;default:''"`
+	// Heartbeat moves on while a server works on a run without a job ID.
+	Heartbeat  time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
+	Deadline   time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
+	CreatedAt  time.Time  `gorm:"type:timestamp with time zone;not null;default:now();index"`
+	FinishedAt *time.Time `gorm:"type:timestamp with time zone"`
+}
+
+func (JobRun) TableName() string {
+	return "job_runs"
+}
+
+// RunProblem is what went wrong on a minion.
+type RunProblem struct {
+	Minion  string `json:"minion" example:"web1"`
+	Message string `json:"message" example:"The minion did not answer."`
+}

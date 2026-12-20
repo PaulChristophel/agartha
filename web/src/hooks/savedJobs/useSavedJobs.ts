@@ -5,10 +5,14 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 
 import type { RunCommand } from 'src/sections/run/command.ts';
 
+import type { PlaybookJob } from '../runs/useRuns.ts';
+
 export interface SavedJobInput {
   name: string;
   description: string;
+  /** Empty if the job runs a playbook. */
   command: RunCommand;
+  playbook: PlaybookJob | null;
   shared: boolean;
 }
 
@@ -22,8 +26,9 @@ export interface SavedJob extends SavedJobInput {
 
 const URL = '/api/v1/saved_jobs';
 
-export const useSavedJobs = () =>
+export const useSavedJobs = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: queryKeys.savedJobs.all(),
     queryFn: async ({ signal }) => (await apiClient.get<SavedJob[]>(URL, { signal })).data,
   });

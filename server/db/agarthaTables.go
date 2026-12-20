@@ -13,6 +13,8 @@ func migrateAgarthaTables() error {
 		&agartha.Playbook{},
 		&agartha.PlaybookVersion{},
 		&agartha.UserSettings{},
+		&agartha.JobSchedule{},
+		&agartha.JobRun{},
 		&agartha.AuditEntry{},
 		&agartha.Session{},
 		&agartha.SessionUserMap{},

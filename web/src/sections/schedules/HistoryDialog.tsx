@@ -1,0 +1,85 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+
+import Alert from '@mui/material/Alert';
+import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import TableRow from '@mui/material/TableRow';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import CircularProgress from '@mui/material/CircularProgress';
+
+import { useScheduleRuns } from 'src/hooks/runs/useRuns.ts';
+import type { Schedule } from 'src/hooks/schedules/useSchedules.ts';
+
+import formatTime from 'src/utils/formatTime.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import RunState from './RunState.tsx';
+
+const HistoryDialog: React.FC<{ schedule: Schedule; onClose: () => void }> = ({
+  schedule,
+  onClose,
+}) => {
+  const { data: runs, error } = useScheduleRuns(schedule.id);
+  return (
+    <Dialog open fullWidth maxWidth="lg" onClose={onClose}>
+      <DialogTitle>Runs of {schedule.job_name}</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+        {!runs && !error && <CircularProgress color="success" />}
+        {runs?.length === 0 && <Typography>It hasn’t run yet.</Typography>}
+        {runs && runs.length > 0 && (
+          <Table size="small" aria-label="Runs">
+            <TableHead>
+              <TableRow>
+                <TableCell>Started</TableCell>
+                <TableCell>Result</TableCell>
+                <TableCell>Job</TableCell>
+                <TableCell>Details</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {runs.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell>{formatTime(run.created_at)}</TableCell>
+                  <TableCell>
+                    <RunState state={run.state} />
+                  </TableCell>
+                  <TableCell>{run.jid && <Link to={`/job/${run.jid}`}>{run.jid}</Link>}</TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
+                    {run.message && <div>{run.message}</div>}
+                    {run.problems.map(({ minion, message }) => (
+                      <div key={`${minion} ${message}`}>
+                        {minion}: {message}
+                      </div>
+                    ))}
+                    {run.notification_error && (
+                      <Alert severity="warning">
+                        Not everyone was notified. {run.notification_error}
+                      </Alert>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
+          The latest 50 runs. They are kept for 90 days.
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+export default HistoryDialog;

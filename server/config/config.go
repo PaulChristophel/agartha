@@ -32,7 +32,8 @@ type Config struct {
 	CAS  CASOptions  `mapstructure:"cas" yaml:"cas"`
 	OIDC OIDCOptions `mapstructure:"oidc" yaml:"oidc"`
 
-	Playbooks PlaybookOptions `mapstructure:"playbooks" yaml:"playbooks"`
+	Playbooks     PlaybookOptions     `mapstructure:"playbooks" yaml:"playbooks"`
+	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
 }
 
 func NewConfig() *Config {
@@ -108,6 +109,10 @@ func NewConfig() *Config {
 		Playbooks: PlaybookOptions{
 			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
 		},
+		Notifications: NotificationOptions{
+			Email:    EmailOptions{Security: EmailStartTLS},
+			Channels: []NotificationChannel{},
+		},
 	}
 }
 
@@ -169,6 +174,10 @@ func (c Config) ValidateForServe() error {
 		if err := validateOIDC(c.OIDC, c.HTTP.CookieSecure); err != nil {
 			errs = append(errs, err)
 		}
+	}
+
+	if err := c.Notifications.validate(); err != nil {
+		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)

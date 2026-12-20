@@ -154,3 +154,26 @@ func TestValidateForServeChecksSingleSignOn(t *testing.T) {
 	config.OIDC.ClientID = "agartha"
 	require.NoError(t, config.ValidateForServe())
 }
+
+func TestValidateForServeChecksNotifications(t *testing.T) {
+	config := validConfig()
+	config.Notifications.URL = "https://agartha.example.test"
+	config.Notifications.Email.Server = "smtp.example.test:587"
+	config.Notifications.Email.From = "Agartha <agartha@example.test>"
+	config.Notifications.Channels = []NotificationChannel{
+		{Name: "Mail", Type: ChannelEmail, To: []string{"ops@example.test"}},
+		{Name: "Teams", Type: ChannelTeams, URL: "https://hooks.example.test/secret"},
+	}
+	require.NoError(t, config.ValidateForServe())
+
+	config.Notifications.Email.Server = ""
+	config.Notifications.Channels = append(config.Notifications.Channels,
+		NotificationChannel{Name: "Teams", Type: ChannelSlack, URL: "http://hooks.example.test/secret"},
+		NotificationChannel{Name: "@me", Type: "pager"},
+	)
+	err := config.ValidateForServe()
+	for _, message := range []string{"channels[0] needs", "used twice", "channels[2].url must be an absolute https URL", "channels[3].name", "channels[3].type"} {
+		require.ErrorContains(t, err, message)
+	}
+	require.NotContains(t, err.Error(), "secret")
+}

@@ -1,0 +1,113 @@
+import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { it, vi, expect, describe, beforeEach } from 'vitest';
+import { render, screen, within, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import SchedulesView from './SchedulesView.tsx';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+vi.mock('src/api/session.ts', () => ({ useSession: () => ({ authUser: { username: 'me' } }) }));
+vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
+
+const schedule = {
+  id: 3,
+  job_id: 5,
+  job_name: 'Update',
+  owner: 'me',
+  own: true,
+  cron: '0 3 * * *',
+  run_at: null,
+  time_zone: 'UTC',
+  enabled: true,
+  next_run: '2030-01-01T03:00:00Z',
+  time_limit: 60,
+  notify: 'failure',
+  channels: ['Ops'],
+  last_run: null,
+};
+const answers: Record<string, unknown> = {
+  '/api/v1/saved_jobs': [
+    { id: 5, name: 'Update', owner: 'me' },
+    { id: 6, name: 'Foreign', owner: 'someone' },
+  ],
+  '/api/v1/notifications/channels': [{ name: 'Ops', type: 'teams' }],
+  '/api/v1/runs': [
+    {
+      id: 9,
+      state: 'missed',
+      jid: '',
+      message: 'Agartha wasn’t running at the time.',
+      problems: [{ minion: 'web1', message: 'Down.' }],
+      notification_error: 'Ops: status 404',
+      created_at: '2026-01-01T03:00:00Z',
+    },
+  ],
+};
+
+const show = async (schedules: object[], address = '/schedules') => {
+  mocks.get.mockImplementation((url: string) =>
+    Promise.resolve({ data: url === '/api/v1/schedules' ? schedules : answers[url] })
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[address]}>
+        <SchedulesView />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+};
+
+describe('SchedulesView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    [mocks.post, mocks.put, mocks.delete].forEach((mock) => mock.mockResolvedValue({ data: {} }));
+  });
+
+  it('schedules only own jobs', async () => {
+    const user = userEvent.setup();
+    await show([]);
+    await user.click(screen.getByRole('button', { name: 'New schedule' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(dialog.getByLabelText(/Saved job/));
+    expect(screen.queryByRole('option', { name: 'Foreign' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Update' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/schedules',
+      expect.objectContaining({ job_id: 5, cron: '0 3 * * *', run_at: null, notify: 'never' })
+    );
+  });
+
+  it('keeps everything when a schedule is edited', async () => {
+    const user = userEvent.setup();
+    await show([{ ...schedule, enabled: false }]);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Send a test to Ops (teams)' }));
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/notifications/test', { channel: 'Ops' });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const { job_id, cron, run_at, time_zone, time_limit, notify, channels } = schedule;
+    expect(mocks.put).toHaveBeenCalledWith('/api/v1/schedules/3', {
+      ...{ job_id, cron, run_at, time_zone, time_limit, notify, channels },
+      enabled: false,
+    });
+  });
+
+  it('lets superusers only pause and delete what belongs to others', async () => {
+    const user = userEvent.setup();
+    await show([{ ...schedule, own: false, owner: 'someone' }]);
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(mocks.put).toHaveBeenCalledWith('/api/v1/schedules/3/enabled', { enabled: false });
+  });
+
+  it('opens the history from a link in a notification', async () => {
+    await show([schedule], '/schedules?schedule=3');
+    expect(await screen.findByText(/wasn’t running at the time/)).toBeInTheDocument();
+    expect(screen.getByText(/web1: Down\./)).toBeInTheDocument();
+    expect(screen.getByText(/Not everyone was notified\. Ops: status 404/)).toBeInTheDocument();
+  });
+});

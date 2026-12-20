@@ -38,14 +38,6 @@ export async function start(
   };
 }
 
-/** Runs a command and waits for its result, so it must be quick. */
-export async function call(value: RunCommand): Promise<unknown> {
-  const { data } = await apiClient.post<{ return: unknown[] }>('/api/v1/netapi/', [
-    buildPayload(value),
-  ]);
-  return data.return[0];
-}
-
 interface ReturnPage {
   results: { id: string; return?: unknown }[];
   paging: { count: number };

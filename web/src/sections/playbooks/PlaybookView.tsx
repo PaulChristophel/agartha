@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   usePlaybook,
   useSavePlaybook,
@@ -97,6 +98,23 @@ const VersionSelect: React.FC<{ playbook: PlaybookDetail }> = ({ playbook }) => 
         </MenuItem>
       ))}
     </TextField>
+  );
+};
+
+/** Fills in the run form from the saved job that the address names. */
+const RunSection: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (props) => {
+  const job = useSearchParams()[0].get('job');
+  const { data: jobs, error } = useSavedJobs(job !== null);
+  if (!job) return <RunPlaybook {...props} />;
+  if (!jobs && !error) return <CircularProgress color="success" />;
+  const saved = jobs?.find(
+    (item) => String(item.id) === job && item.playbook?.playbook_id === props.playbook.id
+  );
+  return (
+    <>
+      {!saved && <Alert severity="warning">The saved job can’t be found.</Alert>}
+      <RunPlaybook key={job} {...props} saved={saved} />
+    </>
   );
 };
 
@@ -321,7 +339,7 @@ const PlaybookEditor: React.FC<{
           </Button>
         )}
       </Stack>
-      {playbook && <RunPlaybook playbook={playbook} disabled={!runnable} />}
+      {playbook && <RunSection playbook={playbook} disabled={!runnable} />}
 
       {importing && <ImportDialog onImport={load} onClose={() => setImporting(false)} />}
       {playbook && deleting && (

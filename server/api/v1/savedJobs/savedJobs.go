@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -27,11 +28,13 @@ type SavedJob struct {
 	Name        string           `json:"name"`
 	Description string           `json:"description"`
 	Command     model.JobCommand `json:"command"`
-	Shared      bool             `json:"shared"`
-	Owner       string           `json:"owner"`
-	Editable    bool             `json:"editable"`
-	CreatedAt   time.Time        `json:"created_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
+	// Playbook is set if the job runs a playbook. Then the command is empty.
+	Playbook  *model.PlaybookJob `json:"playbook"`
+	Shared    bool               `json:"shared"`
+	Owner     string             `json:"owner"`
+	Editable  bool               `json:"editable"`
+	CreatedAt time.Time          `json:"created_at"`
+	UpdatedAt time.Time          `json:"updated_at"`
 }
 
 // Input is what a client sends to create or replace a saved job.
@@ -39,7 +42,9 @@ type Input struct {
 	Name        string           `json:"name"`
 	Description string           `json:"description"`
 	Command     model.JobCommand `json:"command"`
-	Shared      bool             `json:"shared"`
+	// Playbook replaces the command.
+	Playbook *model.PlaybookJob `json:"playbook"`
+	Shared   bool               `json:"shared"`
 }
 
 type handler struct {
@@ -48,16 +53,16 @@ type handler struct {
 
 // list retrieves the caller's saved jobs and the shared ones.
 //
-// @Summary List saved jobs.
-// @Description Returns the caller's own saved jobs and those that other users share, ordered by name.
-// @Tags SavedJobs
-// @Produce json
-// @Success 200 {array} SavedJob
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/saved_jobs [get]
-// @Security Bearer
+//	@Summary		List saved jobs.
+//	@Description	Returns the caller's own saved jobs and those that other users share, ordered by name.
+//	@Tags			SavedJobs
+//	@Produce		json
+//	@Success		200	{array}		SavedJob
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs [get]
+//	@Security		Bearer
 func (h handler) list(c *gin.Context) {
 	user, ok := currentUser(c)
 	if !ok {
@@ -82,19 +87,19 @@ func (h handler) list(c *gin.Context) {
 
 // create saves a job.
 //
-// @Summary Save a job.
-// @Description Stores a Salt command under a name. It does not run the command.
-// @Tags SavedJobs
-// @Accept json
-// @Produce json
-// @Param job body Input true "Job to save"
-// @Success 201 {object} SavedJob
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/saved_jobs [post]
-// @Security Bearer
+//	@Summary		Save a job.
+//	@Description	Stores a Salt command, or a playbook with its options, under a name. It does not run anything.
+//	@Tags			SavedJobs
+//	@Accept			json
+//	@Produce		json
+//	@Param			job	body		Input	true	"Job to save"
+//	@Success		201	{object}	SavedJob
+//	@Failure		400	{object}	httputil.HTTPError400
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs [post]
+//	@Security		Bearer
 func (h handler) create(c *gin.Context) {
 	user, ok := currentUser(c)
 	if !ok {
@@ -117,21 +122,21 @@ func (h handler) create(c *gin.Context) {
 
 // update replaces a saved job.
 //
-// @Summary Replace a saved job.
-// @Description Only the owner can change a saved job. Superusers can also change shared ones.
-// @Tags SavedJobs
-// @Accept json
-// @Produce json
-// @Param id path int true "Saved job ID"
-// @Param job body Input true "New contents"
-// @Success 200 {object} SavedJob
-// @Failure 400 {object} httputil.HTTPError400
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/saved_jobs/{id} [put]
-// @Security Bearer
+//	@Summary		Replace a saved job.
+//	@Description	Only the owner can change a saved job. Superusers can also change shared ones.
+//	@Tags			SavedJobs
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path		int		true	"Saved job ID"
+//	@Param			job	body		Input	true	"New contents"
+//	@Success		200	{object}	SavedJob
+//	@Failure		400	{object}	httputil.HTTPError400
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs/{id} [put]
+//	@Security		Bearer
 func (h handler) update(c *gin.Context) {
 	user, template, ok := h.findEditable(c)
 	if !ok {
@@ -143,7 +148,7 @@ func (h handler) update(c *gin.Context) {
 	}
 	input.apply(&template)
 	err := h.database.WithContext(c.Request.Context()).
-		Select("Name", "Description", "Job", "Shared", "UpdatedAt").
+		Select("Name", "Description", "Job", "Playbook", "Shared", "UpdatedAt").
 		Updates(&template).Error
 	if err != nil {
 		fail(c, "update", err)
@@ -154,17 +159,17 @@ func (h handler) update(c *gin.Context) {
 
 // remove deletes a saved job.
 //
-// @Summary Delete a saved job.
-// @Description Only the owner can delete a saved job. Superusers can also delete shared ones.
-// @Tags SavedJobs
-// @Param id path int true "Saved job ID"
-// @Success 204
-// @Failure 401 {object} httputil.HTTPError401
-// @Failure 403 {object} httputil.HTTPError403
-// @Failure 404 {object} httputil.HTTPError404
-// @Failure 500 {object} httputil.HTTPError500
-// @Router /api/v1/saved_jobs/{id} [delete]
-// @Security Bearer
+//	@Summary		Delete a saved job.
+//	@Description	Only the owner can delete a saved job. Superusers can also delete shared ones.
+//	@Tags			SavedJobs
+//	@Param			id	path	int	true	"Saved job ID"
+//	@Success		204
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs/{id} [delete]
+//	@Security		Bearer
 func (h handler) remove(c *gin.Context) {
 	_, template, ok := h.findEditable(c)
 	if !ok {
@@ -245,6 +250,8 @@ func (input Input) validate() string {
 		return "A name is required."
 	case utf8.RuneCountInString(input.Name) > 255:
 		return "The name can't be longer than 255 characters."
+	case input.Playbook != nil:
+		return runs.ValidatePlaybook(*input.Playbook)
 	case !slices.Contains([]string{"local", "runner", "ssh", "wheel"}, command.Client):
 		return "The client must be local, runner, ssh or wheel."
 	case strings.TrimSpace(command.Fun) == "":
@@ -259,7 +266,10 @@ func (input Input) apply(template *model.JobTemplate) {
 	template.Name = input.Name
 	template.Description = input.Description
 	template.Shared = input.Shared
-	template.Job = input.Command
+	template.Job, template.Playbook = input.Command, input.Playbook
+	if input.Playbook != nil {
+		template.Job = model.JobCommand{}
+	}
 }
 
 func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
@@ -274,6 +284,7 @@ func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
 		Name:        template.Name,
 		Description: template.Description,
 		Command:     template.Job,
+		Playbook:    template.Playbook,
 		Shared:      template.Shared,
 		Owner:       template.User.Username,
 		Editable:    canEdit(template, user),

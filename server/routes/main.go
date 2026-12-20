@@ -30,12 +30,14 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/netapi"
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/api/v1/preferences"
+	"github.com/PaulChristophel/agartha/server/api/v1/runs"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltCache"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltEvent"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltMinion"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltReturn"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
+	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/authUser"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/userSettings"
 	"github.com/PaulChristophel/agartha/server/api/v1/validate"
@@ -50,6 +52,8 @@ import (
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	"github.com/PaulChristophel/agartha/server/notify"
+	jobruns "github.com/PaulChristophel/agartha/server/runs"
 	gormsessions "github.com/gin-contrib/sessions/gorm"
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -66,6 +70,8 @@ var (
 	saltOptions     config.SaltOptions
 	playbookOptions config.PlaybookOptions
 	authMethods     []string
+	notifyOptions   config.NotificationOptions
+	runService      *jobruns.Service
 	log             *zap.Logger
 )
 
@@ -78,6 +84,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	saltOptions = agarthaOptions.Salt
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
+	notifyOptions = agarthaOptions.Notifications
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
 	if err != nil {
@@ -172,7 +179,16 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serveHTTP(ctx, srv, options)
+	background, stopBackground := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runService.Run(background)
+	}()
+	err = serveHTTP(ctx, srv, options)
+	stopBackground()
+	<-done
+	return err
 }
 
 func newHTTPServer(addr string, handler http.Handler, options config.HTTPOptions) *http.Server {
@@ -268,6 +284,10 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
+	notifier := notify.New(notifyOptions)
+	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger())
+	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
+	schedules.AddRoutes(saltOperational, db.DB, runService, notifier)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookOptions.ImportHosts)
 	validate.AddRoutes(grpV1)
 
