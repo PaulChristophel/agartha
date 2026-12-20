@@ -1,7 +1,7 @@
 import { it, expect, describe } from 'vitest';
 
-import { runPath } from './form.ts';
 import { parseCommandLine } from './cli.ts';
+import { runPath, readForm } from './form.ts';
 import type { RunCommand } from './command.ts';
 
 const command = (change: Partial<RunCommand>): RunCommand => ({
@@ -41,5 +41,27 @@ describe('runPath', () => {
     const line = paramsOf(original).get('cli');
     expect(line).not.toBeNull();
     expect(parseCommandLine(line ?? '')).toEqual(original);
+  });
+});
+
+describe('defaults', () => {
+  const defaults = { target: 'os:Debian', target_type: 'grain', timeout: 30 };
+  const read = (search: string) => {
+    window.history.replaceState({}, '', `/run${search}`);
+    const { tgt, tgtType, timeout, fun } = readForm(defaults);
+    return { tgt, tgtType, timeout, fun };
+  };
+
+  it('fill in a new command', () => {
+    expect(read('')).toEqual({ tgt: 'os:Debian', tgtType: 'grain', timeout: '30', fun: '' });
+  });
+
+  it('leave the target of a link alone', () => {
+    expect(read('?tgt=web1')).toEqual({ tgt: 'web1', tgtType: 'glob', timeout: '30', fun: '' });
+  });
+
+  it('don’t change saved and past jobs', () => {
+    expect(read('?tgt=web1&fun=test.ping')).toMatchObject({ tgtType: 'glob', timeout: '' });
+    expect(read('?fun=test.ping')).toMatchObject({ tgt: '', tgtType: 'glob', timeout: '' });
   });
 });

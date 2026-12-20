@@ -136,12 +136,13 @@ const ConformityDetailsPage: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        padding: '20px',
-        border: '1px solid #ccc',
-        borderRadius: '8px',
-        backgroundColor: '#f9f9f9',
+    <Box
+      sx={{
+        p: 2.5,
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 1,
+        bgcolor: 'background.neutral',
       }}
     >
       <h1>Conformity Details</h1>
@@ -237,7 +238,7 @@ const ConformityDetailsPage: React.FC = () => {
           </Box>
         </div>
       </div>
-    </div>
+    </Box>
   );
 };
 

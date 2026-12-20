@@ -25,7 +25,16 @@ const OutputView: React.FC<{ results: RunResult[]; onClear: () => void }> = ({
   if (results.length === 0) return null;
 
   return (
-    <Box sx={{ p: 3, borderRadius: 1, border: '1px solid #444', width: '100%', minWidth: 0 }}>
+    <Box
+      sx={{
+        p: 3,
+        borderRadius: 1,
+        border: 1,
+        borderColor: 'text.secondary',
+        width: '100%',
+        minWidth: 0,
+      }}
+    >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
         <Typography variant="h5">Results</Typography>
         <Button onClick={onClear}>Clear</Button>

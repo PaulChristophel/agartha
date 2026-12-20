@@ -223,7 +223,7 @@ export default function KeysTable({
         </Table>
       </TableContainer>
       <TablePagination
-        rowsPerPageOptions={[50, 100, 250, 500, 1000]}
+        rowsPerPageOptions={[25, 50, 100, 250, 500, 1000]}
         component="div"
         count={totalRows}
         rowsPerPage={rowsPerPage}

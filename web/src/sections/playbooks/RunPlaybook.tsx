@@ -19,6 +19,8 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import CapableMinions from './CapableMinions.tsx';
@@ -49,8 +51,9 @@ const RunPlaybook: React.FC<{ playbook: PlaybookDetail; disabled: boolean }> = (
   playbook,
   disabled,
 }) => {
-  const [tgt, setTgt] = useState('');
-  const [tgtType, setTgtType] = useState('glob');
+  const preferences = usePreferences();
+  const [tgt, setTgt] = useState(preferences.target);
+  const [tgtType, setTgtType] = useState(preferences.target_type);
   // With one group there is nothing to choose: without it, nothing would run.
   const [groups, setGroups] = useState(playbook.groups.length === 1 ? playbook.groups : []);
   const [groupText, setGroupText] = useState('');

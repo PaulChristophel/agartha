@@ -1,4 +1,4 @@
-import { alpha, type PaletteOptions } from '@mui/material/styles';
+import { alpha, type PaletteMode, type PaletteOptions } from '@mui/material/styles';
 
 // ----------------------------------------------------------------------
 
@@ -101,10 +101,32 @@ const base = {
 
 // ----------------------------------------------------------------------
 
-export function palette(): PaletteOptions {
+export function palette(mode: PaletteMode): PaletteOptions {
+  if (mode === 'dark') {
+    return {
+      ...base,
+      mode,
+      // The usual blue is too dark to read on a dark background.
+      primary: { ...primary, main: '#4F9DF9', contrastText: grey[900] },
+      text: {
+        primary: '#FFFFFF',
+        secondary: grey[500],
+        disabled: grey[600],
+      },
+      background: {
+        paper: grey[800],
+        default: grey[900],
+        neutral: '#28323D',
+      },
+      action: {
+        ...base.action,
+        active: grey[500],
+      },
+    };
+  }
   return {
     ...base,
-    mode: 'light',
+    mode,
     text: {
       primary: grey[800],
       secondary: grey[600],

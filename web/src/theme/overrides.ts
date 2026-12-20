@@ -4,6 +4,7 @@ import { outlinedInputClasses } from '@mui/material/OutlinedInput';
 // ----------------------------------------------------------------------
 
 export function overrides(theme: Theme): Theme['components'] {
+  const dark = theme.palette.mode === 'dark';
   return {
     MuiCssBaseline: {
       styleOverrides: {
@@ -64,11 +65,11 @@ export function overrides(theme: Theme): Theme['components'] {
             {
               props: { variant: 'contained', color: 'inherit' },
               style: {
-                color: theme.palette.common.white,
-                backgroundColor: theme.palette.grey[800],
+                color: dark ? theme.palette.grey[800] : theme.palette.common.white,
+                backgroundColor: dark ? theme.palette.common.white : theme.palette.grey[800],
                 '&:hover': {
-                  color: theme.palette.common.white,
-                  backgroundColor: theme.palette.grey[800],
+                  color: dark ? theme.palette.grey[800] : theme.palette.common.white,
+                  backgroundColor: dark ? theme.palette.grey[400] : theme.palette.grey[800],
                 },
               },
             },
@@ -115,6 +116,10 @@ export function overrides(theme: Theme): Theme['components'] {
       defaultProps: {
         elevation: 0,
       },
+      styleOverrides: {
+        // Dark mode would lighten the header and menus with an overlay.
+        root: { backgroundImage: 'none' },
+      },
     },
     MuiTableCell: {
       styleOverrides: {
@@ -127,10 +132,10 @@ export function overrides(theme: Theme): Theme['components'] {
     MuiTooltip: {
       styleOverrides: {
         tooltip: {
-          backgroundColor: theme.palette.grey[800],
+          backgroundColor: theme.palette.grey[dark ? 700 : 800],
         },
         arrow: {
-          color: theme.palette.grey[800],
+          color: theme.palette.grey[dark ? 700 : 800],
         },
       },
     },

@@ -1,3 +1,5 @@
+import type { Preferences } from 'src/api/preferences.ts';
+
 import { formatCommandLine } from './cli.ts';
 import {
   TARGET_TYPES,
@@ -23,17 +25,22 @@ export interface FormState {
   pillarVisible: boolean;
 }
 
-export const readForm = (): FormState => {
+/** Reads the form from the address. The defaults fill in only what a new command leaves open. */
+export const readForm = (
+  defaults?: Pick<Preferences, 'target' | 'target_type' | 'timeout'>
+): FormState => {
   const params = new URLSearchParams(window.location.search);
   const client = params.get('client') as ClientType;
-  const tgtType = params.get('tgt_type') ?? '';
+  const isNew = !params.has('fun');
+  const tgtType =
+    params.get('tgt_type') ?? ((isNew && !params.has('tgt') && defaults?.target_type) || '');
   const batch = params.get('batch') ?? '';
   return {
     client: CLIENT_TYPES.includes(client) ? client : 'local',
     async: params.get('async') === 'true',
     batch: BATCH_PATTERN.test(batch) ? batch : '',
-    timeout: params.get('timeout') ?? '',
-    tgt: params.get('tgt') ?? '',
+    timeout: params.get('timeout') ?? ((isNew && defaults?.timeout) || '').toString(),
+    tgt: params.get('tgt') ?? ((isNew && defaults?.target) || ''),
     tgtType: TARGET_TYPES.includes(tgtType) ? tgtType : 'glob',
     fun: params.get('fun') ?? '',
     args: params.get('args') ?? '',

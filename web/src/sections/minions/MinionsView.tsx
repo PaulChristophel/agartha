@@ -10,6 +10,8 @@ import useMinionsPaginated from 'src/hooks/saltMinion/useMinionPaginated.ts';
 
 import { toColonNotation, toJSONPathNotation } from 'src/utils/grainKeys.ts';
 
+import { usePreferences } from 'src/api/preferences.ts';
+
 import MinionsTable from './MinionsTable.tsx';
 import MinionsSearch from './MinionsSearch.tsx';
 
@@ -32,7 +34,8 @@ const MinionsView: React.FC = () => {
   const [minionID, setMinionID] = useState(query.get('minion_id') || '');
   const [since, setSince] = useState(query.get('since') || '');
   const [until, setUntil] = useState(query.get('until') || '');
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || 50);
+  const { rows_per_page: preferredRows } = usePreferences();
+  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 50);
   const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
   const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
   const grainKeysParam = query.get('grain_keys');

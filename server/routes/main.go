@@ -28,6 +28,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/jobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/netapi"
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/api/v1/preferences"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltCache"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltEvent"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
@@ -242,6 +243,7 @@ func addServerRoutes(router *gin.Engine) {
 		audit.Log(db.DB),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
+	preferences.AddRoutes(grpV1, db.DB)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	conformity.AddRoutes(saltOperational)

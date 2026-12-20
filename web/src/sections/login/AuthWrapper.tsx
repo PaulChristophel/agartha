@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { getSession } from 'src/api/auth.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { loadPreferences } from 'src/api/preferences.ts';
 import { useSession, sessionStore } from 'src/api/session.ts';
 
 interface AuthWrapperProps {
@@ -19,6 +20,13 @@ const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
     queryFn: ({ signal }) => getSession(signal),
   });
 
+  // Pages start with these. If they can't be loaded, the defaults do.
+  const { isPending: isLoadingPreferences } = useQuery({
+    queryKey: queryKeys.preferences.all(),
+    queryFn: ({ signal }) => loadPreferences(signal),
+    retry: false,
+  });
+
   useEffect(() => {
     if (data) sessionStore.setAuthenticated(data);
   }, [data]);
@@ -26,6 +34,7 @@ const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
   if (isError || status === 'anonymous') {
     return <Navigate to="/login" replace />;
   }
+  if (isLoadingPreferences) return null;
 
   return <>{children}</>;
 };

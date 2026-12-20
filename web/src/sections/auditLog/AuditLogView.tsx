@@ -25,6 +25,7 @@ import { useAuditLog } from 'src/hooks/auditLog/useAuditLog.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
+import { usePreferences } from 'src/api/preferences.ts';
 
 import AuditRow from './AuditRow.tsx';
 
@@ -47,6 +48,7 @@ const toTime = (local: string | null) => {
 
 const AuditLogView: React.FC = () => {
   const allowed = useSession().authUser?.is_superuser ?? false;
+  const { rows_per_page: preferredRows } = usePreferences();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('search') ?? '');
   const wanted = useDebounce(search.trim(), 300);
@@ -69,7 +71,8 @@ const AuditLogView: React.FC = () => {
   }, [wanted]);
 
   const page = Math.max(1, Number(params.get('page')) || 1);
-  const perPage = [25, 50, 100].find((size) => size === Number(params.get('per_page'))) ?? 50;
+  const perPage =
+    [25, 50, 100].find((size) => size === Number(params.get('per_page'))) ?? (preferredRows || 50);
   const { data, error, isPending, isFetching, refetch } = useAuditLog(
     {
       search: params.get('search') || undefined,

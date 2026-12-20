@@ -26,7 +26,7 @@ const (
 )
 
 // actions names the routes that change something. An empty name leaves a route out, because it only
-// refreshes a view of existing data. Routes that are missing here are recorded as "other.change".
+// refreshes a view of existing data or changes how the pages look. Routes that are missing here are recorded as "other.change".
 var actions = map[string]string{
 	"POST /auth/token":  "auth.login",
 	"POST /auth/logout": "auth.logout",
@@ -57,6 +57,7 @@ var actions = map[string]string{
 	"DELETE /api/v1/salt_cache/:bank/*key": "cache.delete",
 	"DELETE /api/v2/salt_cache/:key/*bank": "cache.delete",
 
+	"PUT /api/v1/preferences":                  "",
 	"POST /api/v1/conformity/refresh":          "",
 	"POST /api/v1/salt_cache/fun_keys/refresh": "",
 	"POST /api/v1/salt_minion/keys/refresh":    "",
