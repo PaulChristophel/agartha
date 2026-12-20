@@ -60,6 +60,46 @@ describe('apiClient', () => {
     expect(sessionStore.getSnapshot().status).toBe('anonymous');
   });
 
+  describe('when Salt answers 401', () => {
+    // Answers each request with the status that the test picks for it.
+    const answer = (status: (url: string, count: number) => number) => {
+      const sent: string[] = [];
+      apiClient.defaults.adapter = async (config) => {
+        const url = config.url ?? '';
+        sent.push(`${url} ${config.data}`);
+        const code = status(url, sent.filter((entry) => entry.startsWith(`${url} `)).length);
+        const response = { config, data: {}, headers: {}, status: code, statusText: '' };
+        if (code >= 400) throw new AxiosError('', '', config, undefined, response);
+        return response;
+      };
+      return sent;
+    };
+    const run = () => apiClient.post('/api/v1/netapi/', [{ fun: 'test.ping' }]);
+    const command = '/api/v1/netapi/ [{"fun":"test.ping"}]';
+    const login = '/api/v1/netapi/login {}';
+
+    it('keeps the session of a user who may not run the command', async () => {
+      const sent = answer((url) => (url.endsWith('/login') ? 200 : 401));
+      await expect(run()).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+      expect(sent).toEqual([command, login, command]);
+      expect(sessionStore.getSnapshot().status).toBe('authenticated');
+    });
+
+    it('renews a lost Salt token once for all requests', async () => {
+      const sent = answer((url, count) => (url.endsWith('/login') || count > 2 ? 200 : 401));
+      await Promise.all([run(), run()]);
+      expect(sent.filter((entry) => entry === login)).toHaveLength(1);
+      expect(sessionStore.getSnapshot().status).toBe('authenticated');
+    });
+
+    it('ends the session when it has expired', async () => {
+      const sent = answer(() => 401);
+      await expect(run()).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+      expect(sent).toEqual([command, login]);
+      expect(sessionStore.getSnapshot().status).toBe('anonymous');
+    });
+  });
+
   it('marks cancelled requests consistently', () => {
     const error = new ApiError(new AxiosError('cancelled', AxiosError.ERR_CANCELED));
     expect(error.cancelled).toBe(true);

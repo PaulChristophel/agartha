@@ -12,7 +12,7 @@ Agartha is a web interface for [salt](https://github.com/saltstack/salt). The pr
 - Pagination: Efficient pagination to navigate through data.
 - Minion Management: View and manage minions, including their status and assigned jobs.
 - Salt Command Execution: Execute salt commands directly from the interface with a user-friendly input form.
-- Authentication: Authenticate users through the configured local, LDAP, or CAS provider.
+- Authentication: Authenticate users through the configured local, LDAP, CAS, or OpenID Connect provider.
 - Responsive Design: Fully responsive design, ensuring usability on various devices and screen sizes.
 
 ## Table of Contents
@@ -75,6 +75,15 @@ Once the application is running, open your web browser and navigate to http://lo
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.
 
 Local authentication validates passwords stored in `auth_user`; the former demonstration credentials are not accepted. LDAP identities are taken from the authenticated directory entry, and CAS identities are taken from a successful CAS service-validation assertion.
+
+### Single sign-on
+
+Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name in the configuration. Register Agartha at the sign-in service with `https://<host>/cas` as the CAS service, or `https://<host>/auth/oidc/callback` as the OpenID Connect redirect address.
+
+- Everyone whom the service lets in gets an Agartha account without permissions. Salt still decides what they can see and do, so the username must be the one that Salt looks up in LDAP.
+- For OpenID Connect, `oidc.username_claim` must hold a name that users can't choose themselves. Set `oidc.username_domain` if the claim looks like `user@example.com`.
+- A username that belongs to a local account with a password can't use single sign-on. Clear the account's password in `auth_user` to switch it over.
+- `auth.single_logout` also ends the session at the sign-in service. With OpenID Connect, register `https://<host>/login` as the address to return to.
 
 ## Releases
 

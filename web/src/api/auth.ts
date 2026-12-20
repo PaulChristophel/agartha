@@ -10,11 +10,13 @@ export interface LoginRequest {
 
 export interface AuthMethodsResponse {
   auth_methods: string[];
+  /** What to call the OpenID Connect provider. */
+  oidc_name?: string;
 }
 
-export async function getAuthMethods(signal?: AbortSignal): Promise<string[]> {
+export async function getAuthMethods(signal?: AbortSignal): Promise<AuthMethodsResponse> {
   const { data } = await apiClient.get<AuthMethodsResponse>('/auth/method', { signal });
-  return data.auth_methods;
+  return data;
 }
 
 export async function login(credentials: LoginRequest): Promise<void> {
@@ -26,6 +28,8 @@ export async function getSession(signal?: AbortSignal): Promise<AuthUser> {
   return data;
 }
 
-export async function logout(): Promise<void> {
-  await apiClient.post('/auth/logout');
+/** Returns where the browser must go to also sign out of CAS or the OpenID Connect provider. */
+export async function logout(): Promise<string | undefined> {
+  const { data } = await apiClient.post<{ logout_url?: string } | ''>('/auth/logout');
+  return data ? data.logout_url : undefined;
 }

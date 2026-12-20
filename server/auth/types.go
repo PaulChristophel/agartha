@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
-	"github.com/gin-contrib/sessions"
 	"github.com/go-ldap/ldap/v3"
 )
 
@@ -19,9 +18,10 @@ type ldapConnection interface {
 
 var jwtSecret []byte
 var sessionCookieSecure bool
-var session sessions.Session
 var ldapOptions config.LDAPOptions
 var casOptions config.CASOptions
+var oidcOptions config.OIDCOptions
+var singleLogout bool
 var enabledMethods = map[string]struct{}{}
 var casHTTPClient = &http.Client{Timeout: 10 * time.Second}
 var ldapDialURL = func(server string) (ldapConnection, error) {
@@ -37,4 +37,11 @@ func SetOptions(secret []byte, methods []string, ldap config.LDAPOptions, cas co
 	for _, method := range methods {
 		enabledMethods[method] = struct{}{}
 	}
+}
+
+// SetSSOOptions configures OpenID Connect and what signing out ends.
+func SetSSOOptions(options config.OIDCOptions, logout bool) {
+	oidcOptions = options
+	singleLogout = logout
+	oidcClient = &oidcProvider{}
 }

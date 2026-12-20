@@ -72,7 +72,7 @@ func TestValidateForServeRejectsExampleAuthenticationEndpoints(t *testing.T) {
 
 func TestEffectiveAuthMethodsRejectsUnsupportedProvider(t *testing.T) {
 	config := validConfig()
-	config.Auth.Methods = []string{"local", "oidc"}
+	config.Auth.Methods = []string{"local", "saml"}
 
 	_, err := config.EffectiveAuthMethods()
 	require.ErrorContains(t, err, "unsupported method")
@@ -122,4 +122,35 @@ func TestInitConfigDecodesDurationAndAuthMethodEnvironmentValues(t *testing.T) {
 	require.NoError(t, InitConfig())
 	require.Equal(t, 17*time.Second, AgarthaConfig.HTTP.ReadTimeout)
 	require.Equal(t, []string{"local", "ldap"}, AgarthaConfig.Auth.Methods)
+}
+
+func TestValidateForServeChecksSingleSignOn(t *testing.T) {
+	config := validConfig()
+	config.Auth.Methods = []string{"cas", "oidc"}
+	config.CAS.Server = "https://login.example.test/cas"
+	config.CAS.ServiceURL = "https://agartha.example.test/cas"
+	config.OIDC.Issuer = "https://login.example.test/oidc"
+	config.OIDC.RedirectURL = "https://agartha.example.test/auth/oidc/callback"
+	config.OIDC.ClientID = "agartha"
+	require.NoError(t, config.ValidateForServe())
+
+	config.CAS.ServiceURL = "https://agartha.example.test/"
+	config.OIDC.Issuer = "http://login.example.test/oidc"
+	config.OIDC.ClientSecret = "REPLACE_WITH_OIDC_CLIENT_SECRET"
+	config.OIDC.ClientID = ""
+	config.OIDC.Scopes = []string{"profile"}
+	err := config.ValidateForServe()
+	require.ErrorContains(t, err, "cas.service_url must end in /cas")
+	require.ErrorContains(t, err, "oidc.issuer must use https")
+	require.ErrorContains(t, err, "oidc.client_secret")
+	require.ErrorContains(t, err, "oidc.client_id")
+	require.ErrorContains(t, err, "oidc.scopes")
+
+	config = validConfig()
+	config.HTTP.CookieSecure = false
+	config.Auth.Methods = []string{"oidc"}
+	config.OIDC.Issuer = "http://login.example.test/oidc"
+	config.OIDC.RedirectURL = "http://localhost:8080/auth/oidc/callback"
+	config.OIDC.ClientID = "agartha"
+	require.NoError(t, config.ValidateForServe())
 }
