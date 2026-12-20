@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.30.0](https://github.com/PaulChristophel/agartha/compare/v0.29.1...v0.30.0) (2026-12-20)
+
+
+### Features
+
+* add Ansible to the minion's path with a systemd drop-in ([74087eb](https://github.com/PaulChristophel/agartha/commit/74087eb209d276a4dbabf77540d3931165a12c31))
+* add Ansible to the minion's path with a systemd drop-in ([765ed09](https://github.com/PaulChristophel/agartha/commit/765ed097fde3130addb271c74cd8f61b20ba23e7))
+
 ## [0.29.1](https://github.com/PaulChristophel/agartha/compare/v0.29.0...v0.29.1) (2026-12-20)
 
 
