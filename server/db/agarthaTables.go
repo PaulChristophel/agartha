@@ -11,6 +11,7 @@ func migrateAgarthaTables() error {
 		&agartha.AuthUser{},
 		&agartha.JobTemplate{},
 		&agartha.Inventory{},
+		&agartha.InventorySource{},
 		&agartha.Playbook{},
 		&agartha.PlaybookSource{},
 		&agartha.PlaybookVersion{},

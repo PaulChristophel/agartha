@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/PaulChristophel/agartha/server/gitsource"
 )
 
 const (
@@ -58,7 +60,7 @@ func readProject(archive []byte, strip bool, folder string) (*project, error) {
 		if !found || name == "" || strings.HasSuffix(name, "/") || ignored(name) {
 			continue
 		}
-		if !safePath(name) {
+		if !gitsource.SafePath(name) {
 			return nil, fmt.Errorf("the archive holds the unsafe path %q", name)
 		}
 		if !file.Mode().IsRegular() {
@@ -100,10 +102,6 @@ func readFile(file *zip.File, limit int) ([]byte, error) {
 	return data, nil
 }
 
-func safePath(name string) bool {
-	return fs.ValidPath(name) && name != "." && !strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == '\\' })
-}
-
 // apply changes, adds and deletes files. Changed files keep their permissions, and new scripts can
 // be executed.
 func (p *project) apply(changes map[string]*string) error {
@@ -112,7 +110,7 @@ func (p *project) apply(changes map[string]*string) error {
 			delete(p.files, name)
 			continue
 		}
-		if !safePath(name) || ignored(name) {
+		if !gitsource.SafePath(name) || ignored(name) {
 			return fmt.Errorf("%q can't be used as a file name", name)
 		}
 		file, found := p.files[name]

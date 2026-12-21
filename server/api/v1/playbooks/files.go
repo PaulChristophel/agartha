@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/PaulChristophel/agartha/server/gitsource"
 )
 
 // File is a file of a project in an export.
@@ -59,7 +61,7 @@ func Pack(files []File) ([]byte, error) {
 		} else if file.Content != "" {
 			return nil, fmt.Errorf("%s has both content and base64", file.Path)
 		}
-		if !safePath(file.Path) || ignored(file.Path) {
+		if !gitsource.SafePath(file.Path) || ignored(file.Path) {
 			return nil, fmt.Errorf("%q can't be used as a file name", file.Path)
 		}
 		if _, found := packed.files[file.Path]; found {

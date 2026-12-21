@@ -2,15 +2,16 @@ package playbooks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/audit"
-	"github.com/PaulChristophel/agartha/server/credentials"
+	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/teams"
@@ -18,13 +19,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-)
-
-const (
-	// How often to look for playbooks that are due, and how many to update at once.
-	syncTick    = 30 * time.Second
-	maxSyncing  = 4
-	saveTimeout = 10 * time.Second
 )
 
 // Source is the Git repository that a playbook follows.
@@ -41,6 +35,7 @@ type Source struct {
 
 // SourceInput chooses a Git repository.
 type SourceInput struct {
+	// URL starts with https:// or ssh://, or looks like git@host:path.
 	URL string `json:"url" example:"https://github.com/owner/repository"`
 	// Ref is a branch or a tag. Empty means the default branch.
 	Ref string `json:"ref" example:"main"`
@@ -48,7 +43,9 @@ type SourceInput struct {
 	Folder string `json:"folder"`
 	// Entry is the path of the playbook in the folder.
 	Entry string `json:"entry" example:"site.yml"`
-	// CredentialID is a Git access token of the credential store.
+	// HostKey is what an SSH server must identify itself with, as looking it up returned it.
+	HostKey string `json:"host_key"`
+	// CredentialID is a Git access token of the credential store or, for SSH, an SSH private key.
 	CredentialID *uint `json:"credential_id"`
 	// Automatic makes the server look for new commits on its own.
 	Automatic bool `json:"automatic"`
@@ -60,72 +57,25 @@ func toSource(source *model.PlaybookSource) *Source {
 	}
 	return &Source{
 		URL: source.URL, Ref: source.Ref, Folder: source.Folder, Entry: source.Entry,
-		CredentialID: source.CredentialID, Automatic: source.Automatic,
+		HostKey: source.HostKey, CredentialID: source.CredentialID, Automatic: source.Automatic,
 		Commit: source.Commit, Error: source.Error, CheckedAt: source.CheckedAt, User: source.User.Username,
 	}
 }
 
-// Syncer keeps playbooks up to date with their Git repositories. Several servers can share a database.
+// Syncer keeps playbooks up to date with their Git repositories.
 type Syncer struct {
-	database *gorm.DB
+	*gitsource.Follower
 	importer importer
-	// box is nil when the credential store is off.
-	box *credentials.Box
-	// every is how often to look at each repository, or 0 to only do so by hand.
-	every time.Duration
-	log   *zap.Logger
 }
 
 // NewSyncer creates the service. Only Run looks at repositories on its own.
-func NewSyncer(database *gorm.DB, hosts []string, box *credentials.Box, every time.Duration, log *zap.Logger) *Syncer {
-	return &Syncer{database: database, importer: newImporter(hosts), box: box, every: every, log: log}
+func NewSyncer(follower *gitsource.Follower) *Syncer {
+	return &Syncer{Follower: follower, importer: newImporter(follower.Client.Hosts)}
 }
 
 // Run updates the playbooks that follow their repository automatically, until the context ends.
 func (s *Syncer) Run(ctx context.Context) {
-	if s.every <= 0 || len(s.importer.hosts) == 0 {
-		return
-	}
-	ticker := time.NewTicker(syncTick)
-	defer ticker.Stop()
-	for {
-		due, err := s.claim(ctx)
-		if err != nil && ctx.Err() == nil {
-			s.log.Error("Failed to look for playbooks to sync", zap.Error(err))
-		}
-		var updating sync.WaitGroup
-		for _, source := range due {
-			updating.Go(func() { s.follow(ctx, source) })
-		}
-		updating.Wait()
-		// With more to do, go on at once.
-		if len(due) == maxSyncing && ctx.Err() == nil {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-// claim takes playbooks that are due, so that no other server updates them too.
-func (s *Syncer) claim(ctx context.Context) ([]model.PlaybookSource, error) {
-	var due []model.PlaybookSource
-	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("automatic AND checked_at <= ?", time.Now().Add(-s.every)).Order("checked_at").Limit(maxSyncing).Find(&due).Error
-		if err != nil || len(due) == 0 {
-			return err
-		}
-		ids := make([]uint, len(due))
-		for i, source := range due {
-			ids[i] = source.PlaybookID
-		}
-		return tx.Model(&model.PlaybookSource{}).Where("playbook_id IN ?", ids).UpdateColumn("checked_at", time.Now()).Error
-	})
-	return due, err
+	gitsource.Run(ctx, s.Follower, "playbook_id", func(source model.PlaybookSource) uint { return source.PlaybookID }, s.follow)
 }
 
 // follow updates a playbook. The audit log only shows new versions and new problems.
@@ -136,7 +86,7 @@ func (s *Syncer) follow(ctx context.Context, source model.PlaybookSource) {
 	}
 	var playbook model.Playbook
 	var user model.AuthUser
-	if s.database.WithContext(ctx).First(&playbook, source.PlaybookID).Error != nil || s.database.WithContext(ctx).First(&user, source.UserID).Error != nil {
+	if s.Database.WithContext(ctx).First(&playbook, source.PlaybookID).Error != nil || s.Database.WithContext(ctx).First(&user, source.UserID).Error != nil {
 		return
 	}
 	summary, status, reason := playbook.Name+" from "+source.URL, http.StatusOK, ""
@@ -145,35 +95,30 @@ func (s *Syncer) follow(ctx context.Context, source model.PlaybookSource) {
 	} else {
 		summary = fmt.Sprintf("%s, version %d from %s, commit %.12s", playbook.Name, changed.Version, source.URL, changed.Commit)
 	}
-	entry := audit.StartJob(ctx, s.database, user, "playbook.sync", summary, nil)
-	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, status, reason, "")
+	entry := audit.StartJob(ctx, s.Database, user, "playbook.sync", summary, nil)
+	audit.FinishJob(context.WithoutCancel(ctx), s.Database, entry, status, reason, "")
 }
 
-// repository returns how to reach a source, with the access token if its user may use that.
-func (s *Syncer) repository(ctx context.Context, user model.AuthUser, address, ref string, credential *uint) (repository, error) {
-	found := repository{URL: address, Ref: ref}
-	if credential == nil {
-		return found, nil
-	}
-	if s.box == nil {
-		return found, credentials.ErrOff
-	}
-	usable, err := credentials.Usable(ctx, s.database, user, []uint{*credential})
-	if errors.Is(err, credentials.ErrMissing) {
-		return found, fmt.Errorf("the access token %w", credentials.ErrMissing)
-	}
+// filesOf keeps the files that a playbook can use.
+func filesOf(snapshot gitsource.Snapshot, folder string) (*project, error) {
+	found, err := snapshot.Read(folder, func(name string) bool { return !ignored(name) }, maxProjectFiles, maxProjectSize)
 	if err != nil {
-		return found, fmt.Errorf("load the access token: %w", err)
+		return nil, err
 	}
-	if usable[0].Kind != model.CredentialGitToken {
-		return found, errors.New("the credential is no Git access token")
+	if len(found.Files) == 0 {
+		return nil, errors.New("the repository holds no files in that folder")
 	}
-	secret, err := s.box.Open(usable[0].Kind, usable[0].Secret)
-	if err != nil {
-		return found, fmt.Errorf("%s: %w", usable[0].Name, err)
+	result := &project{files: map[string]projectFile{}}
+	for name, file := range found.Files {
+		result.files[name] = projectFile{data: file.Data, executable: file.Executable}
 	}
-	found.Username, found.Token = usable[0].Username, secret.Token
-	return found, nil
+	if found.Links > 0 {
+		result.warnings = append(result.warnings, fmt.Sprintf("Left out %d symbolic links, which projects can't hold.", found.Links))
+	}
+	if found.Modules > 0 {
+		result.warnings = append(result.warnings, fmt.Sprintf("Left out %d Git submodules.", found.Modules))
+	}
+	return result, nil
 }
 
 var errSourceChanged = errors.New("someone changed the repository of the playbook in the meantime")
@@ -185,7 +130,7 @@ func (s *Syncer) update(ctx context.Context, source model.PlaybookSource) (*mode
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), gitsource.SaveTimeout)
 	defer cancel()
 	if err != nil {
 		s.remember(saving, source, map[string]any{"error": sentence(err), "checked_at": time.Now()})
@@ -199,7 +144,7 @@ func (s *Syncer) update(ctx context.Context, source model.PlaybookSource) (*mode
 }
 
 func (s *Syncer) store(ctx context.Context, source model.PlaybookSource, version *model.PlaybookVersion) (*model.PlaybookVersion, error) {
-	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.Database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var playbook model.Playbook
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&playbook, source.PlaybookID).Error; err != nil {
 			return err
@@ -246,8 +191,8 @@ func same(tx *gorm.DB, source model.PlaybookSource) *gorm.DB {
 }
 
 func (s *Syncer) remember(ctx context.Context, source model.PlaybookSource, columns map[string]any) {
-	if err := same(s.database.WithContext(ctx), source).UpdateColumns(columns).Error; err != nil {
-		s.log.Error("Failed to store the result of a sync", zap.Uint("playbook", source.PlaybookID), zap.Error(err))
+	if err := same(s.Database.WithContext(ctx), source).UpdateColumns(columns).Error; err != nil {
+		s.Log.Error("Failed to store the result of a sync", zap.Uint("playbook", source.PlaybookID), zap.Error(err))
 	}
 }
 
@@ -255,36 +200,38 @@ func (s *Syncer) remember(ctx context.Context, source model.PlaybookSource, colu
 // is no new commit.
 func (s *Syncer) load(ctx context.Context, source model.PlaybookSource) (*model.PlaybookVersion, error) {
 	var user model.AuthUser
-	if err := s.database.WithContext(ctx).First(&user, source.UserID).Error; err != nil {
+	if err := s.Database.WithContext(ctx).First(&user, source.UserID).Error; err != nil {
 		return nil, fmt.Errorf("load the user: %w", err)
 	}
 	var playbook model.Playbook
-	if err := s.database.WithContext(ctx).First(&playbook, source.PlaybookID).Error; err != nil {
+	if err := s.Database.WithContext(ctx).First(&playbook, source.PlaybookID).Error; err != nil {
 		return nil, fmt.Errorf("load the playbook: %w", err)
 	}
-	access, err := teams.Load(ctx, s.database, user, model.SharedPlaybook, playbook.ID)
+	access, err := teams.Load(ctx, s.Database, user, model.SharedPlaybook, playbook.ID)
 	if err != nil {
 		return nil, fmt.Errorf("load the playbook: %w", err)
 	}
 	if !user.IsActive || !access.CanEdit(playbook.ID, playbook.UserID) {
 		return nil, fmt.Errorf("%s, who chose the repository, may not change this playbook any more", user.Username)
 	}
-	where, err := s.repository(ctx, user, source.URL, source.Ref, source.CredentialID)
-	if err != nil {
+	where := gitsource.Repository{URL: source.URL, Ref: source.Ref, HostKey: source.HostKey}
+	if err := s.SignIn(ctx, user, source.CredentialID, &where); err != nil {
 		return nil, err
 	}
 	if source.Commit != "" {
-		looking, cancel := context.WithTimeout(ctx, gitTimeout)
-		defer cancel()
-		if commit, err := s.importer.head(looking, where); err != nil || commit == source.Commit {
+		if commit, err := s.Client.Head(ctx, where); err != nil || commit == source.Commit {
 			return nil, err
 		}
 	}
-	files, commit, err := s.importer.fetch(ctx, where, source.Folder)
+	snapshot, err := s.Client.Fetch(ctx, where)
 	if err != nil {
 		return nil, err
 	}
-	version := &model.PlaybookVersion{Entry: source.Entry, UserID: user.ID, Commit: commit}
+	files, err := filesOf(snapshot, source.Folder)
+	if err != nil {
+		return nil, err
+	}
+	version := &model.PlaybookVersion{Entry: source.Entry, UserID: user.ID, Commit: snapshot.Commit}
 	if version.Content, err = files.content(source.Entry); err != nil {
 		if _, found := files.files[source.Entry]; !found {
 			err = fmt.Errorf("the repository has no file %q in that folder", source.Entry)
@@ -300,7 +247,7 @@ func (s *Syncer) load(ctx context.Context, source model.PlaybookSource) (*model.
 // look reads a repository.
 //
 //	@Summary		Read a Git repository.
-//	@Description	Reads the files of a branch or tag from an allowed host, with an access token of the credential store if the repository is private. Returns the playbooks in it without storing anything.
+//	@Description	Reads the files of a branch or tag from an allowed host, with an access token or SSH key of the credential store. The caller must check the fingerprint of an SSH server. Returns the playbooks in it without storing anything.
 //	@Tags			Playbooks
 //	@Accept			json
 //	@Produce		json
@@ -321,21 +268,28 @@ func (h handler) look(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s", input.URL)
-	where, err := h.syncer.repository(c.Request.Context(), user, input.URL, input.Ref, input.CredentialID)
-	var files *project
-	commit := ""
+	gitsource.MoreTime(c)
+	where := gitsource.Repository{URL: input.URL, Ref: input.Ref, HostKey: input.HostKey, NewHost: true}
+	err := h.syncer.SignIn(c.Request.Context(), user, input.CredentialID, &where)
+	var snapshot gitsource.Snapshot
 	if err == nil {
-		files, commit, err = h.syncer.importer.fetch(c.Request.Context(), where, input.Folder)
+		snapshot, err = h.syncer.Client.Fetch(c.Request.Context(), where)
+	}
+	var files *project
+	if err == nil {
+		files, err = filesOf(snapshot, input.Folder)
 	}
 	var imported Imported
 	if err == nil {
-		imported, err = files.imported(repositoryName(input.URL, input.Folder))
+		imported, err = files.imported(gitsource.Name(input.URL, input.Folder))
 	}
 	if err != nil {
 		httputil.NewError(c, http.StatusBadRequest, sentence(err))
 		return
 	}
-	c.JSON(http.StatusOK, Repository{Imported: imported, URL: input.URL, Ref: input.Ref, Folder: input.Folder, Commit: commit, Every: int(h.syncer.every.Minutes())})
+	c.JSON(http.StatusOK, Repository{Imported: imported, URL: input.URL, Ref: input.Ref, Folder: input.Folder, Commit: snapshot.Commit, Every: h.syncer.Minutes(),
+		HostKey: snapshot.HostKey, Fingerprint: gitsource.Fingerprint(snapshot.HostKey),
+	})
 }
 
 // Repository is what a Git repository holds. The address, branch and folder are as they get stored.
@@ -347,6 +301,10 @@ type Repository struct {
 	Commit string `json:"commit"`
 	// Every is how many minutes pass between two looks for new commits, or 0 if that is turned off.
 	Every int `json:"every"`
+	// HostKey is what the server identified itself with, for SSH. Whoever chooses the repository must
+	// check it, because it is trusted from then on.
+	HostKey     string `json:"host_key"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 func bindSource(c *gin.Context) (SourceInput, bool) {
@@ -357,7 +315,12 @@ func bindSource(c *gin.Context) (SourceInput, bool) {
 		httputil.NewError(c, http.StatusBadRequest, "The request is not valid JSON.")
 		return input, false
 	}
-	if input.URL, input.Ref, input.Folder, err = splitAddress(input.URL, input.Ref, input.Folder); err != nil {
+	address, ref, folder, err := gitsource.SplitAddress(input.URL, input.Ref)
+	input.URL, input.Ref, input.Folder = address, ref, cmp.Or(strings.Trim(strings.TrimSpace(input.Folder), "/"), folder)
+	if err == nil && input.Folder != "" && !gitsource.SafePath(input.Folder) {
+		err = errors.New("the folder is not valid")
+	}
+	if err != nil {
 		httputil.NewError(c, http.StatusBadRequest, sentence(err))
 		return input, false
 	}
@@ -391,9 +354,15 @@ func (h handler) setSource(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s follows %s", playbook.Name, input.URL)
+	hostKey, err := gitsource.CheckHostKey(input.URL, input.HostKey)
+	if err != nil {
+		httputil.NewError(c, http.StatusBadRequest, sentence(err))
+		return
+	}
+	gitsource.MoreTime(c)
 	source := model.PlaybookSource{
 		PlaybookID: playbook.ID, URL: input.URL, Ref: input.Ref, Folder: input.Folder, Entry: input.Entry,
-		CredentialID: input.CredentialID, Automatic: input.Automatic, UserID: user.ID, CheckedAt: time.Now(),
+		HostKey: hostKey, CredentialID: input.CredentialID, Automatic: input.Automatic, UserID: user.ID, CheckedAt: time.Now(),
 	}
 	// A repository that can't be read isn't stored.
 	version, err := h.syncer.load(c.Request.Context(), source)
@@ -438,6 +407,7 @@ func (h handler) syncSource(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, "The playbook follows no repository.")
 		return
 	}
+	gitsource.MoreTime(c)
 	source := *playbook.Source
 	version, err := h.syncer.update(c.Request.Context(), source)
 	if err != nil {

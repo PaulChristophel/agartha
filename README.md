@@ -97,9 +97,11 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 A playbook can follow a branch or tag of a Git repository instead of being edited in Agartha. Choose **Follow a Git repository…** on the page of a playbook, or on that of a new one, then **Look up**, and pick the playbook in it.
 
 - Agartha looks for new commits every 15 minutes, or as `playbooks.sync_interval` says, and when someone presses **Sync now**. Files that changed become a new version, which shows its commit. Changes outside the chosen folder don't.
-- The host of the repository must be in `playbooks.import_hosts`. Add your own Git server there, with the port if its address has one, such as `git.example.com:8443`. Only HTTPS addresses work, not SSH ones.
+- The host of the repository must be in `playbooks.import_hosts`. Add your own Git server there, with the port if its address has one, such as `git.example.com:8443`. Agartha has to reach it on that port.
 - Private repositories need a **Git access token** from the Credentials page that may read the repository.
-- The versions belong to the user who set this up. Updates stop with an error if that user is deactivated, may no longer change the playbook, or may no longer use the token.
+- SSH addresses work too, such as `git@git.example.com:team/plays.git` or `ssh://git@git.example.com:7999/team/plays.git`. An entry without a port in `playbooks.import_hosts` allows port 22 for SSH; other ports need an entry like `git.example.com:7999`. Add an **SSH private key** without a passphrase on the Credentials page, and its public key to the repository as a read-only deploy key.
+- When you look up an SSH address, compare the fingerprint of the server with the one that its operator publishes. Agartha trusts that key from then on, and refuses the server if it shows another one. Choose **Change…** and look the repository up again after the server got a new key.
+- The versions belong to the user who set this up. Updates stop with an error if that user is deactivated, may no longer change the playbook, or may no longer use the token or key.
 - Whoever can push to the branch decides what the playbook does, also in scheduled jobs that use its latest version. Name a fixed version in the job to prevent that.
 - The contents can't be edited in Agartha until you choose **Stop following**, which keeps all versions.
 - Submodules and symbolic links are left out, and the branch may need at most 50 MB.
@@ -133,6 +135,10 @@ Good to know:
 - A run can use up to five SSH keys, and the runner offers all of them to each device. If the credentials have different users, set the users on the devices or groups. A user in the device list always wins.
 - Most Ansible modules need Python on the device. The `raw` module works without it.
 - Boards without SSH, such as an Arduino, are updated through the computer that they are connected to. Add that computer as a device, or use `hosts: localhost` for boards connected to the runner.
+- A device list can follow an Ansible inventory in a Git repository, with **Follow a Git repository…** on its page. Addresses, credentials and updates work as they do for [playbooks](#following-a-git-repository).
+  - Agartha reads the inventory file and the folders `group_vars` and `host_vars` next to it. It leaves out passwords and what Ansible Vault encrypted, and doesn't run inventory scripts or plugins.
+  - The devices can only be changed in Git then. The runner, the trusted SSH keys and the sharing stay in Agartha. A device keeps its trusted keys unless its address changes, and new ones have to be trusted before playbooks can use them.
+  - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
 
 ### Options of playbook runs

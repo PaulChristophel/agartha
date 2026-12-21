@@ -15,7 +15,9 @@ import (
 
 // Parse reads an Ansible inventory: an INI file, a YAML file, or what "ansible-inventory --list"
 // prints. It also tells what it left out or changed.
-func Parse(text string) (model.DeviceList, []string, error) {
+func Parse(text string) (model.DeviceList, []string, error) { return parse(text, nil) }
+
+func parse(text string, more func(*parser) error) (model.DeviceList, []string, error) {
 	p := &parser{devices: map[string]*model.Device{}, groups: map[string]*model.DeviceGroup{}, warnings: []string{}}
 	var document yaml.Node
 	err := yaml.Unmarshal([]byte(text), &document)
@@ -29,6 +31,9 @@ func Parse(text string) (model.DeviceList, []string, error) {
 		return model.DeviceList{}, nil, fmt.Errorf("the file is not valid YAML: %w", err)
 	default:
 		err = p.ini(text)
+	}
+	if err == nil && more != nil {
+		err = more(p)
 	}
 	if err != nil {
 		return model.DeviceList{}, nil, err
@@ -461,6 +466,9 @@ func expand(pattern string) ([]string, int, error) {
 	for {
 		match := span.FindStringSubmatchIndex(names[0])
 		if match == nil {
+			if strings.Count(pattern, "[") != strings.Count(pattern, "]") {
+				return nil, 0, fmt.Errorf("a bracket is missing in %q", pattern)
+			}
 			return names, at, nil
 		}
 		parts := span.FindStringSubmatch(names[0])

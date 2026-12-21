@@ -12,7 +12,9 @@ type PlaybookSource struct {
 	Folder string `gorm:"type:text;not null;default:''"`
 	// Entry is the path of the playbook in the folder.
 	Entry string `gorm:"type:text;not null"`
-	// CredentialID is the access token to use, which UserID must be allowed to use.
+	// HostKey is what an SSH server must identify itself with. HTTPS needs none.
+	HostKey string `gorm:"type:text;not null;default:''"`
+	// CredentialID is the access token or SSH key to use, which UserID must be allowed to use.
 	CredentialID *uint
 	// Automatic makes Agartha look for new commits on its own.
 	Automatic bool `gorm:"not null;default:false"`
