@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.46.0](https://github.com/PaulChristophel/agartha/compare/v0.45.0...v0.46.0) (2026-12-21)
+
+
+### Features
+
+* read Git repositories over SSH and keep device lists in Git ([c303c28](https://github.com/PaulChristophel/agartha/commit/c303c28da1f4d499b94112e8c9de3e8f3418388c))
+
+
+### Bug Fixes
+
+* let migrations wait longer for tables that are in use ([94c3b24](https://github.com/PaulChristophel/agartha/commit/94c3b24b8b0d0f30918a32f4bc2d305486995a7f))
+
 ## [0.45.0](https://github.com/PaulChristophel/agartha/compare/v0.44.0...v0.45.0) (2026-12-21)
 
 
