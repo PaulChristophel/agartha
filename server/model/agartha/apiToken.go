@@ -10,8 +10,9 @@ type APIToken struct {
 	User   AuthUser `gorm:"foreignKey:UserID;references:ID;constraint:OnDelete:CASCADE"`
 	Name   string   `gorm:"type:varchar(100);not null"`
 	// Prefix is the start of the token, so that users can tell their tokens apart.
-	Prefix     string     `gorm:"type:varchar(16);not null"`
-	Hash       string     `gorm:"type:char(64);not null;uniqueIndex"`
+	Prefix string `gorm:"type:varchar(16);not null"`
+	// bpchar is what PostgreSQL calls char. Gorm would change the column at every start otherwise.
+	Hash       string     `gorm:"type:bpchar(64);not null;uniqueIndex"`
 	CreatedAt  time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
 	LastUsedAt *time.Time `gorm:"type:timestamp with time zone"`
 	// ExpiresAt is empty for a token that doesn't expire.

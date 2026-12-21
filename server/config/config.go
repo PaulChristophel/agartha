@@ -51,6 +51,7 @@ func NewConfig() *Config {
 			IdleTimeout:       60 * time.Second,
 			ShutdownTimeout:   15 * time.Second,
 		},
+		Auth: AuthOptions{MaxFailedSignIns: 5},
 		LDAP: LDAPOptions{
 			Server:            "ldap.example.com",
 			User:              "user",

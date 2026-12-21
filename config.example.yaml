@@ -21,6 +21,10 @@ auth:
   # Signing out of Agartha also signs out of CAS or the OpenID Connect provider, and so possibly of
   # other applications.
   single_logout: false
+  # How many wrong passwords in a row are allowed for a name before each further attempt has to wait
+  # for up to a minute. 0 turns the limit off. Set http.trusted_proxies as well if a proxy is in
+  # front of Agartha, so that it can also limit single addresses.
+  max_failed_sign_ins: 5
 db:
   port: 5432
   host: psql.example.com

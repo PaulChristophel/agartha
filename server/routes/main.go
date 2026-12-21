@@ -69,23 +69,24 @@ import (
 )
 
 var (
-	router          *gin.Engine
-	saltDBTables    config.SaltDBTables
-	options         config.HTTPOptions
-	ldapOptions     config.LDAPOptions
-	casOptions      config.CASOptions
-	oidcOptions     config.OIDCOptions
-	singleLogout    bool
-	saltOptions     config.SaltOptions
-	playbookOptions config.PlaybookOptions
-	authMethods     []string
-	notifyOptions   config.NotificationOptions
-	tokenOptions    config.APITokenOptions
-	credentialBox   *storedcredentials.Box
-	runService      *jobruns.Service
-	playbookSyncer  *playbooks.Syncer
-	inventorySyncer *inventories.Syncer
-	log             *zap.Logger
+	router           *gin.Engine
+	saltDBTables     config.SaltDBTables
+	options          config.HTTPOptions
+	ldapOptions      config.LDAPOptions
+	casOptions       config.CASOptions
+	oidcOptions      config.OIDCOptions
+	singleLogout     bool
+	maxFailedSignIns int
+	saltOptions      config.SaltOptions
+	playbookOptions  config.PlaybookOptions
+	authMethods      []string
+	notifyOptions    config.NotificationOptions
+	tokenOptions     config.APITokenOptions
+	credentialBox    *storedcredentials.Box
+	runService       *jobruns.Service
+	playbookSyncer   *playbooks.Syncer
+	inventorySyncer  *inventories.Syncer
+	log              *zap.Logger
 )
 
 func Router(frontend embed.FS, agarthaOptions config.Config) error {
@@ -94,6 +95,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	casOptions = agarthaOptions.CAS
 	oidcOptions = agarthaOptions.OIDC
 	singleLogout = agarthaOptions.Auth.SingleLogout
+	maxFailedSignIns = agarthaOptions.Auth.MaxFailedSignIns
 	saltOptions = agarthaOptions.Salt
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
@@ -271,6 +273,7 @@ func addServerRoutes(router *gin.Engine) {
 	authRoute := router.Group("/auth", audit.Log(db.DB))
 	auth.SetOptions([]byte(options.Secret), authMethods, ldapOptions, casOptions, options.CookieSecure)
 	auth.SetSSOOptions(oidcOptions, singleLogout)
+	auth.SetSignInLimit(maxFailedSignIns, len(options.TrustedProxies) > 0)
 	auth.AddRoutes(authRoute, router.Group("", audit.Log(db.DB)))
 	auth.AddSessionRoutes(authRoute.Group(
 		"",
