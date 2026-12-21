@@ -1,6 +1,7 @@
 package saltMinion
 
 import (
+	parser "github.com/google/uuid"
 	"net/http"
 
 	// "strings"
@@ -40,6 +41,11 @@ func GetSaltMinionUUID(c *gin.Context) {
 	if uuid == "" {
 		log.Error("No uuid provided", zap.String("uuid", uuid))
 		httputil.NewError(c, http.StatusNotFound, "uuid required.")
+		return
+	}
+
+	if _, err := parser.Parse(uuid); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The uuid is not valid.")
 		return
 	}
 

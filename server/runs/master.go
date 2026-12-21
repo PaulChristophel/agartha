@@ -27,6 +27,8 @@ var (
 	stopSource string
 	//go:embed master/reporter.py
 	reporterSource string
+	//go:embed master/agartha_salt.py
+	connectionSource string
 	//go:embed master/agartha_progress.py
 	progressSource string
 )
@@ -72,7 +74,7 @@ func programInput(playbook playbooks.Detail, job model.PlaybookJob, inventory ma
 		"inventory":    inventory,
 		"requirements": requirements,
 		"entry":        "playbook.yml", "content": playbook.Content, "archive": nil,
-		"files": map[string]string{"reporter.py": reporterSource, "agartha_progress.py": progressSource},
+		"files": map[string]string{"reporter.py": reporterSource, "agartha_progress.py": progressSource, "agartha_salt.py": connectionSource},
 	}
 	if len(playbook.Archive) > 0 {
 		input["entry"], input["content"], input["archive"] = playbook.Entry, "", playbook.Archive
@@ -115,7 +117,7 @@ func masterInventory(minions, groups []string, ansible *model.InventoryAnsible) 
 			addGroup(children, group, minions, hosts)
 		}
 	}
-	variables["ansible_connection"] = "community.general.saltstack"
+	variables["ansible_connection"] = "agartha_salt"
 	return map[string]any{"all": map[string]any{
 		"hosts":    hosts,
 		"vars":     variables,

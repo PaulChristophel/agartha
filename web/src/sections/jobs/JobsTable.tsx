@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
 import Paper from '@mui/material/Paper';
 import TableRow from '@mui/material/TableRow';
@@ -13,6 +14,8 @@ import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import Row from './Row.tsx';
 
@@ -72,7 +75,7 @@ const JobsTable: React.FC<JobsTableProps> = ({ queryParams, setLimit, setPage, s
   );
 
   if (isLoading) return <CircularProgress color="success" />;
-  if (error) return <div>Error: {error.message}</div>;
+  if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
 
   return (
     <Box>

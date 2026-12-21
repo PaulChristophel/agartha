@@ -1,12 +1,14 @@
 import { Link, useParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useSaltEvent from 'src/hooks/saltEvent/useSaltEvent.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { formatPayload } from 'src/utils/saltOutput.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
@@ -43,7 +45,7 @@ export default function EventDetailsView() {
   }
 
   if (error) {
-    return <div>Error: {error.message}</div>;
+    return <Alert severity="error">{errorMessage(error)}</Alert>;
   }
 
   return (

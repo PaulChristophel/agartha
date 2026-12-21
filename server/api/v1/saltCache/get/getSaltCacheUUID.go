@@ -1,6 +1,7 @@
 package saltCache
 
 import (
+	parser "github.com/google/uuid"
 	"net/http"
 
 	// "strings"
@@ -43,8 +44,13 @@ func GetSaltCacheUUID(c *gin.Context) {
 		return
 	}
 
+	if _, err := parser.Parse(uuid); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The uuid is not valid.")
+		return
+	}
+
 	// Find the saltCache with the given UUID
-	if err := db.Where("id = ?", uuid).Find(&saltCache).Find(&saltCache).Error; err != nil {
+	if err := db.Where("id = ?", uuid).Find(&saltCache).Error; err != nil {
 		log.Error("Failed to fetch salt cache data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt cache data.")
 		return

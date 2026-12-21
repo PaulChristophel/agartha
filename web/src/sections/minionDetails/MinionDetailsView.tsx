@@ -6,6 +6,7 @@ import Fab from '@mui/material/Fab';
 import Tab from '@mui/material/Tab';
 import Grid from '@mui/material/Grid';
 import Tabs from '@mui/material/Tabs';
+import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
 import RedoIcon from '@mui/icons-material/Redo';
@@ -15,6 +16,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import useSaltMinionID from 'src/hooks/saltMinion/useSaltMinionID.ts';
 import useCachePaginated from 'src/hooks/saltCache/useCachePaginated.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { apiClient as axios } from 'src/api/client.ts';
 
@@ -57,7 +60,12 @@ const MinionDetailsView: React.FC = () => {
     useCachePaginated(oldBankQueryParams);
   const { caches: newCacheCaches, isLoading: isLoadingNewCacheCaches } =
     useCachePaginated(newCacheQueryParams);
-  const { grains, pillar, isLoading: isLoadingMinionData } = useSaltMinionID(minionID || '');
+  const {
+    grains,
+    pillar,
+    isLoading: isLoadingMinionData,
+    error: minionError,
+  } = useSaltMinionID(minionID || '');
 
   const minionData = useMemo(() => ({ grains, pillar }), [grains, pillar]);
 
@@ -194,8 +202,9 @@ const MinionDetailsView: React.FC = () => {
           }}
         >
           <>
+            {minionError && <Alert severity="warning">{errorMessage(minionError)}</Alert>}
             <Paper sx={{ padding: 2, marginBottom: 2 }}>
-              <CommonDetails grainData={grains} />
+              <CommonDetails minion={minionID || ''} grainData={grains} />
             </Paper>
             <Paper sx={{ padding: 2, marginBottom: 2 }}>
               <NetworkDetails grainData={grains} />

@@ -41,10 +41,11 @@ interface GrainData {
 }
 
 interface CommonDetailsProps {
+  minion: string;
   grainData: GrainData | null; // Allow for null initially
 }
 
-const CommonDetails: React.FC<CommonDetailsProps> = ({ grainData }) => {
+const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
   const [tabValue, setTabValue] = useState(0);
   const [tabs, setTabs] = useState<{ label: string; key: string }[]>([
     { label: 'Common', key: 'common' },
@@ -66,18 +67,14 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ grainData }) => {
     setTabValue(newValue);
   };
 
-  const {
-    alterTime,
-    success,
-    isLoading: isHighStateLoading,
-  } = useHighState(grainData?.id || '', false, false);
+  const { alterTime, success, isLoading: isHighStateLoading } = useHighState(minion, false, false);
 
   const queryParams = useMemo(
     () => ({
-      id: grainData?.id || '',
+      id: minion,
       load_return: true,
     }),
-    [grainData?.id]
+    [minion]
   );
 
   const { returns, isLoading, error } = useReturnPaginated(queryParams, 1, 1);

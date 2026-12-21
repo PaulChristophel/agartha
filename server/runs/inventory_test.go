@@ -169,6 +169,6 @@ func TestInventoriesForAnsible(t *testing.T) {
 
 	master, err := json.Marshal(masterInventory([]string{"db1", "web1"}, []string{"chosen"}, ansible))
 	require.NoError(t, err)
-	require.JSONEq(t, `{"all":{"hosts":{"db1":{},"web1":{}},"vars":{"port":80,"ansible_connection":"community.general.saltstack"},"children":{
+	require.JSONEq(t, `{"all":{"hosts":{"db1":{},"web1":{}},"vars":{"port":80,"ansible_connection":"agartha_salt"},"children":{
 		"web":{"hosts":{"web1":{}},"vars":{"role":"web"}},"db":{"hosts":{"db1":{}}},"chosen":{"hosts":{"db1":{},"web1":{}},"vars":{"a":1}}}}}`, string(master))
 }
