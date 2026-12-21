@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.50.0](https://github.com/PaulChristophel/agartha/compare/v0.49.1...v0.50.0) (2026-12-21)
+
+
+### Features
+
+* slow down guessing passwords at sign-in ([fe67746](https://github.com/PaulChristophel/agartha/commit/fe6774624d18dbd4f5a00c60819ed192b686d730))
+* slow down guessing passwords at sign-in ([0e81919](https://github.com/PaulChristophel/agartha/commit/0e81919da4561c4c2bedb12cdeb5f927d517d6f4))
+
+
+### Bug Fixes
+
+* stop changing the api_tokens table at every start ([457722d](https://github.com/PaulChristophel/agartha/commit/457722d53f0faa4245166eceb7f1414308744f05))
+
 ## [0.49.1](https://github.com/PaulChristophel/agartha/compare/v0.49.0...v0.49.1) (2026-12-21)
 
 
