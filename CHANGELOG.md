@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.51.0](https://github.com/PaulChristophel/agartha/compare/v0.50.0...v0.51.0) (2026-12-21)
+
+
+### Features
+
+* explain Agartha on a help page ([0aa4ffc](https://github.com/PaulChristophel/agartha/commit/0aa4ffc7b9f28aa239eea6acd0f036833cd3766a))
+* explain Agartha on a help page ([bb727de](https://github.com/PaulChristophel/agartha/commit/bb727de2f36e441292c590b09ad503761bcad245))
+
 ## [0.50.0](https://github.com/PaulChristophel/agartha/compare/v0.49.1...v0.50.0) (2026-12-21)
 
 
