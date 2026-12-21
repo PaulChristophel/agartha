@@ -47,7 +47,7 @@ func (s *Service) receive(ctx context.Context, run *model.JobRun) (string, error
 				continue
 			}
 			if !same {
-				return fmt.Sprintf("Step %d set different values for %s on its minions, so it isn't clear which one to use.", step.Step+1, question.Variable), nil
+				return fmt.Sprintf("Step %d set different values for %s on its hosts, so it isn't clear which one to use.", step.Step+1, question.Variable), nil
 			}
 			if value, problem = accept(question, value); problem != "" {
 				return fmt.Sprintf("The value that step %d set for %s can't be used: %s", step.Step+1, question.Variable, problem), nil
@@ -131,12 +131,14 @@ func hasTemplate(value any) bool {
 	return false
 }
 
-// statOf finds what the playbook of a job set for a variable, and whether all minions agree on it.
+// statOf finds what the playbook of a job set for a variable, and whether all its hosts agree on it.
 func statOf(results []result, name string) (value any, found, same bool) {
 	for _, item := range results {
-		set, ok := stats(output(item.Return.Data))[name]
+		set, ok, agreed := statIn(output(item.Return.Data), name)
 		switch {
 		case !ok:
+		case !agreed:
+			return nil, true, false
 		case !found:
 			value, found = set, true
 		case !reflect.DeepEqual(value, set):
@@ -176,31 +178,41 @@ func normal(fields map[string]any) map[string]any {
 	return plain
 }
 
-// stats returns what set_stats kept for the whole run. Minions run Ansible without its summary, so
-// that their values come from the tasks.
-func stats(printed map[string]any) map[string]any {
-	if summary := object(printed["global_custom_stats"]); len(summary) > 0 {
-		return summary
-	}
-	kept := map[string]any{}
-	keep := func(answer any) {
-		set := object(object(answer)["ansible_stats"])
-		if perHost, _ := set["per_host"].(bool); !perHost {
-			maps.Copy(kept, object(set["data"]))
-		}
-	}
+// statIn finds the last value that set_stats kept for a variable, and whether all hosts of that task
+// agree on it. Ansible's own summary would add up the numbers of the hosts and join their texts, even
+// if they are the same.
+func statIn(printed map[string]any, name string) (value any, found, same bool) {
+	same = true
 	plays, _ := printed["plays"].([]any)
 	for _, play := range plays {
 		tasks, _ := object(play)["tasks"].([]any)
 		for _, task := range tasks {
+			set := []any{}
 			for _, answer := range object(object(task)["hosts"]) {
-				keep(answer)
-				items, _ := object(answer)["results"].([]any)
-				for _, item := range items {
-					keep(item)
+				if kept, ok := keptBy(answer, name); ok {
+					set = append(set, kept)
 				}
+			}
+			if len(set) > 0 {
+				value, found = set[0], true
+				same = !slices.ContainsFunc(set, func(other any) bool { return !reflect.DeepEqual(set[0], other) })
 			}
 		}
 	}
-	return kept
+	return value, found, same
+}
+
+// keptBy reads the result of a task on a host. In a loop, the last item wins.
+func keptBy(answer any, name string) (value any, found bool) {
+	items, _ := object(answer)["results"].([]any)
+	for _, item := range append([]any{answer}, items...) {
+		set := object(object(item)["ansible_stats"])
+		if perHost, _ := set["per_host"].(bool); perHost {
+			continue
+		}
+		if kept, ok := object(set["data"])[name]; ok {
+			value, found = kept, true
+		}
+	}
+	return value, found
 }
