@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.49.1](https://github.com/PaulChristophel/agartha/compare/v0.49.0...v0.49.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* accept 7 for Sunday in schedules and drop outdated syncs ([6cf41f4](https://github.com/PaulChristophel/agartha/commit/6cf41f411bce025ae7af7401bcb812785f45f055))
+* copy and fetch files correctly in playbooks from the Salt master ([7831219](https://github.com/PaulChristophel/agartha/commit/7831219e0bb70fe851d2a5c7bb9b95d000776153))
+* keep the pages working when a minion has no highstate ([ffd0993](https://github.com/PaulChristophel/agartha/commit/ffd0993ab8d2ceae4292e6f807b5c8312be6f5cf))
+* repair file copies in playbooks, stuck pages and unclear errors ([5013d95](https://github.com/PaulChristophel/agartha/commit/5013d95f66347612e742437c7f3db09840db6d4b))
+
 ## [0.49.0](https://github.com/PaulChristophel/agartha/compare/v0.48.0...v0.49.0) (2026-12-21)
 
 
