@@ -28,7 +28,7 @@ const maxCredentials = 100
 type Credential struct {
 	ID          uint   `json:"id"`
 	Name        string `json:"name" example:"Web vault"`
-	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,git_token"`
+	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token"`
 	Description string `json:"description"`
 	Username    string `json:"username"`
 	// Variables are the names of the variables that the credential sets.
@@ -45,9 +45,9 @@ type Credential struct {
 // Input creates or changes a credential. Without a secret, a change keeps the stored one.
 type Input struct {
 	Name        string `json:"name"`
-	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,git_token"`
+	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token"`
 	Description string `json:"description"`
-	// Username goes with SSH keys, for Ansible's SSH connections, and with Git tokens.
+	// Username goes with SSH keys, for Ansible's SSH connections, with device logins and with Git tokens.
 	Username string `json:"username"`
 	// Variable names the variable that a Git token sets. Its username goes in <variable>_username.
 	Variable string `json:"variable" example:"git_token"`
@@ -330,7 +330,7 @@ func (h handler) read(c *gin.Context) (model.AuthUser, Input, bool) {
 
 // apply checks the input and puts it in the credential, with the secret encrypted.
 func (h handler) apply(c *gin.Context, credential *model.Credential, input Input) bool {
-	if input.Kind != model.CredentialSSHKey && input.Kind != model.CredentialGitToken {
+	if !slices.Contains([]string{model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken}, input.Kind) {
 		input.Username = ""
 	}
 	if input.Kind == model.CredentialGitToken && input.Variable == "" {

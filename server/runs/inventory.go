@@ -25,9 +25,16 @@ func ResolveTarget(ctx context.Context, database *gorm.DB, user model.AuthUser, 
 	if playbook != nil {
 		tgt, tgtType = &playbook.Tgt, &playbook.TgtType
 	}
+	if playbook != nil {
+		playbook.Devices = nil
+	}
 	if *tgtType != model.TargetInventory || (playbook == nil && !targeted(*command)) {
+		if playbook != nil && playbook.Place == model.OnRunner {
+			return "A run from a runner needs an inventory that lists devices.", nil
+		}
 		return "", nil
 	}
+	onRunner := playbook != nil && playbook.Place == model.OnRunner
 	missing := "The inventory was deleted or isn't shared any more."
 	id, err := strconv.ParseUint(*tgt, 10, 63)
 	if err != nil {
@@ -43,6 +50,19 @@ func ResolveTarget(ctx context.Context, database *gorm.DB, user model.AuthUser, 
 	}
 	if problem := start.refuse(user.ID, inventory.UserID, inventory.EditedByID, "the inventory "+inventory.Name); problem != "" {
 		return strings.ToUpper(problem[:1]) + problem[1:], nil
+	}
+	switch {
+	case inventory.TgtType != model.TargetDevices && onRunner:
+		return "The inventory " + inventory.Name + " lists no devices, so it can't be used from a runner.", nil
+	case inventory.TgtType != model.TargetDevices:
+	case !onRunner:
+		return "The inventory " + inventory.Name + " lists devices without a minion. Only playbooks from a runner can use it.", nil
+	case inventory.Devices == nil:
+		return "The inventory " + inventory.Name + " is empty.", nil
+	default:
+		// The target stays, so that the history shows it and the job can be started again.
+		playbook.Devices = &model.DeviceTarget{Runner: inventory.Tgt, List: *inventory.Devices}
+		return "", nil
 	}
 	*tgt, *tgtType = inventory.Tgt, inventory.TgtType
 	return "", nil

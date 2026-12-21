@@ -101,6 +101,29 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 - Inventories can be shared with everyone or with [teams](#teams). Scheduled jobs may only use the owner's own ones, because someone else could otherwise choose where they run.
 - Jobs whose inventory was deleted don't run.
 
+### Devices without a minion
+
+Ansible can manage what can't run a Salt minion, such as Raspberry Pis, network gear or small Linux boards. Agartha doesn't connect to such devices itself, and neither does the Salt master. A **runner** does: an ordinary Salt minion with Ansible and network access to the devices.
+
+1. Set up a Linux machine or container with a Salt minion and Ansible near the devices. It also needs the OpenSSH client and, with ansible-core before 2.19, `sshpass` for sign-ins with a password.
+2. On the Inventories page, choose **New device list**. Enter the minion ID of the runner and add the devices, or import an Ansible inventory (INI, YAML or JSON), such as one from Ansible Tower. Passwords aren't imported.
+3. Create a credential for the sign-in: an SSH private key, or a **Device login** with a user, a password and optionally another password for sudo.
+4. **Test connection** shows which devices the runner reaches, and the fingerprints of their SSH keys. Trust the keys, and test again.
+5. Run a playbook with **From a runner, on devices**. This also works in saved jobs, schedules, webhooks and rollouts. **Limit** takes an Ansible host pattern to use only some of the devices.
+
+Good to know:
+
+- Ansible refuses devices whose SSH key isn't trusted, or that show another key than the trusted one, and sends them no password. It also trusts the keys in `/etc/ssh/ssh_known_hosts` on the runner. The variable `ansible_host_key_checking: false` turns the check off for a device or group.
+- Users need Salt's permission for `test.ping` and `cmd.run_all` on the runner. With credentials they also need `saltutil.refresh_pillar`, `state.single` and `file.remove` there.
+- Whoever may run commands on a runner can read the credentials that are used on it. Give every group its own runner, so that groups can't reach each other's devices.
+- Most Ansible modules need Python on the device. The `raw` module works without it.
+- Boards without SSH, such as an Arduino, are updated through the computer that they are connected to. Add that computer as a device, or use `hosts: localhost` for boards connected to the runner.
+- Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+
+### Options of playbook runs
+
+Playbooks from the Salt master or a runner take the number of **forks** (how many hosts Ansible works on at once) and the **verbosity** of the output. **Show what changed in files** lists those lines in the job, including any passwords in them.
+
 ### Rollouts
 
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.

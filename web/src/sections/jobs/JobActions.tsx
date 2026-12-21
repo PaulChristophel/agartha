@@ -8,7 +8,7 @@ import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 import { findRun, type Run, startRun } from 'src/hooks/runs/useRuns.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
-import { masterRunOf, unsuccessfulHosts } from 'src/utils/playbookOutput.ts';
+import { masterRunOf, runnerRunOf, unsuccessfulHosts } from 'src/utils/playbookOutput.ts';
 
 import { runPath } from '../run/form.ts';
 import { start } from '../playbooks/salt.ts';
@@ -31,7 +31,10 @@ async function startRetry(
   if (run?.playbook) {
     const started = await startRun({
       name: run.name,
-      playbook: { ...run.playbook, tgt, tgtType: 'list' },
+      playbook:
+        run.playbook.place === 'runner'
+          ? { ...run.playbook, limit: tgt }
+          : { ...run.playbook, tgt, tgtType: 'list' },
     });
     if (!started.jid) throw new Error(started.message || 'The playbook did not start.');
     return { jid: started.jid, onMaster: started.on_master, submittedAt };
@@ -48,10 +51,14 @@ export default function JobActions({ job }: { job: JobDetails }) {
   const [saving, setSaving] = useState(false);
   // The minions to ask stay the same while the dialog is open, even if some answer meanwhile.
   const [stopping, setStopping] = useState<string[]>();
-  const command = commandFromLoad(job.load);
+  // Only Agartha can run a playbook on devices again, because Salt doesn’t keep its credentials.
+  const runnerRun = runnerRunOf(job.load);
+  const command = runnerRun ? null : commandFromLoad(job.load);
   const masterRun = masterRunOf(job.returns[0]?.return);
   const playbook =
-    command?.fun === 'ansible.playbooks' ? playbookFromPath(command.args[0]) : masterRun;
+    command?.fun === 'ansible.playbooks'
+      ? playbookFromPath(command.args[0])
+      : (runnerRun?.playbook ?? masterRun);
   // Playbooks that Agartha started run again in the same way, which copies their files first.
   const { data: run } = useQuery({
     queryKey: ['runs', 'jid', job.jid],
@@ -69,7 +76,9 @@ export default function JobActions({ job }: { job: JobDetails }) {
   // A playbook on the master reaches the minions through Ansible, whose recap names the failures.
   let unsuccessful: string[] = [];
   if (masterRun) unsuccessful = run?.playbook ? unsuccessfulHosts(masterRun) : [];
-  else if (command) unsuccessful = unsuccessfulMinions(job);
+  else if (runnerRun && run?.playbook) {
+    unsuccessful = unsuccessfulHosts({ result: job.returns[0]?.return });
+  } else if (command) unsuccessful = unsuccessfulMinions(job);
   return (
     <Stack spacing={1}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
@@ -83,7 +92,7 @@ export default function JobActions({ job }: { job: JobDetails }) {
           >
             {retry.isPending
               ? 'Starting…'
-              : `Retry on ${plural(unsuccessful.length, masterRun ? 'failed host' : 'unsuccessful minion')}`}
+              : `Retry on ${plural(unsuccessful.length, masterRun || runnerRun ? 'failed host' : 'unsuccessful minion')}`}
           </Button>
         )}
         {command && (

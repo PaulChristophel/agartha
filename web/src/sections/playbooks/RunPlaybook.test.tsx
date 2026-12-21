@@ -12,12 +12,17 @@ const mocks = vi.hoisted(() => ({
   access: undefined as { master_commands: boolean } | undefined,
   startRun: vi.fn(),
   credentialsOn: false,
+  inventories: [] as object[],
 }));
 vi.mock('src/api/saltAccess.ts', () => ({ useSaltAccess: () => mocks.access }));
 vi.mock('src/api/preferences.ts', () => ({
   usePreferences: () => ({ target: 'web1', target_type: 'glob' }),
 }));
 vi.mock('src/hooks/runs/useRuns.ts', () => ({ startRun: mocks.startRun }));
+vi.mock('src/hooks/inventories/useInventories.ts', async (original) => ({
+  ...(await original<object>()),
+  useInventories: () => ({ data: mocks.inventories, isPending: false }),
+}));
 vi.mock('./CapableMinions.tsx', () => ({ default: () => null }));
 vi.mock('src/hooks/credentials/useCredentials.ts', () => ({
   useCredentialStatus: () => ({ data: mocks.credentialsOn }),
@@ -52,6 +57,7 @@ describe('RunPlaybook', () => {
     cleanup();
     vi.clearAllMocks();
     mocks.credentialsOn = false;
+    mocks.inventories = [];
   });
 
   it.each([undefined, { master_commands: false }])(
@@ -79,6 +85,34 @@ describe('RunPlaybook', () => {
     expect(screen.getByText(/someone wrote this playbook/)).toBeInTheDocument();
   });
 
+  it('runs on devices from their runner without access to the master', async () => {
+    mocks.access = { master_commands: false };
+    mocks.inventories = [
+      { id: 4, name: 'Web', tgt: 'web*', tgtType: 'glob' },
+      { id: 5, name: 'Lobby', tgt: 'runner1', tgtType: 'devices', device_count: 2 },
+    ];
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByLabelText('Run Ansible'));
+    expect(screen.queryByRole('option', { name: 'From the Salt master' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'From a runner, on devices' }));
+    // The target for minions is none for devices.
+    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+    await user.click(screen.getByLabelText('Device list'));
+    expect(screen.queryByRole('option', { name: 'Web' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Lobby' }));
+    expect(screen.getByText('2 devices, reached from runner1')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Limit'), 'pi1');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[0][0].playbook).toMatchObject({
+      place: 'runner',
+      tgt: '5',
+      tgtType: 'inventory',
+      groups: [],
+      limit: 'pi1',
+    });
+  });
+
   it('fills in a saved run', async () => {
     mocks.access = { master_commands: true };
     const saved = {
@@ -101,6 +135,7 @@ describe('RunPlaybook', () => {
     expect(mocks.startRun.mock.calls[0][0].playbook).toEqual({
       ...saved,
       version: 1,
+      limit: '',
       diff: false,
       forks: 20,
       verbosity: 2,

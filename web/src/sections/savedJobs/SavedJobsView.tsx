@@ -76,7 +76,9 @@ function describeJob(
     `${names.get(playbook.playbook_id) ?? `Playbook ${playbook.playbook_id}`},`,
     playbook.version ? `version ${playbook.version},` : 'latest version,',
     `on ${playbook.tgtType === 'glob' ? '' : `${playbook.tgtType} `}${withInventoryName(playbook, inventories).tgt}`,
+    ...(playbook.limit ? [`limited to ${playbook.limit}`] : []),
     ...(playbook.place === 'master' ? ['from the Salt master'] : []),
+    ...(playbook.place === 'runner' ? ['from its runner'] : []),
     ...(playbook.check ? ['(check only)'] : []),
   ].join(' ');
 }

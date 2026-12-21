@@ -19,6 +19,8 @@ type JobCommand struct {
 const (
 	OnMinions = "minions"
 	OnMaster  = "master"
+	// OnRunner is a minion that reaches devices without a minion, which an inventory lists.
+	OnRunner = "runner"
 )
 
 // PlaybookJob is a stored playbook with everything that is chosen to run it.
@@ -26,8 +28,9 @@ type PlaybookJob struct {
 	PlaybookID uint `json:"playbook_id" example:"12"`
 	// Version is 0 for the latest one at the time of the run.
 	Version int `json:"version" example:"3"`
-	// Place is where Ansible runs: on each of the minions, or on the Salt master.
-	Place   string `json:"place" example:"minions" enums:"minions,master"`
+	// Place is where Ansible runs: on each of the minions, on the Salt master, or on the runner of an
+	// inventory that lists devices.
+	Place   string `json:"place" example:"minions" enums:"minions,master,runner"`
 	Tgt     string `json:"tgt" example:"web*"`
 	TgtType string `json:"tgtType" example:"glob"`
 	// Groups are the inventory groups that the minions belong to.
@@ -35,16 +38,30 @@ type PlaybookJob struct {
 	Variables map[string]any `json:"variables" swaggertype:"object"`
 	Tags      string         `json:"tags"`
 	SkipTags  string         `json:"skipTags"`
+	// Limit is an Ansible host pattern that narrows down the devices of a run from a runner.
+	Limit string `json:"limit,omitempty" example:"displays"`
 	// Check shows what would change without changing it.
 	Check bool `json:"check"`
 	// Diff shows what changed in files. Checks always do that.
 	Diff bool `json:"diff,omitempty"`
-	// Forks is how many minions a run from the master works on at once, or 0 for Ansible's default.
+	// Forks is how many hosts a run from the master or a runner works on at once, or 0 for Ansible's default.
 	Forks int `json:"forks,omitempty" example:"20"`
-	// Verbosity is how many times -v is given to a run from the master.
+	// Verbosity is how many times -v is given to a run from the master or a runner.
 	Verbosity int `json:"verbosity,omitempty" example:"1"`
 	// Credentials are the IDs of the credentials that Ansible gets.
 	Credentials []uint `json:"credentials"`
+	// Devices are what a run from a runner works on. Agartha fills them in when the job starts.
+	Devices *DeviceTarget `json:"devices,omitempty" swaggerignore:"true"`
+}
+
+// WithoutDevices returns the job as the history keeps and shows it.
+func (j *PlaybookJob) WithoutDevices() *PlaybookJob {
+	if j == nil || j.Devices == nil {
+		return j
+	}
+	short := *j
+	short.Devices = nil
+	return &short
 }
 
 // RolloutStep runs another saved job once the step before it succeeded on all minions.

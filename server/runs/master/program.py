@@ -1,10 +1,11 @@
-"""Runs a playbook on the Salt master.
+"""Runs a playbook on the Salt master, or on a minion that is the runner of devices.
 
-The argument is the ID of the run. The rest comes as JSON on stdin, so that no shell ever reads what
-users enter. It works in a temporary folder, because the disk of the master may not last.
+The arguments are the ID of the run and the place, master or runner. The rest comes as
+JSON on stdin, so that no shell ever reads what users enter. It works in a temporary folder, because the disk of the master may not last.
 """
 
 import base64
+import concurrent.futures
 import io
 import json
 import locale
@@ -18,6 +19,13 @@ import zipfile
 
 # How long Ansible may take to stop before it is killed, in seconds.
 PATIENCE = 15
+
+# How long a device may take to show its SSH keys, in seconds, and how many are asked at once.
+SCAN_TIME = 10
+SCANS = 32
+
+ON_RUNNER = sys.argv[2:] == ["runner"]
+PLACE = "runner" if ON_RUNNER else "Salt master"
 
 current = None
 
@@ -70,7 +78,7 @@ for name in ("C.UTF-8", "en_US.UTF-8"):
     os.environ["LC_ALL"] = name
     break
 else:
-    fail("The Salt master has no UTF-8 locale, which Ansible needs. Install C.UTF-8 or en_US.UTF-8 there.")
+    fail("The " + PLACE + " has no UTF-8 locale, which Ansible needs. Install C.UTF-8 or en_US.UTF-8 there.")
 
 # Where the database of Agartha is in the master configuration: an explicit agartha.db section, or
 # the settings of a PostgreSQL returner or cache that writes to it.
@@ -142,7 +150,65 @@ def take_credentials(delivery):
         fail("The Salt master can\u2019t decrypt the credentials: agartha.delivery_key in its configuration must be the same as credentials.delivery_key of Agartha.")
 
 
-job = json.load(sys.stdin)
+def take_files(folder):
+    """Reads the credentials that Salt wrote on the runner, and deletes them."""
+    secrets = {}
+    try:
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as file:
+                secrets[name] = file.read()
+    except OSError as error:
+        fail("The runner can\u2019t read the credentials: " + str(error))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return secrets
+
+
+def ssh_devices(inventory):
+    """Returns the address and the port of each device that Ansible reaches through SSH, as Ansible
+    works them out from the variables of devices and groups."""
+    status, output = run(
+        ["ansible-inventory", "--inventory", inventory, "--list"], stdout=subprocess.PIPE, encoding="utf-8"
+    )
+    if status:
+        fail("Ansible can\u2019t read the inventory.")
+    found = {}
+    listed = json.loads(output)
+    variables = listed["_meta"]["hostvars"]
+    names = {name for group in listed.values() for name in group.get("hosts", [])}
+    for name in names | set(variables):
+        values = variables.get(name, {})
+        if values.get("ansible_connection", "ssh") not in ("ssh", "smart", "paramiko", "paramiko_ssh"):
+            continue
+        address = str(values.get("ansible_host") or values.get("ansible_ssh_host") or name)
+        port = str(values.get("ansible_port") or values.get("ansible_ssh_port") or 22)
+        # A dash at the start would be an option. Braces are a template, which only a play fills in.
+        if port.isdigit() and "{" not in address and not address.startswith("-"):
+            found[name] = (address, port)
+    return found
+
+
+def scan(device):
+    """Returns the SSH keys that a device shows."""
+    address, port = device
+    try:
+        output = subprocess.run(
+            ["ssh-keyscan", "-T", str(SCAN_TIME), "-p", port, address],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SCAN_TIME * 6,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    lines = [line.split() for line in output.splitlines() if not line.startswith("#")]
+    return sorted({" ".join(words[1:3]) for words in lines if len(words) > 2})
+
+
+job = json.load(sys.stdin.buffer)
 os.umask(0o077)
 base = os.path.join(tempfile.gettempdir(), "agartha-" + sys.argv[1])
 project = os.path.join(base, "project")
@@ -157,9 +223,12 @@ try:
     else:
         with open(os.path.join(project, job["entry"]), "w", encoding="utf-8") as file:
             file.write(job["content"])
-    secrets = {}
+    secrets, login = {}, {}
     if job.get("credentials"):
-        for name, contents in take_credentials(job["credentials"]).items():
+        taken = take_files(job["credentials"]) if ON_RUNNER else take_credentials(job["credentials"])
+        if "login.json" in taken:
+            login = json.loads(taken.pop("login.json"))
+        for name, contents in taken.items():
             # The names come from Agartha, but a path must stay in the folder.
             secrets[name] = os.path.join(base, "secret-" + os.path.basename(name))
             with open(secrets[name], "w", encoding="utf-8") as file:
@@ -168,6 +237,12 @@ try:
             job["variables"]["agartha_ssh_key_file"] = secrets["key"]
             if job.get("user"):
                 job["variables"]["agartha_ssh_user"] = job["user"]
+                if ON_RUNNER:
+                    login.setdefault("ansible_user", job["user"])
+    if login:
+        # The inventory wins, so that some devices can have another user.
+        everyone = job["inventory"]["all"]["vars"]
+        job["inventory"]["all"]["vars"] = {**login, **everyone}
     for name in ("inventory", "variables"):
         with open(os.path.join(base, name + ".json"), "w", encoding="utf-8") as file:
             json.dump(job[name], file)
@@ -180,6 +255,28 @@ try:
         ANSIBLE_NOCOLOR="1",
         ANSIBLE_RETRY_FILES_ENABLED="0",
     )
+    if ON_RUNNER:
+        found = ssh_devices(os.path.join(base, "inventory.json"))
+        known = os.path.join(base, "known_hosts")
+        with open(known, "w", encoding="utf-8") as file:
+            for name, keys in job["host_keys"].items():
+                if name in found:
+                    address, port = found[name]
+                    label = address if port == "22" else f"[{address}]:{port}"
+                    file.writelines(f"{label} {key}\n" for key in keys)
+        # The default arguments of Ansible, and only the keys that someone trusted in Agartha or for all users of
+        # the runner. The variables ansible_ssh_common_args and ansible_ssh_extra_args still work.
+        os.environ["ANSIBLE_SSH_ARGS"] = (
+            "-C -o ControlMaster=auto -o ControlPersist=60s -o UserKnownHostsFile=" + known
+        )
+        os.environ["ANSIBLE_HOST_KEY_CHECKING"] = "1"
+        # The reporter needs Salt, which the Python of Ansible may not have.
+        os.environ["AGARTHA_PYTHON"] = next(
+            (path for path in ("/opt/saltstack/salt/bin/python3",) if os.path.exists(path)), ""
+        )
+        if job["test"]:
+            with concurrent.futures.ThreadPoolExecutor(SCANS) as pool:
+                scanned = dict(zip(found, pool.map(scan, found.values())))
     folder = os.path.dirname(job["entry"]) or "."
     for item in job["requirements"]:
         kind = item["type"]
@@ -211,7 +308,7 @@ try:
         # Only SSH connections read it. The user is a variable, since --user would also change
         # the user of the Salt connections to the minions.
         arguments += ["--private-key", secrets["key"]]
-    arguments += ["--" + name + "=" + job[name] for name in ("tags", "skip-tags") if job[name]]
+    arguments += ["--" + name + "=" + job[name] for name in ("tags", "skip-tags", "limit") if job[name]]
     if job["check"]:
         arguments += ["--check"]
     if job["diff"]:
@@ -222,7 +319,15 @@ try:
         # The standard output must stay JSON.
         os.environ["ANSIBLE_VERBOSE_TO_STDERR"] = "1"
         arguments += ["-" + "v" * job["verbosity"]]
-    status, _ = run(["ansible-playbook", *arguments, job["entry"]])
+    command = ["ansible-playbook", *arguments, job["entry"]]
+    if job.get("test"):
+        # The web pages compare the keys with those that are trusted.
+        _, output = run(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+        json.dump({"keys": scanned, "output": output}, sys.stdout)
+        # Devices that are out of reach are a result of the test, not a failure of it.
+        status = 0
+    else:
+        status, _ = run(command)
 except Stopped:
     end_current()
     fail("The playbook was stopped before it finished.")

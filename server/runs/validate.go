@@ -14,6 +14,8 @@ var (
 	tagList = regexp.MustCompile(`^(?:[\w.,][\w.,-]*)?$`)
 	// Groups become section names in an inventory file, and part of its name.
 	groupName = regexp.MustCompile(`^\w[\w.-]*$`)
+	// Host patterns of Ansible, without @, which would read a file, and without regular expressions.
+	limitPattern = regexp.MustCompile(`^[\w.,:*!&\[\]-]*$`)
 )
 
 const maxGroupsLength = 200
@@ -22,9 +24,11 @@ var targetTypes = []string{"glob", "pcre", "list", "grain", "grain_pcre", "pilla
 
 const (
 	maxCredentials = 10
-	// maxForks protects the master: each fork is a Python process of its own.
+	// maxForks protects the master and runners: each fork is a Python process of its own.
 	maxForks     = 100
 	maxVerbosity = 4
+	// maxLimit has room for the names of many hosts where a job failed.
+	maxLimit = 64 << 10
 )
 
 // ValidatePlaybook returns what is wrong with a playbook run, or an empty text.
@@ -34,8 +38,18 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 		return "A playbook is required."
 	case job.Version < 0:
 		return "The version must be a number, or 0 for the latest."
-	case job.Place != model.OnMinions && job.Place != model.OnMaster:
-		return "The place must be minions or master."
+	case job.Devices != nil:
+		return "Devices come from an inventory."
+	case !slices.Contains([]string{model.OnMinions, model.OnMaster, model.OnRunner}, job.Place):
+		return "The place must be minions, master or runner."
+	case job.Place == model.OnRunner && job.TgtType != model.TargetInventory:
+		return "A run from a runner needs an inventory that lists devices."
+	case job.Place == model.OnRunner && len(job.Groups) > 0:
+		return "The groups of devices come from their inventory."
+	case job.Place != model.OnRunner && job.Limit != "":
+		return "Only runs from a runner can have a limit."
+	case !limitPattern.MatchString(job.Limit) || len(job.Limit) > maxLimit:
+		return "The limit is no valid host pattern."
 	case strings.TrimSpace(job.Tgt) == "":
 		return "A target is required."
 	case !slices.Contains(targetTypes, job.TgtType):
@@ -50,9 +64,9 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 		return fmt.Sprintf("The forks must be between 1 and %d, or 0 for the default.", maxForks)
 	case job.Verbosity < 0 || job.Verbosity > maxVerbosity:
 		return fmt.Sprintf("The verbosity must be between 0 and %d.", maxVerbosity)
-	case job.Place != model.OnMaster && (job.Forks > 0 || job.Verbosity > 0):
+	case job.Place == model.OnMinions && (job.Forks > 0 || job.Verbosity > 0):
 		// Each minion runs the playbook on itself, and Salt can't read the output with details.
-		return "Forks and verbosity are only for runs from the Salt master."
+		return "Forks and verbosity are only for runs from the Salt master or a runner."
 	case len(job.Credentials) > maxCredentials:
 		return "A playbook can use at most 10 credentials."
 	}

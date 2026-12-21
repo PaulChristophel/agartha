@@ -19,6 +19,7 @@ import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCredentials.ts';
 import {
   INVENTORY,
+  listsDevices,
   useInventories,
   withInventoryName,
 } from 'src/hooks/inventories/useInventories.ts';
@@ -56,6 +57,12 @@ const MINION_HELP =
 const MASTER_HELP =
   'One Ansible on the Salt master reaches the minions through Salt, so it can coordinate steps between servers. The minions need Python, but neither Ansible nor SSH keys. Every task takes several Salt jobs, so this is slow for many minions. The fetch module doesn’t work.';
 
+const RUNNER_HELP =
+  'One Ansible on a runner reaches devices that have no Salt minion, such as Raspberry Pis, over SSH. The devices and their runner come from a device list on the Inventories page. Tasks for localhost run on the runner itself.';
+const HELP = { minions: MINION_HELP, master: MASTER_HELP, runner: RUNNER_HELP };
+// What Ansible takes as a host pattern, as the server checks it.
+const LIMIT = /^[\w.,:*!&[\]-]*$/;
+
 function parseVariables(text: string): { variables: Record<string, unknown>; error: string } {
   try {
     const value = parsePillar(text) ?? {};
@@ -79,7 +86,11 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const username = useSession().authUser?.username;
   const masterAllowed = useSaltAccess()?.master_commands ?? false;
   const [place, setPlace] = useState<PlaybookJob['place']>(initial?.place ?? 'minions');
+  const { data: inventories = [] } = useInventories();
+  const runnerAllowed = initial?.place === 'runner' || inventories.some(listsDevices);
   const onMaster = masterAllowed && place === 'master';
+  const onRunner = runnerAllowed && place === 'runner';
+  const central = onMaster || onRunner;
   const [tgt, setTgt] = useState(initial?.tgt ?? preferences.target);
   const [tgtType, setTgtType] = useState(initial?.tgtType ?? preferences.target_type);
   // With one group there is nothing to choose: without it, nothing would run.
@@ -96,12 +107,12 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [skipTags, setSkipTags] = useState(initial?.skipTags ?? '');
   const [check, setCheck] = useState(initial?.check ?? true);
   const [diff, setDiff] = useState(initial?.diff ?? false);
+  const [limit, setLimit] = useState(initial?.limit ?? '');
   const [forkText, setForkText] = useState(initial?.forks ? String(initial.forks) : '');
   const [verbosity, setVerbosity] = useState(initial?.verbosity ?? 0);
   const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
   const { data: credentialsEnabled = false } = useCredentialStatus();
   const { data: credentials = [] } = useCredentials(false, credentialsEnabled);
-  const { data: inventories = [] } = useInventories(tgtType === INVENTORY);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -119,27 +130,28 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const leftOut = playbook.groups.filter((name) => !groups.includes(name));
   const ready =
     !disabled &&
-    groupsValid &&
-    !groupText.trim() &&
+    (onRunner || (groupsValid && !groupText.trim())) &&
     tgt.trim() !== '' &&
     !error &&
     tagsValid &&
     skipTagsValid &&
-    (!onMaster || forksValid);
+    (!central || forksValid) &&
+    (!onRunner || LIMIT.test(limit));
   const job: PlaybookJob = {
     playbook_id: playbook.id,
     version: playbook.content_version,
-    place: onMaster ? 'master' : 'minions',
+    place: (onMaster && 'master') || (onRunner && 'runner') || 'minions',
     tgt: tgt.trim(),
     tgtType,
-    groups,
+    groups: onRunner ? [] : groups,
     variables,
     tags,
     skipTags,
+    limit: onRunner ? limit : '',
     check,
     diff,
-    forks: onMaster ? forks : 0,
-    verbosity: onMaster ? verbosity : 0,
+    forks: central ? forks : 0,
+    verbosity: central ? verbosity : 0,
     credentials: credentialIds,
   };
   const start = () => {
@@ -150,20 +162,29 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   return (
     <Stack spacing={2}>
       <Typography variant="h5">Run version {playbook.content_version}</Typography>
-      {masterAllowed && (
+      {(masterAllowed || runnerAllowed) && (
         <TextField
           select
           label="Run Ansible"
-          value={place}
-          onChange={(event) => setPlace(event.target.value as PlaybookJob['place'])}
+          value={job.place}
+          onChange={(event) => {
+            const next = event.target.value as PlaybookJob['place'];
+            // Devices are no targets for Salt, nor the other way round.
+            if ((next === 'runner') !== onRunner) {
+              setTgt('');
+              setTgtType(next === 'runner' ? INVENTORY : preferences.target_type);
+            }
+            setPlace(next);
+          }}
           sx={{ maxWidth: 320 }}
         >
           <MenuItem value="minions">On each minion</MenuItem>
-          <MenuItem value="master">From the Salt master</MenuItem>
+          {masterAllowed && <MenuItem value="master">From the Salt master</MenuItem>}
+          {runnerAllowed && <MenuItem value="runner">From a runner, on devices</MenuItem>}
         </TextField>
       )}
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {onMaster ? MASTER_HELP : MINION_HELP}
+        {HELP[job.place]}
       </Typography>
       {onMaster && playbook.owner !== username && (
         <Alert severity="warning">
@@ -183,6 +204,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           <TargetFields
             tgt={tgt}
             tgtType={tgtType}
+            devices={onRunner}
+            label={onRunner ? 'Device list' : undefined}
             onChange={(target) => {
               setTgt(target.tgt);
               setTgtType(target.tgtType);
@@ -210,14 +233,23 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           />
         </Grid>
       </Grid>
-      {onMaster && (
+      {onRunner && (
+        <TextField
+          label="Limit"
+          value={limit}
+          error={!LIMIT.test(limit)}
+          helperText="Only these devices or groups, such as displays:!pi-lobby. Empty means all."
+          onChange={(event) => setLimit(event.target.value.trim())}
+        />
+      )}
+      {central && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <TextField
             label="Forks"
             value={forkText}
             placeholder="5"
             error={!forksValid}
-            helperText={`How many minions to work on at once, up to ${MAX_FORKS}. Empty uses Ansible’s setting.`}
+            helperText={`How many ${onRunner ? 'devices' : 'minions'} to work on at once, up to ${MAX_FORKS}. Empty uses Ansible’s setting.`}
             onChange={(event) => setForkText(event.target.value.trim())}
             sx={{ flex: 1 }}
             slotProps={{ htmlInput: { inputMode: 'numeric' }, inputLabel: { shrink: true } }}
@@ -238,31 +270,33 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           </TextField>
         </Stack>
       )}
-      {!onMaster && (
+      {!central && (
         <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
       )}
-      <Autocomplete
-        multiple
-        freeSolo
-        options={playbook.groups}
-        value={groups}
-        inputValue={groupText}
-        onInputChange={(_event, value) => setGroupText(value)}
-        onChange={(_event, value) => setGroups(value.map((name) => name.trim()).filter(Boolean))}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            label="Groups that the targeted minions belong to"
-            error={!groupsValid}
-            helperText={
-              (groupText.trim() && 'Press Enter to add this group.') ||
-              (leftOut.length > 0 &&
-                `Plays that are only for ${leftOut.join(', ')} will be skipped.`) ||
-              'Choose from the playbook’s groups, or type a name and press Enter.'
-            }
-          />
-        )}
-      />
+      {!onRunner && (
+        <Autocomplete
+          multiple
+          freeSolo
+          options={playbook.groups}
+          value={groups}
+          inputValue={groupText}
+          onInputChange={(_event, value) => setGroupText(value)}
+          onChange={(_event, value) => setGroups(value.map((name) => name.trim()).filter(Boolean))}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Groups that the targeted minions belong to"
+              error={!groupsValid}
+              helperText={
+                (groupText.trim() && 'Press Enter to add this group.') ||
+                (leftOut.length > 0 &&
+                  `Plays that are only for ${leftOut.join(', ')} will be skipped.`) ||
+                'Choose from the playbook’s groups, or type a name and press Enter.'
+              }
+            />
+          )}
+        />
+      )}
       <Box>
         <Typography variant="subtitle2">Variables (YAML or JSON)</Typography>
         <Suspense fallback={<div>Loading editor…</div>}>
@@ -324,8 +358,9 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           onConfirm={start}
         >
           <Typography>
-            This changes the minions that match {tgtType} “{withInventoryName(job, inventories).tgt}
-            ”{groups.length > 0 && `, as members of ${groups.join(', ')}`}.
+            This changes the {onRunner ? 'devices of' : `minions that match ${tgtType}`} “
+            {withInventoryName(job, inventories).tgt}”{onRunner && limit && `, limited to ${limit}`}
+            {!onRunner && groups.length > 0 && `, as members of ${groups.join(', ')}`}.
           </Typography>
           {onMaster && (
             <Typography sx={{ mt: 2 }}>

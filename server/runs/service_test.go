@@ -94,6 +94,9 @@ func TestValidatePlaybook(t *testing.T) {
 		"missing playbook":  func(job *model.PlaybookJob) { job.PlaybookID = 0 },
 		"forks on minions":  func(job *model.PlaybookJob) { job.Forks = 5 },
 		"details of minion": func(job *model.PlaybookJob) { job.Verbosity = 1 },
+		"devices given":     func(job *model.PlaybookJob) { job.Devices = &model.DeviceTarget{} },
+		"limit on minions":  func(job *model.PlaybookJob) { job.Limit = "a" },
+		"runner on target":  func(job *model.PlaybookJob) { job.Place, job.Groups = model.OnRunner, nil },
 		"too many forks":    func(job *model.PlaybookJob) { job.Place, job.Forks = model.OnMaster, 101 },
 		"too many details":  func(job *model.PlaybookJob) { job.Place, job.Verbosity = model.OnMaster, 5 },
 		"too many to write": func(job *model.PlaybookJob) { job.Groups = make([]string, 300) },
@@ -104,4 +107,12 @@ func TestValidatePlaybook(t *testing.T) {
 	}
 	valid.Place, valid.Forks, valid.Verbosity, valid.Diff = model.OnMaster, 100, 4, true
 	require.Empty(t, ValidatePlaybook(valid))
+	valid.Place, valid.Tgt, valid.TgtType, valid.Limit = model.OnRunner, "3", model.TargetInventory, "pis:!pi-1"
+	require.NotEmpty(t, ValidatePlaybook(valid), "groups")
+	valid.Groups = nil
+	require.Empty(t, ValidatePlaybook(valid))
+	for _, limit := range []string{"@/etc/passwd", "a b", "~a"} {
+		valid.Limit = limit
+		require.NotEmpty(t, ValidatePlaybook(valid), limit)
+	}
 }

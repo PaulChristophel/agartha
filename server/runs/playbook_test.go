@@ -210,7 +210,7 @@ func TestStartOnMaster(t *testing.T) {
 		// The shell quotes the program with single quotes, so none may be in it.
 		require.Equal(t, 2, strings.Count(strings.SplitN(script, "exec python3 -c ", 2)[1], "'"))
 		run := strings.Fields(strings.SplitN(script, "\n", 2)[0])[7]
-		require.True(t, strings.HasSuffix(script, "' "+run))
+		require.True(t, strings.HasSuffix(script, "' "+run+" master"))
 
 		var job map[string]any
 		require.NoError(t, json.Unmarshal([]byte(object(command["kwarg"])["stdin"].(string)), &job))
@@ -218,7 +218,7 @@ func TestStartOnMaster(t *testing.T) {
 		require.Contains(t, files["reporter.py"], "fire_event")
 		require.Contains(t, files["agartha_progress.py"], "CallbackModule")
 		delete(job, "files")
-		require.JSONEq(t, `{"check":true,"diff":true,"forks":0,"verbosity":0,"credentials":null,"user":"","tags":"a,b","skip-tags":"","variables":{"who":"it's {{ me }}"},
+		require.JSONEq(t, `{"check":true,"diff":true,"forks":0,"verbosity":0,"credentials":null,"user":"","tags":"a,b","skip-tags":"","limit":"","variables":{"who":"it's {{ me }}"},
 			"inventory":{"all":{"hosts":{"web1":{}},"vars":{"ansible_connection":"community.general.saltstack"},
 				"children":{"db":{"hosts":{"web1":{}}},"web":{"hosts":{"web1":{}}}}}},
 			"requirements":[],"entry":"playbook.yml","content":"- hosts: all\n","archive":null}`, asJSON(t, job))

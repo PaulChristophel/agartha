@@ -56,13 +56,15 @@ export interface Progress {
   at: string;
 }
 
-/** Follows what a playbook on the master does, or reads what it did last. */
+/** Follows what a playbook on the master or a runner does, or reads what it did last. */
 export function usePlaybookProgress(run: string | undefined, running: boolean) {
   return useQuery({
     queryKey: queryKeys.jobs.progress(run ?? ''),
     queryFn: async ({ signal }): Promise<Progress | null> => {
       const event = await lastEvent(`agartha/playbook/${run}`, signal);
-      const { tasks, lines } = (event?.data ?? {}) as Partial<Progress>;
+      const sent = (event?.data ?? {}) as Partial<Progress> & { data?: Partial<Progress> };
+      // Events of minions, such as runners, hold what was sent one level deeper.
+      const { tasks, lines } = sent.data ?? sent;
       return event && Array.isArray(lines)
         ? { tasks: Number(tasks) || 0, lines: lines.map(String), at: event.alter_time }
         : null;

@@ -256,5 +256,20 @@ func Summary(name string, job model.PlaybookJob) string {
 	if job.Place == model.OnMaster {
 		place = " from the master"
 	}
-	return fmt.Sprintf("%s: %s playbook %d, %s, on %s%s", name, verb, job.PlaybookID, version, job.Tgt, place)
+	target := job.Tgt
+	if job.Devices != nil {
+		target, place = fmt.Sprintf("the %d devices of inventory %s", len(job.Devices.List.Devices), job.Tgt), " from "+job.Devices.Runner
+		if job.Limit != "" {
+			place = ", limited to " + shorten(job.Limit) + "," + place
+		}
+	}
+	return fmt.Sprintf("%s: %s playbook %d, %s, on %s%s", name, verb, job.PlaybookID, version, target, place)
+}
+
+// shorten keeps long lists of hosts from filling the audit log.
+func shorten(text string) string {
+	if len(text) > 200 {
+		return text[:200] + "…"
+	}
+	return text
 }

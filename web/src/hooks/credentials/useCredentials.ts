@@ -5,12 +5,14 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 
 import type { Sharing } from '../teams/useTeams.ts';
 
-export type CredentialKind = 'secret_variables' | 'vault_password' | 'ssh_key' | 'git_token';
+export type CredentialKind =
+  'secret_variables' | 'vault_password' | 'ssh_key' | 'device_login' | 'git_token';
 
 export const KINDS: [CredentialKind, string][] = [
   ['secret_variables', 'Secret variables'],
   ['vault_password', 'Ansible Vault password'],
   ['ssh_key', 'SSH private key'],
+  ['device_login', 'Device login'],
   ['git_token', 'Git access token'],
 ];
 
@@ -36,6 +38,8 @@ export interface CredentialSecret {
   variables?: Record<string, unknown>;
   private_key?: string;
   token?: string;
+  /** What sudo asks for, if it isn’t the password. */
+  become_password?: string;
 }
 
 export interface CredentialInput extends Sharing {

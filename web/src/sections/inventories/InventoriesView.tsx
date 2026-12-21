@@ -16,6 +16,7 @@ import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import {
+  listsDevices,
   type Inventory,
   useInventories,
   useDeleteInventory,
@@ -51,6 +52,9 @@ const InventoriesView: React.FC = () => {
         <Typography variant="h4">Inventories</Typography>
         <Stack direction="row" spacing={1}>
           <TransferButtons />
+          <Button variant="outlined" component={Link} to="/devices/new">
+            New device list
+          </Button>
           <Button variant="contained" onClick={() => setEditing({})}>
             New inventory
           </Button>
@@ -58,7 +62,8 @@ const InventoriesView: React.FC = () => {
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Named groups of minions for commands, playbooks and rollouts. Jobs that use an inventory
-        follow its changes. It grants no access: Salt still decides who can run what where.
+        follow its changes. A device list holds what Ansible manages without a minion, such as
+        Raspberry Pis. An inventory grants no access: Salt still decides who can run what where.
       </Typography>
       <TextField
         size="small"
@@ -100,7 +105,17 @@ const InventoriesView: React.FC = () => {
                     )}
                   </TableCell>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
-                    <code>{inventory.tgt}</code> ({inventory.tgtType})
+                    {listsDevices(inventory) ? (
+                      <>
+                        {inventory.device_count}{' '}
+                        {inventory.device_count === 1 ? 'device' : 'devices'} from runner{' '}
+                        <code>{inventory.tgt}</code>
+                      </>
+                    ) : (
+                      <>
+                        <code>{inventory.tgt}</code> ({inventory.tgtType})
+                      </>
+                    )}
                   </TableCell>
                   <TableCell>
                     {inventory.used_by} {inventory.used_by === 1 ? 'job' : 'jobs'}
@@ -114,25 +129,32 @@ const InventoriesView: React.FC = () => {
                     />
                   </TableCell>
                   <TableCell>
-                    <Button
-                      size="small"
-                      component={Link}
-                      to={runPath(
-                        command({
-                          tgt: String(inventory.id),
-                          tgtType: 'inventory',
-                          fun: 'test.ping',
-                        })
-                      )}
-                    >
-                      Open in Run
-                    </Button>
-                    {inventory.owner !== username && (
+                    {listsDevices(inventory) && (
+                      <Button size="small" component={Link} to={`/devices/${inventory.id}`}>
+                        {inventory.editable ? 'Edit' : 'Show'}
+                      </Button>
+                    )}
+                    {!listsDevices(inventory) && (
+                      <Button
+                        size="small"
+                        component={Link}
+                        to={runPath(
+                          command({
+                            tgt: String(inventory.id),
+                            tgtType: 'inventory',
+                            fun: 'test.ping',
+                          })
+                        )}
+                      >
+                        Open in Run
+                      </Button>
+                    )}
+                    {!listsDevices(inventory) && inventory.owner !== username && (
                       <Button size="small" onClick={() => setEditing({ inventory, copy: true })}>
                         Copy
                       </Button>
                     )}
-                    {inventory.editable && (
+                    {!listsDevices(inventory) && inventory.editable && (
                       <Button size="small" onClick={() => setEditing({ inventory })}>
                         Edit
                       </Button>

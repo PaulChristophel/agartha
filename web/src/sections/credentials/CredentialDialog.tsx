@@ -59,6 +59,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     teams: credential?.teams ?? [],
   });
   const [secretText, setSecretText] = useState('');
+  const [becomeText, setBecomeText] = useState('');
   const save = useSaveCredential();
 
   // A new kind needs a new secret; otherwise an empty field keeps the stored one.
@@ -67,11 +68,14 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
   const secretProblem = parsed?.error ?? '';
   const ready =
     name.trim() !== '' &&
-    (secretText !== '' || !needsSecret) &&
+    (secretText !== '' || (kind === 'device_login' && becomeText !== '') || !needsSecret) &&
     secretProblem === '' &&
     !save.isPending;
 
   const secret = (): CredentialSecret | undefined => {
+    if (kind === 'device_login' && (secretText || becomeText)) {
+      return { password: secretText, become_password: becomeText };
+    }
     if (!secretText) return undefined;
     switch (kind) {
       case 'secret_variables':
@@ -101,6 +105,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     vault_password: 'Vault password',
     ssh_key: 'Private key',
     git_token: 'Token',
+    device_login: 'Password',
   }[kind];
 
   return (
@@ -137,20 +142,28 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                     'Lets the playbook use files encrypted with ansible-vault. A run can use one vault password.',
                   ssh_key:
                     'For Ansible’s SSH connections and for tasks such as git, which find its file in the variable agartha_ssh_key_file. Plays that connect through SSH can use remote_user: "{{ agartha_ssh_user }}". A run can use one key. Keys with a passphrase aren’t supported.',
+                  device_login:
+                    'Signs in to devices with a password, in runs from a runner. Without a password for sudo, the same one is used. Devices with a user of their own in the inventory keep it. For devices with an SSH key, add that as another credential and fill in only the sudo password here.',
                   git_token:
                     'Reaches the playbook as a variable, for tasks that fetch from your Git server.',
                 }[kind]
               }
             </Typography>
-            {(kind === 'ssh_key' || kind === 'git_token') && (
+            {(kind === 'ssh_key' || kind === 'git_token' || kind === 'device_login') && (
               <TextField
-                label={kind === 'ssh_key' ? 'SSH user (optional)' : 'Git username (optional)'}
+                label={
+                  {
+                    ssh_key: 'SSH user (optional)',
+                    git_token: 'Git username (optional)',
+                    device_login: 'User',
+                  }[kind]
+                }
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 helperText={
                   kind === 'ssh_key'
-                    ? 'Sets agartha_ssh_user.'
-                    : username
+                    ? 'Sets agartha_ssh_user. Runs from a runner sign in as this user.'
+                    : kind === 'git_token' && username
                       ? `Also sets ${variable || 'git_token'}_username.`
                       : undefined
                 }
@@ -166,9 +179,11 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
               />
             )}
             <TextField
-              required={needsSecret}
+              required={needsSecret && kind !== 'device_login'}
               label={secretLabel}
-              type={kind === 'vault_password' || kind === 'git_token' ? 'password' : 'text'}
+              type={
+                ['vault_password', 'git_token', 'device_login'].includes(kind) ? 'password' : 'text'
+              }
               multiline={kind === 'secret_variables' || kind === 'ssh_key'}
               minRows={kind === 'ssh_key' ? 6 : 3}
               autoComplete="off"
@@ -183,6 +198,16 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
               onChange={(event) => setSecretText(event.target.value)}
               slotProps={{ htmlInput: { spellCheck: false, ...mono } }}
             />
+            {kind === 'device_login' && (
+              <TextField
+                label="Password for sudo (if different)"
+                type="password"
+                autoComplete="off"
+                value={becomeText}
+                onChange={(event) => setBecomeText(event.target.value)}
+                slotProps={{ htmlInput: mono }}
+              />
+            )}
             <TextField
               label="Description"
               multiline

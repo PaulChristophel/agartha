@@ -8,6 +8,8 @@ const (
 	CredentialVariables     = "secret_variables"
 	CredentialSSHKey        = "ssh_key"
 	CredentialGitToken      = "git_token"
+	// CredentialDeviceLogin is a user with passwords for devices.
+	CredentialDeviceLogin = "device_login"
 )
 
 // Credential is a secret for playbooks. Only its owner can see it unless it is shared, and even

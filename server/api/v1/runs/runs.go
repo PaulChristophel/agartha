@@ -98,10 +98,12 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	h := handler{database: database, service: service}
 	rg.GET("/runs", h.list)
 	rg.POST("/runs", h.create)
+	rg.POST("/runs/test", h.test)
 	rg.GET("/runs/:id", h.detail)
 	rg.POST("/runs/:id/stop", h.stopRollout)
 	rg.POST("/runs/:id/approve", h.approve)
 	rg.POST("/runs/master/:run/stop", h.stop)
+	rg.POST("/runs/runner/:runner/:run/stop", h.stopOnRunner)
 }
 
 // list retrieves the latest runs.
@@ -360,7 +362,7 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 // create runs a saved job or a playbook.
 //
 //	@Summary		Run a saved job or a playbook.
-//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
@@ -513,6 +515,69 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 	c.JSON(http.StatusAccepted, shown)
 }
 
+// Test names the devices to reach and how to sign in to them.
+type Test struct {
+	InventoryID uint   `json:"inventory_id" example:"3"`
+	Credentials []uint `json:"credentials"`
+}
+
+// test finds out whether a runner reaches its devices.
+//
+//	@Summary		Test the connection to devices.
+//	@Description	Signs in to the devices of an inventory from its runner and runs a harmless command. The output of the Salt job is JSON: "keys" are the SSH host keys that each device shows, and "output" is what Ansible printed. Devices whose host key isn't trusted get no password.
+//	@Tags			Runs
+//	@Accept			json
+//	@Produce		json
+//	@Param			test	body		Test	true	"What to test"
+//	@Success		202		{object}	Run
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/runs/test [post]
+//	@Security		Bearer
+func (h handler) test(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	token, ok := saltToken(c)
+	if !ok {
+		return
+	}
+	var input Test
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The test is not valid JSON.")
+		return
+	}
+	target := model.PlaybookJob{
+		Place: model.OnRunner, Tgt: strconv.FormatUint(uint64(input.InventoryID), 10), TgtType: model.TargetInventory, Credentials: input.Credentials,
+	}
+	problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, &target)
+	if problem == "" && err == nil {
+		problem, err = runs.ResolveTarget(c.Request.Context(), h.database, user, &model.JobCommand{}, &target, runs.ByHand)
+	}
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	record := audit.From(c)
+	record.Describe("%d devices of inventory %d from %s", len(target.Devices.List.Devices), input.InventoryID, target.Devices.Runner)
+	record.Save()
+	job := runs.Job{Name: "Connection test", Test: &runs.DeviceTest{Devices: *target.Devices, Credentials: input.Credentials}}
+	run, err := h.service.Start(c.Request.Context(), user, job, token, false, record.ID())
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	run.User = user
+	c.JSON(http.StatusAccepted, ToRun(run))
+}
+
 // stop ends a playbook that runs on the Salt master.
 //
 //	@Summary		Stop a playbook on the Salt master.
@@ -546,6 +611,37 @@ func (h handler) stop(c *gin.Context) {
 	}
 }
 
+// stopOnRunner ends a playbook that runs on a runner.
+//
+//	@Summary		Stop a playbook on a runner.
+//	@Description	Stops a playbook that a runner runs on devices. The ID is the one that the first line of its script names. Salt has to let the caller run commands (cmd.run_all) on the runner. What the playbook already changed stays.
+//	@Tags			Runs
+//	@Produce		json
+//	@Param			runner	path		string	true	"ID of the minion that is the runner"
+//	@Param			run		path		string	true	"ID of the run on the runner"
+//	@Success		200		{object}	Stopped
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		502		{object}	httputil.HTTPError500
+//	@Router			/api/v1/runs/runner/{runner}/{run}/stop [post]
+//	@Security		Bearer
+func (h handler) stopOnRunner(c *gin.Context) {
+	token, ok := saltToken(c)
+	if !ok {
+		return
+	}
+	audit.From(c).Describe("on %s", c.Param("runner"))
+	stopping, err := h.service.StopOnRunner(c.Request.Context(), token, c.Param("runner"), c.Param("run"))
+	switch {
+	case errors.Is(err, runs.ErrRunnerDenied):
+		httputil.NewError(c, http.StatusForbidden, sentence(err))
+	case err != nil:
+		httputil.NewError(c, http.StatusBadGateway, sentence(err))
+	default:
+		c.JSON(http.StatusOK, Stopped{Stopping: stopping})
+	}
+}
+
 // saltToken returns the token that the caller got when the browser signed in to Salt.
 func saltToken(c *gin.Context) (string, bool) {
 	token := c.GetHeader("X-Auth-Token")
@@ -562,7 +658,7 @@ func saltToken(c *gin.Context) (string, bool) {
 // ToRun returns a run as the API shows it.
 func ToRun(run model.JobRun) Run {
 	shown := Run{
-		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook,
+		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook.WithoutDevices(),
 		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
 		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt, StartedBy: run.User.Username,
 	}
@@ -581,6 +677,7 @@ func ToRun(run model.JobRun) Run {
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {
+		step.Playbook = step.Playbook.WithoutDevices()
 		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown

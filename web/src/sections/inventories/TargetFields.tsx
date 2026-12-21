@@ -4,7 +4,7 @@ import Stack from '@mui/material/Stack';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 
-import { INVENTORY, useInventories } from 'src/hooks/inventories/useInventories.ts';
+import { INVENTORY, listsDevices, useInventories } from 'src/hooks/inventories/useInventories.ts';
 
 import { TARGET_TYPES } from '../run/command.ts';
 
@@ -21,6 +21,8 @@ interface TargetFieldsProps extends Target {
   helperText?: React.ReactNode;
   /** Whether a saved inventory can be chosen. */
   inventories?: boolean;
+  /** Whether it is about devices without a minion, which only inventories list. */
+  devices?: boolean;
 }
 
 /** Asks where something runs: a Salt target or a saved inventory. */
@@ -33,32 +35,36 @@ const TargetFields: React.FC<TargetFieldsProps> = ({
   placeholder,
   helperText,
   inventories: allowed = true,
+  devices = false,
 }) => {
-  const { data: inventories = [], isPending } = useInventories(allowed);
-  const usesInventory = allowed && tgtType === INVENTORY;
+  const { data = [], isPending } = useInventories(allowed);
+  const inventories = data.filter((inventory) => listsDevices(inventory) === devices);
+  const usesInventory = allowed && (devices || tgtType === INVENTORY);
   const chosen = inventories.find(({ id }) => String(id) === tgt);
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField
-        select
-        label={typeLabel}
-        value={tgtType}
-        // The ID of an inventory is no target for Salt, nor the other way round.
-        onChange={({ target: { value } }) =>
-          onChange({
-            tgt: value === INVENTORY || tgtType === INVENTORY ? '' : tgt,
-            tgtType: value,
-          })
-        }
-        sx={{ minWidth: 150 }}
-      >
-        {allowed && <MenuItem value={INVENTORY}>inventory</MenuItem>}
-        {TARGET_TYPES.map((type) => (
-          <MenuItem key={type} value={type}>
-            {type}
-          </MenuItem>
-        ))}
-      </TextField>
+      {!devices && (
+        <TextField
+          select
+          label={typeLabel}
+          value={tgtType}
+          // The ID of an inventory is no target for Salt, nor the other way round.
+          onChange={({ target: { value } }) =>
+            onChange({
+              tgt: value === INVENTORY || tgtType === INVENTORY ? '' : tgt,
+              tgtType: value,
+            })
+          }
+          sx={{ minWidth: 150 }}
+        >
+          {allowed && <MenuItem value={INVENTORY}>inventory</MenuItem>}
+          {TARGET_TYPES.map((type) => (
+            <MenuItem key={type} value={type}>
+              {type}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
       {usesInventory ? (
         <TextField
           select
@@ -71,11 +77,14 @@ const TargetFields: React.FC<TargetFieldsProps> = ({
               !isPending &&
               !chosen &&
               'The inventory was deleted or isn’t shared any more.') ||
-            (chosen && `${chosen.tgtType}: ${chosen.tgt}`) ||
+            (chosen &&
+              (devices
+                ? `${chosen.device_count ?? 0} devices, reached from ${chosen.tgt}`
+                : `${chosen.tgtType}: ${chosen.tgt}`)) ||
             (inventories.length === 0 && 'Create one on the Inventories page first.') ||
             helperText
           }
-          onChange={(event) => onChange({ tgt: event.target.value, tgtType })}
+          onChange={(event) => onChange({ tgt: event.target.value, tgtType: INVENTORY })}
         >
           {inventories.map(({ id, name }) => (
             <MenuItem key={id} value={String(id)}>

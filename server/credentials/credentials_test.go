@@ -129,3 +129,19 @@ func TestSealPayload(t *testing.T) {
 	_, err = box.aead.Open(nil, sealed[:12], sealed[12:], []byte("id1\nweb1\nweb2"))
 	require.Error(t, err, "the key of the store")
 }
+
+func TestDeviceLogin(t *testing.T) {
+	_, problem := Check(model.CredentialDeviceLogin, "", "pi", Secret{})
+	require.NotEmpty(t, problem)
+	_, problem = Check(model.CredentialDeviceLogin, "", "pi", Secret{Password: "a\nb"})
+	require.NotEmpty(t, problem)
+	names, problem := Check(model.CredentialDeviceLogin, "", "pi", Secret{BecomePassword: "x"})
+	require.Empty(t, problem)
+	require.Empty(t, names)
+
+	bundle := Bundle{Login: map[string]string{"ansible_user": "pi"}}
+	require.False(t, bundle.Empty())
+	payload, err := bundle.Payload()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{LoginFile: `{"ansible_user":"pi"}`}, payload)
+}
