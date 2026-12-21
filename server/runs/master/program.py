@@ -72,6 +72,39 @@ for name in ("C.UTF-8", "en_US.UTF-8"):
 else:
     fail("The Salt master has no UTF-8 locale, which Ansible needs. Install C.UTF-8 or en_US.UTF-8 there.")
 
+# Where the database of Agartha is in the master configuration: an explicit agartha.db section, or
+# the settings of a PostgreSQL returner or cache that writes to it.
+SETTINGS = (
+    ("agartha.db", {"dbname": "dbname", "password": "password"}),
+    ("pg_pool", {"dbname": "dbname", "password": "password"}),
+    ("returner.pgupsert", {"dbname": "db", "password": "passwd"}),
+    ("returner.pgjsonb_upsert", {"dbname": "db", "password": "pass"}),
+)
+
+
+def connection_settings(opts):
+    """Returns the arguments of psycopg2.connect for Agartha\u2019s database."""
+    for prefix, names in SETTINGS:
+        if prefix + ".host" in opts:
+            return _section(opts, prefix, names)
+    return None
+
+
+def _section(opts, prefix, names):
+    """Reads one section of settings, under the names that it uses."""
+    values = {
+        name: opts.get(prefix + "." + names.get(name, name))
+        for name in ("host", "port", "user", "password", "dbname")
+        + ("sslmode", "sslrootcert", "sslcert", "sslkey")
+    }
+    values["port"] = int(values["port"] or 5432)
+    return {
+        name: value
+        for name, value in values.items()
+        if value is not None or not name.startswith("ssl")
+    }
+
+
 def take_credentials(delivery):
     """Takes the credentials of the run from the database of Agartha, which the returner of Salt
     uses too, and deletes them, so that they are in no job or event."""
@@ -81,18 +114,11 @@ def take_credentials(delivery):
     except ImportError as error:
         fail("The Salt master can\u2019t read credentials from Agartha\u2019s database: " + str(error))
     opts = salt.config.master_config(os.environ.get("SALT_MASTER_CONFIG", "/etc/salt/master"))
-
-    def option(name, default):
-        return opts.get("returner.pgupsert." + name, default)
-
+    settings = connection_settings(opts)
+    if settings is None:
+        fail("The Salt master configuration has no agartha.db, pg_pool or returner.pgupsert settings.")
     try:
-        connection = psycopg2.connect(
-            host=option("host", "salt"),
-            port=int(option("port", 5432)),
-            user=option("user", "salt"),
-            password=option("passwd", "salt"),
-            dbname=option("db", "salt"),
-        )
+        connection = psycopg2.connect(**settings)
         with connection, connection.cursor() as cursor:
             cursor.execute(
                 "DELETE FROM credential_deliveries WHERE id = %s AND jsonb_array_length(minions) = 0"

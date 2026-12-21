@@ -6,16 +6,20 @@ Gives each minion the credentials that Agartha delivers for a playbook run on it
 ``file.managed contents_pillar=...`` and deletes the delivery right after, so they don't stay in
 the pillar, and are never in a job, return or event.
 
-Uses the database connection settings of the pgupsert returner, which point at Agartha's database.
+Finds Agartha's database in the master configuration under ``agartha.db.*``, or else in the
+settings of the ``pg_pool`` cache and returner, the ``pgupsert`` returner or the ``pgjsonb_upsert``
+returner, in that order. ``host``, ``port``, ``user``, ``password``, ``dbname``, ``sslmode`` and
+``sslrootcert`` are read, under the names that each of those uses.
 
 .. code-block:: yaml
 
     ext_pillar:
       - agartha: {}
 
-Salt keeps the pillar of each minion in its cache. The pgjsonb cache module of Agartha leaves
-``agartha_credentials`` out; with another cache module, the credentials stay in the cache of the
-master until the next pillar refresh, which Agartha starts right after the delivery.
+Salt keeps the pillar of each minion in its cache (the ``pillar`` bank, and ``minions/<id>`` before
+Salt 3008). The pgjsonb cache module of Agartha leaves ``agartha_credentials`` out; with another
+cache module, the credentials stay in the cache of the master until the next pillar refresh,
+which Agartha starts right after the delivery.
 
 :depends: psycopg2
 """
@@ -43,22 +47,51 @@ def __virtual__():
     return False, "The agartha ext_pillar needs psycopg2"
 
 
-def _option(name, default):
-    return __opts__.get("returner.pgupsert." + name, default)
+# Where Agartha's database is in the master configuration: an explicit agartha.db section, or
+# the settings of a PostgreSQL returner or cache that writes to it.
+SETTINGS = (
+    ("agartha.db", {"dbname": "dbname", "password": "password"}),
+    ("pg_pool", {"dbname": "dbname", "password": "password"}),
+    ("returner.pgupsert", {"dbname": "db", "password": "passwd"}),
+    ("returner.pgjsonb_upsert", {"dbname": "db", "password": "pass"}),
+)
+
+
+def connection_settings(opts):
+    """Returns the arguments of psycopg2.connect for Agartha's database."""
+    for prefix, names in SETTINGS:
+        if prefix + ".host" in opts:
+            return _section(opts, prefix, names)
+    return None
+
+
+def _section(opts, prefix, names):
+    """Reads one section of settings, under the names that it uses."""
+    values = {
+        name: opts.get(prefix + "." + names.get(name, name))
+        for name in ("host", "port", "user", "password", "dbname")
+        + ("sslmode", "sslrootcert", "sslcert", "sslkey")
+    }
+    values["port"] = int(values["port"] or 5432)
+    return {
+        name: value
+        for name, value in values.items()
+        if value is not None or not name.startswith("ssl")
+    }
 
 
 def ext_pillar(minion_id, pillar, *args, **kwargs):  # pylint: disable=unused-argument
     """
     Return the credentials that are waiting for this minion.
     """
-    try:
-        connection = psycopg2.connect(
-            host=_option("host", "salt"),
-            port=int(_option("port", 5432)),
-            user=_option("user", "salt"),
-            password=_option("passwd", "salt"),
-            dbname=_option("db", "salt"),
+    settings = connection_settings(__opts__)
+    if settings is None:
+        log.error(
+            "agartha ext_pillar: no agartha.db or pg_pool settings in the master configuration"
         )
+        return {}
+    try:
+        connection = psycopg2.connect(**settings)
     except psycopg2.Error as error:
         log.error("agartha ext_pillar can't connect to the database: %s", error)
         return {}
@@ -69,7 +102,7 @@ def ext_pillar(minion_id, pillar, *args, **kwargs):  # pylint: disable=unused-ar
                 " WHERE expires_at > now() AND minions @> %s::jsonb",
                 (json.dumps([minion_id]),),
             )
-            deliveries = {delivery: payload for delivery, payload in cursor.fetchall()}
+            deliveries = dict(cursor.fetchall())
     except psycopg2.Error as error:
         # Before Agartha created the table, or without access to it.
         log.debug("agartha ext_pillar found no deliveries: %s", error)
