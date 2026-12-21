@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/PaulChristophel/agartha/compare/v0.43.1...v0.44.0) (2026-12-21)
+
+
+### Features
+
+* use several SSH keys from a runner and handle key paths at import ([5bf7936](https://github.com/PaulChristophel/agartha/commit/5bf7936e9097e17587123b6a9f5b520b08b41a7d))
+
 ## [0.43.1](https://github.com/PaulChristophel/agartha/compare/v0.43.0...v0.43.1) (2026-12-21)
 
 
