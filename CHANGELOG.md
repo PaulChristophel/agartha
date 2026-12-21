@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.0](https://github.com/PaulChristophel/agartha/compare/v0.37.1...v0.38.0) (2026-12-21)
+
+
+### Features
+
+* encrypt credentials on their way to the Salt master ([fd88cd9](https://github.com/PaulChristophel/agartha/commit/fd88cd926daebfad8ec5f35ac8a9e81aeb125b92))
+* encrypt credentials on their way to the Salt master ([f9bcb1b](https://github.com/PaulChristophel/agartha/commit/f9bcb1b8b853b3844c43a55cdd4095349ff076a8))
+
 ## [0.37.1](https://github.com/PaulChristophel/agartha/compare/v0.37.0...v0.37.1) (2026-12-21)
 
 
