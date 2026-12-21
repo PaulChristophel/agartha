@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/PaulChristophel/agartha/compare/v0.48.0...v0.49.0) (2026-12-21)
+
+
+### Features
+
+* branch rollouts and pass values between their steps ([c8922a0](https://github.com/PaulChristophel/agartha/commit/c8922a0306e913c41c4fa4b2084bded28f7a9d3d))
+
 ## [0.48.0](https://github.com/PaulChristophel/agartha/compare/v0.47.0...v0.48.0) (2026-12-21)
 
 
