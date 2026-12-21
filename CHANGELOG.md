@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.0](https://github.com/PaulChristophel/agartha/compare/v0.42.0...v0.43.0) (2026-12-21)
+
+
+### Features
+
+* run playbooks on devices without a minion from a runner ([d08dae4](https://github.com/PaulChristophel/agartha/commit/d08dae4059b9f9dfad7abacb2995b1769ae8b699))
+* run playbooks on devices without a minion from a runner ([c385295](https://github.com/PaulChristophel/agartha/commit/c3852955a35078e354f542cab79a2902572e80ff))
+
 ## [0.42.0](https://github.com/PaulChristophel/agartha/compare/v0.41.0...v0.42.0) (2026-12-21)
 
 
