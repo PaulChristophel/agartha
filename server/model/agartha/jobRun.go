@@ -43,9 +43,13 @@ type JobRun struct {
 	Step     int       `gorm:"not null;default:0;uniqueIndex:idx_job_runs_step"`
 	// Trigger holds what a webhook told, if one started the run.
 	Trigger map[string]string `gorm:"type:jsonb;serializer:json"`
-	// WaitingSince is set while a rollout needs an approval to go on.
+	// Received are the values that a step of a rollout got from the playbooks of earlier steps.
+	Received map[string]any `gorm:"type:jsonb;serializer:json"`
+	// WaitingSince is set while a step of a rollout needs an approval.
 	WaitingSince *time.Time `gorm:"type:timestamp with time zone"`
 	Approvals    []Approval `gorm:"type:jsonb;serializer:json"`
+	// Asked are the steps for which someone was asked to approve them.
+	Asked []Asked `gorm:"type:jsonb;serializer:json"`
 	// Secrets is the folder of the run's credentials on its minions, which is removed at the end.
 	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
@@ -72,7 +76,12 @@ type RunStep struct {
 	Name     string       `json:"name" example:"Update web servers"`
 	Command  JobCommand   `json:"command"`
 	Playbook *PlaybookJob `json:"playbook"`
-	// Wait is how many minutes pass after the step before.
+	// Accepts are the questions that values of earlier steps can answer.
+	Accepts []SurveyQuestion `json:"accepts,omitempty"`
+	// After and Any are the conditions of the step, as in RolloutStep.
+	After []StepAfter `json:"after"`
+	Any   bool        `json:"any"`
+	// Wait is how many minutes pass after the steps before.
 	Wait int `json:"wait" example:"30"`
 	// Approval tells that someone has to let the step start.
 	Approval bool `json:"approval"`
@@ -84,6 +93,12 @@ type RunStep struct {
 type Approval struct {
 	Step int       `json:"step"`
 	By   string    `json:"by"`
+	At   time.Time `json:"at"`
+}
+
+// Asked tells since when a step waits for an approval, or waited for it.
+type Asked struct {
+	Step int       `json:"step"`
 	At   time.Time `json:"at"`
 }
 

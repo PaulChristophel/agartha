@@ -373,8 +373,12 @@ func (i *importer) input(item Job) (savedJobs.Input, error) {
 		if err != nil {
 			return input, err
 		}
+		var after []model.StepAfter
+		if step.After != nil {
+			after = append([]model.StepAfter{}, *step.After...)
+		}
 		input.Steps = append(input.Steps, model.RolloutStep{
-			JobID: id, Answers: step.Answers, Tgt: tgt, TgtType: step.TgtType, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+			JobID: id, Answers: step.Answers, Tgt: tgt, TgtType: step.TgtType, After: after, Any: step.Any, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
 		})
 	}
 	if item.Playbook == nil {

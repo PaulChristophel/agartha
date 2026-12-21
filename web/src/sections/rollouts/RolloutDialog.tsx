@@ -26,20 +26,13 @@ import {
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { hasTarget } from '../run/command.ts';
+import RolloutGraph from './RolloutGraph.tsx';
+import ConditionFields from './ConditionFields.tsx';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
-import {
-  moved,
-  newStep,
-  waitValid,
-  draftSteps,
-  limitValid,
-  savedSteps,
-  type StepDraft,
-} from './steps.ts';
 import {
   answered,
   newQuestion,
@@ -47,13 +40,26 @@ import {
   initialAnswers,
   type SurveyQuestion,
 } from '../survey/survey.ts';
+import {
+  moved,
+  newStep,
+  canMoveUp,
+  waitValid,
+  draftSteps,
+  limitValid,
+  savedAfter,
+  savedSteps,
+  startsFirst,
+  withoutStep,
+  type StepDraft,
+} from './steps.ts';
 
 const MAX_STEPS = 20;
 
 interface StepFieldsProps {
   step: StepDraft;
   index: number;
-  count: number;
+  steps: StepDraft[];
   jobs: SavedJob[];
   /** The variables that the rollout itself asks for. */
   asked: Set<string>;
@@ -68,7 +74,7 @@ const openQuestions = (job: SavedJob | undefined, asked: Set<string>) =>
 const StepFields: React.FC<StepFieldsProps> = ({
   step,
   index,
-  count,
+  steps,
   jobs,
   asked,
   onChange,
@@ -77,6 +83,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
 }) => {
   const job = jobs.find(({ id }) => id === step.job_id);
   const questions = openQuestions(job, asked);
+  const first = startsFirst(step, index);
   const ownTarget = job?.playbook ?? (job && hasTarget(job.command.client) ? job.command : null);
   const { data: inventories = [] } = useInventories();
   const own = ownTarget && withInventoryName(ownTarget, inventories);
@@ -86,13 +93,21 @@ const StepFields: React.FC<StepFieldsProps> = ({
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="subtitle2">Step {index + 1}</Typography>
           <Box>
-            <Button size="small" disabled={index === 0} onClick={() => onMove(index - 1)}>
+            <Button
+              size="small"
+              disabled={!canMoveUp(steps, index)}
+              onClick={() => onMove(index - 1)}
+            >
               Up
             </Button>
-            <Button size="small" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
+            <Button
+              size="small"
+              disabled={index === steps.length - 1 || !canMoveUp(steps, index + 1)}
+              onClick={() => onMove(index + 1)}
+            >
               Down
             </Button>
-            <Button size="small" color="error" disabled={count === 1} onClick={onRemove}>
+            <Button size="small" color="error" disabled={steps.length === 1} onClick={onRemove}>
               Remove
             </Button>
           </Box>
@@ -118,6 +133,16 @@ const StepFields: React.FC<StepFieldsProps> = ({
             </MenuItem>
           ))}
         </TextField>
+        {index > 0 && (
+          <ConditionFields
+            step={step}
+            earlier={steps.slice(0, index).map(({ key, job_id }) => ({
+              key,
+              name: jobs.find(({ id }) => id === job_id)?.name ?? 'No job yet',
+            }))}
+            onChange={onChange}
+          />
+        )}
         {ownTarget && (
           <TargetFields
             tgt={step.tgt}
@@ -141,13 +166,21 @@ const StepFields: React.FC<StepFieldsProps> = ({
             onChange={(answers) => onChange({ answers })}
           />
         )}
+        {questions.length > 0 && job?.playbook && !first && (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            If a playbook of an earlier step sets one of these variables with set_stats, that value
+            is used instead.
+          </Typography>
+        )}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          {index > 0 && (
+          {!first && (
             <TextField
               fullWidth
               required
               type="number"
-              label={`Minutes to wait after step ${index}`}
+              label={
+                step.after ? 'Minutes to wait after that' : `Minutes to wait after step ${index}`
+              }
               value={step.wait}
               error={!waitValid(step)}
               onChange={(event) => onChange({ wait: event.target.value })}
@@ -165,7 +198,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
             slotProps={{ htmlInput: { min: 1, max: 10_080 } }}
           />
         </Stack>
-        {index > 0 && (
+        {!first && (
           <FormControlLabel
             control={
               <Checkbox
@@ -176,7 +209,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
             label="Wait until someone approves this step"
           />
         )}
-        {index > 0 && step.approval && (
+        {!first && step.approval && (
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             Whoever started the rollout can approve it, and superusers. Without an approval, the
             rollout ends after 7 days.
@@ -266,8 +299,9 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               Runs saved jobs one after another. A step only starts if the one before succeeded on
-              all its minions; otherwise the rollout ends there. To try a change on a few minions
-              first, use the same job twice with different targets.
+              all its minions, unless you choose something else: steps can also run at the same
+              time, or only if another one failed. To try a change on a few minions first, use the
+              same job twice with different targets.
             </Typography>
             {saved.length > 0 && jobs.length === 0 && (
               <Alert severity="info">Save the jobs for the steps first.</Alert>
@@ -291,7 +325,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 key={step.key}
                 step={step}
                 index={index}
-                count={steps.length}
+                steps={steps}
                 jobs={jobs}
                 asked={asked}
                 onChange={(change) =>
@@ -300,9 +334,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                   )
                 }
                 onMove={(to) => setSteps((current) => moved(current, index, to))}
-                onRemove={() =>
-                  setSteps((current) => current.filter(({ key }) => key !== step.key))
-                }
+                onRemove={() => setSteps((current) => withoutStep(current, step.key))}
               />
             ))}
             <Button
@@ -318,6 +350,12 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             >
               Add step
             </Button>
+            <RolloutGraph
+              steps={steps.map((step, index) => ({
+                name: jobOf(step)?.name ?? '…',
+                after: savedAfter(step, index, steps),
+              }))}
+            />
             {surveyOpen ? (
               <Box>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>

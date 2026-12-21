@@ -25,32 +25,34 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { formatMinutes } from './steps.ts';
+import RolloutGraph from './RolloutGraph.tsx';
 import RunState from '../schedules/RunState.tsx';
 import { formatCommandLine } from '../run/cli.ts';
 import { describeTrigger } from '../schedules/timing.ts';
+import { branches, describeConditions } from './graph.ts';
 
 const describeStep = ({ command, playbook }: RunStep) =>
   playbook
     ? `Playbook ${playbook.playbook_id}, version ${playbook.version}, on ${playbook.place === 'runner' ? `the devices of inventory ${playbook.tgt}` : playbook.tgt}${playbook.place === 'master' ? ' from the Salt master' : ''}`
     : formatCommandLine(command);
 
-const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boolean }> = ({
+const LABELS: Partial<Record<RunStep['state'], string>> = {
+  approval: 'Needs approval',
+  skipped: 'Didn’t run',
+};
+
+const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
   step,
   index,
   rollout,
-  isNext,
 }) => {
-  const { run } = step;
-  const upcoming = isActive(rollout);
+  const { run, due } = step;
   const approve = useApproveStep();
-  const asks = isNext && Boolean(rollout.waiting_since);
+  const asks = step.state === 'approval';
   const approval = rollout.approvals?.find((item) => item.step === index);
-  const before = rollout.steps?.[index - 1]?.run;
-  // It starts once this time is over, when the server next looks.
-  const due =
-    isNext && !asks && step.wait > 0 && before?.finished_at
-      ? new Date(new Date(before.finished_at).getTime() + step.wait * 60_000).toISOString()
-      : null;
+  const condition = describeConditions(step, index);
+  // Usually, the order of the list tells enough.
+  const explained = branches(rollout.steps ?? []) || step.wait > 0;
   return (
     <Paper component="li" variant="outlined" sx={{ p: 2, listStyle: 'none' }}>
       <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -64,7 +66,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
             size="small"
             variant="outlined"
             color={asks ? 'warning' : 'default'}
-            label={asks ? 'Needs approval' : upcoming ? 'Waiting' : 'Didn’t run'}
+            label={LABELS[step.state] ?? 'Waiting'}
           />
         )}
         {run?.jid && <Link to={`/job/${run.jid}`}>Job {run.jid}</Link>}
@@ -79,11 +81,12 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
         {run
           ? `Started ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
           : asks
-            ? `Waiting since ${formatTime(rollout.waiting_since ?? undefined)}`
-            : due
+            ? `Waiting since ${formatTime(step.asked_at ?? undefined)}`
+            : due && step.wait > 0
               ? `${step.approval ? 'Asks for approval' : 'Starts'} at ${formatTime(due)}`
               : [
-                  step.wait > 0 && `${formatMinutes(step.wait)} after step ${index} succeeded`,
+                  explained &&
+                    `${step.state === 'skipped' ? 'Only' : 'Starts'} ${step.wait > 0 ? `${formatMinutes(step.wait)} ` : ''}${condition}`,
                   step.approval && !approval && 'needs an approval',
                 ]
                   .filter(Boolean)
@@ -92,6 +95,17 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
       {approval && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           Approved by {approval.by}, {formatTime(approval.at)}
+        </Typography>
+      )}
+      {run?.received && Object.keys(run.received).length > 0 && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
+          From earlier steps:{' '}
+          {Object.entries(run.received)
+            .map(
+              ([name, value]) =>
+                `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`
+            )
+            .join(', ')}
         </Typography>
       )}
       {asks && !rollout.manageable && (
@@ -143,7 +157,6 @@ const RolloutView: React.FC = () => {
     );
   }
   const steps = rollout.steps ?? [];
-  const next = steps.findIndex(({ run }) => !run);
   return (
     <Stack spacing={2}>
       <Box>
@@ -168,23 +181,20 @@ const RolloutView: React.FC = () => {
           </Typography>
         </Stack>
       </Box>
-      {rollout.message && <Alert severity="error">{rollout.message}</Alert>}
+      {rollout.message && (
+        <Alert severity={rollout.state === 'succeeded' ? 'info' : 'error'}>{rollout.message}</Alert>
+      )}
       {steps.length === 0 && <Alert severity="info">This run isn’t a rollout.</Alert>}
+      <RolloutGraph steps={steps} />
       <Stack component="ol" spacing={2} sx={{ p: 0, m: 0 }}>
         {steps.map((step, index) => (
-          <Step
-            key={`${index} ${step.name}`}
-            step={step}
-            index={index}
-            rollout={rollout}
-            isNext={index === next && isActive(rollout)}
-          />
+          <Step key={`${index} ${step.name}`} step={step} index={index} rollout={rollout} />
         ))}
       </Stack>
       {isActive(rollout) && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {rollout.waiting_since
-            ? 'The rollout goes on once the step is approved. Stop it if it shouldn’t.'
+            ? 'The step starts once it is approved. Stop the rollout if it shouldn’t.'
             : 'You can leave this page: the rollout goes on.'}
         </Typography>
       )}
@@ -201,8 +211,8 @@ const RolloutView: React.FC = () => {
           onConfirm={() => stop.mutate(rollout.id, { onSuccess: () => setStopping(false) })}
         >
           <Typography>
-            The remaining steps don’t start. A step that already runs goes on; you can stop it on
-            the page of its job.
+            The remaining steps don’t start. Steps that already run go on; you can stop them on the
+            pages of their jobs.
           </Typography>
           {stop.error && <Alert severity="error">{errorMessage(stop.error)}</Alert>}
         </ConfirmDialog>

@@ -27,7 +27,15 @@ const done = {
   created_at: '2026-12-20T10:00:00Z',
   finished_at: '2026-12-20T10:01:00Z',
 };
-const step = { name: 'Canary', command, playbook: null, wait: 0, time_limit: 60, run: done };
+const step = {
+  name: 'Canary',
+  command,
+  playbook: null,
+  wait: 0,
+  time_limit: 60,
+  run: done,
+  state: 'succeeded',
+};
 
 const show = (rollout: object) => {
   mocks.get.mockResolvedValue({
@@ -58,7 +66,20 @@ describe('RolloutView', () => {
   it('shows the steps and stops the rest', async () => {
     const user = userEvent.setup();
     mocks.post.mockResolvedValue({ data: { stopping: true } });
-    show({ state: 'running', steps: [step, { ...step, name: 'Everything', wait: 90, run: null }] });
+    show({
+      state: 'running',
+      steps: [
+        step,
+        {
+          ...step,
+          name: 'Everything',
+          wait: 90,
+          run: null,
+          state: 'waiting',
+          due: '2026-12-20T11:31:00Z',
+        },
+      ],
+    });
 
     const [first, second] = await screen.findAllByRole('listitem');
     expect(within(first).getByText('Successful')).toBeVisible();
@@ -78,14 +99,44 @@ describe('RolloutView', () => {
       steps: [
         {
           ...step,
+          state: 'failed',
           run: { ...done, state: 'failed', problems: [{ minion: 'web1', message: 'Down.' }] },
         },
-        { ...step, name: 'Everything', run: null },
+        { ...step, name: 'Everything', run: null, state: 'skipped' },
       ],
     });
     expect(await screen.findByText('web1: Down.')).toBeVisible();
     expect(screen.getByText('Didn’t run')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  });
+
+  it('shows branches and passed values', async () => {
+    const after = (when: string) => [{ step: 0, when }];
+    show({
+      state: 'running',
+      steps: [
+        step,
+        {
+          ...step,
+          name: 'Test',
+          after: after('success'),
+          state: 'running',
+          run: { ...done, state: 'running', finished_at: null, received: { version: '1.2' } },
+        },
+        { ...step, name: 'Roll back', after: after('failure'), state: 'skipped', run: null },
+        {
+          ...step,
+          name: 'Announce',
+          after: [{ step: 1, when: 'always' }],
+          state: 'waiting',
+          run: null,
+        },
+      ],
+    });
+    expect(await screen.findByRole('img', { name: 'The order of the steps' })).toBeVisible();
+    expect(screen.getByText('From earlier steps: version = 1.2')).toBeVisible();
+    expect(screen.getByText('Didn’t run')).toBeVisible();
+    expect(screen.getByText('Starts after step 2 ends')).toBeVisible();
   });
 
   it('asks for an approval', async () => {
@@ -96,7 +147,7 @@ describe('RolloutView', () => {
       waiting_since: '2026-12-20T10:01:00Z',
       approvals: [],
       trigger: { branch: 'main', repository: 'team/app', commit: '0123456789abcdef' },
-      steps: [step, { ...step, name: 'Everything', approval: true, run: null }],
+      steps: [step, { ...step, name: 'Everything', approval: true, run: null, state: 'approval' }],
     });
     const [, second] = await screen.findAllByRole('listitem');
     expect(within(second).getByText('Needs approval')).toBeVisible();
@@ -113,7 +164,7 @@ describe('RolloutView', () => {
       manageable: false,
       started_by: 'ann',
       waiting_since: '2026-12-20T10:01:00Z',
-      steps: [step, { ...step, name: 'Everything', approval: true, run: null }],
+      steps: [step, { ...step, name: 'Everything', approval: true, run: null, state: 'approval' }],
     });
     expect(await screen.findByText(/ann can approve it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();

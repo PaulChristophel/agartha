@@ -189,8 +189,12 @@ func jobOf(stored model.JobTemplate, names names) (Job, error) {
 			if tgt == "" {
 				tgtType = ""
 			}
+			var after *[]model.StepAfter
+			if step.After != nil {
+				after = &step.After
+			}
 			shown.Steps = append(shown.Steps, Step{
-				Job: name, Answers: step.Answers, Tgt: tgt, TgtType: tgtType, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+				Job: name, Answers: step.Answers, Tgt: tgt, TgtType: tgtType, After: after, Any: step.Any, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
 			})
 		}
 	case stored.Playbook != nil:

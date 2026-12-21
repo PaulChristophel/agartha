@@ -9,7 +9,13 @@ import type { Answers, SurveyQuestion } from 'src/sections/survey/survey.ts';
 import type { Sharing } from '../teams/useTeams.ts';
 import type { PlaybookJob } from '../runs/useRuns.ts';
 
-/** A step of a rollout. It starts once the step before succeeded on all minions. */
+/** A condition of a step: the result of an earlier one, counted from 0. */
+export interface StepAfter {
+  step: number;
+  when: 'success' | 'failure' | 'always';
+}
+
+/** A step of a rollout. */
 export interface RolloutStep {
   job_id: number;
   /** Answers for the survey of the job. */
@@ -17,7 +23,14 @@ export interface RolloutStep {
   /** Replaces the target of the job, if it isn’t empty. */
   tgt: string;
   tgtType: string;
-  /** Minutes between the end of the step before and this one. */
+  /**
+   * What the step waits for. Without a list, the step before has to succeed on all minions. With an
+   * empty one, the step starts together with the rollout.
+   */
+  after?: StepAfter[] | null;
+  /** Whether one of the conditions is enough. */
+  any?: boolean;
+  /** Minutes between the end of the steps before and this one. */
   wait: number;
   /** Whether someone has to let the step start. */
   approval?: boolean;

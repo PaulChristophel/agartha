@@ -6,6 +6,7 @@ import { apiClient, isApiError } from 'src/api/client.ts';
 import type { RunCommand } from 'src/sections/run/command.ts';
 
 import type { JobDetails } from '../jid/useJobDetails.ts';
+import type { StepAfter } from '../savedJobs/useSavedJobs.ts';
 
 /** A stored playbook with everything that is chosen to run it. */
 export interface PlaybookJob {
@@ -56,6 +57,8 @@ export interface Run {
   steps?: RunStep[];
   /** Set while a rollout needs an approval to go on. */
   waiting_since?: string | null;
+  /** What a step of a rollout got from the playbooks of earlier steps. */
+  received?: Record<string, unknown>;
   approvals?: { step: number; by: string; at: string }[];
   /** What a webhook told, if one started the run. */
   trigger?: Record<string, string> | null;
@@ -65,12 +68,22 @@ export interface Run {
   manageable?: boolean;
 }
 
+/** How far a step of a rollout is. One that is skipped won’t run any more. */
+export type RunStepState = Run['state'] | 'waiting' | 'approval' | 'skipped';
+
 export interface RunStep {
   name: string;
   /** Empty if the step runs a playbook. */
   command: RunCommand;
   playbook: PlaybookJob | null;
-  /** Minutes to wait after the step before. */
+  state: RunStepState;
+  /** When it starts or asks for an approval, if its conditions are met. */
+  due?: string | null;
+  /** Since when it waits for an approval. */
+  asked_at?: string | null;
+  after?: StepAfter[] | null;
+  any?: boolean;
+  /** Minutes to wait after the steps before. */
   wait: number;
   /** Whether someone has to let it start. */
   approval?: boolean;

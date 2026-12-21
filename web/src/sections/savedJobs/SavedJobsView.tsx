@@ -42,6 +42,7 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import { runPath } from '../run/form.ts';
 import RunJobDialog from './RunJobDialog.tsx';
 import OutputView from '../run/OutputView.tsx';
+import { branches } from '../rollouts/graph.ts';
 import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
@@ -69,7 +70,7 @@ function describeJob(
         const name = jobs.find(({ id }) => id === job_id)?.name ?? `Job ${job_id}`;
         return tgt ? `${name} on ${tgt}` : name;
       })
-      .join(' → ');
+      .join(branches(steps) ? ', ' : ' → ');
   }
   if (!playbook) return formatCommandLine(withInventoryName(command, inventories));
   return [
