@@ -189,12 +189,16 @@ export function formatMasterRun(id: string, { result }: MasterRun): string {
     parsed = null;
   }
   const playbook = isPlaybookReturn(parsed) ? formatPlaybook(id, parsed) : null;
-  if (playbook && result.retcode === 0) return playbook;
+  // Ansible prints one of these first if it was asked for details.
+  const verbose =
+    typeof result.stderr === 'string' &&
+    /^(No config file found; using defaults|Using .* as config file)$/m.test(clean(result.stderr));
+  if (playbook && result.retcode === 0 && !verbose) return playbook;
   const messages = [...(playbook ? [] : linesOf(stdout)), ...linesOf(result.stderr)];
   return [
     playbook ?? `${red(clean(id))}:`,
     ...(playbook && messages.length > 0 ? [''] : []),
-    ...messages.map((line) => `    ${red(line)}`),
+    ...messages.map((line) => `    ${verbose ? line : red(line)}`),
   ].join('\n');
 }
 

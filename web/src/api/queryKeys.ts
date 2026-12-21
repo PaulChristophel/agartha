@@ -50,6 +50,7 @@ export const queryKeys = {
     all: () => ['runs'] as const,
     detail: (id: string) => ['runs', 'detail', id] as const,
     ofJob: (job: number) => ['runs', 'job', job] as const,
+    waiting: () => ['runs', 'waiting'] as const,
   },
   schedules: {
     all: () => ['schedules'] as const,

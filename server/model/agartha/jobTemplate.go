@@ -37,6 +37,12 @@ type PlaybookJob struct {
 	SkipTags  string         `json:"skipTags"`
 	// Check shows what would change without changing it.
 	Check bool `json:"check"`
+	// Diff shows what changed in files. Checks always do that.
+	Diff bool `json:"diff,omitempty"`
+	// Forks is how many minions a run from the master works on at once, or 0 for Ansible's default.
+	Forks int `json:"forks,omitempty" example:"20"`
+	// Verbosity is how many times -v is given to a run from the master.
+	Verbosity int `json:"verbosity,omitempty" example:"1"`
 	// Credentials are the IDs of the credentials that Ansible gets.
 	Credentials []uint `json:"credentials"`
 }

@@ -92,10 +92,16 @@ func TestValidatePlaybook(t *testing.T) {
 		"missing target":    func(job *model.PlaybookJob) { job.Tgt = " " },
 		"unknown place":     func(job *model.PlaybookJob) { job.Place = "" },
 		"missing playbook":  func(job *model.PlaybookJob) { job.PlaybookID = 0 },
+		"forks on minions":  func(job *model.PlaybookJob) { job.Forks = 5 },
+		"details of minion": func(job *model.PlaybookJob) { job.Verbosity = 1 },
+		"too many forks":    func(job *model.PlaybookJob) { job.Place, job.Forks = model.OnMaster, 101 },
+		"too many details":  func(job *model.PlaybookJob) { job.Place, job.Verbosity = model.OnMaster, 5 },
 		"too many to write": func(job *model.PlaybookJob) { job.Groups = make([]string, 300) },
 	} {
 		job := valid
 		change(&job)
 		require.NotEmpty(t, ValidatePlaybook(job), name)
 	}
+	valid.Place, valid.Forks, valid.Verbosity, valid.Diff = model.OnMaster, 100, 4, true
+	require.Empty(t, ValidatePlaybook(valid))
 }

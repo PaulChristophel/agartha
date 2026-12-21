@@ -35,6 +35,7 @@ const show = (rollout: object) => {
       id: 7,
       name: 'Update web',
       message: '',
+      manageable: true,
       created_at: '2026-12-20T10:00:00Z',
       finished_at: null,
       ...rollout,
@@ -104,5 +105,18 @@ describe('RolloutView', () => {
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs/7/approve', { step: 1 })
     );
+  });
+
+  it('only shows a rollout to whoever may not approve it', async () => {
+    show({
+      state: 'running',
+      manageable: false,
+      started_by: 'ann',
+      waiting_since: '2026-12-20T10:01:00Z',
+      steps: [step, { ...step, name: 'Everything', approval: true, run: null }],
+    });
+    expect(await screen.findByText(/ann can approve it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 });

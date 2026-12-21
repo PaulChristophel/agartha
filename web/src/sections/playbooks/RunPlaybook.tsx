@@ -48,6 +48,9 @@ const TAGS = /^[\w.,-]*$/;
 const GROUP = /^\w[\w.-]*$/;
 const MAX_GROUPS_LENGTH = 200;
 
+const MAX_FORKS = 100;
+const VERBOSITY = ['Normal', '-v', '-vv', '-vvv', '-vvvv'];
+
 const MINION_HELP =
   'Agartha copies the playbook to each minion, which then runs it on itself. No SSH keys are involved. Minions don’t wait for each other, so a playbook can’t coordinate steps between servers.';
 const MASTER_HELP =
@@ -92,6 +95,9 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [tags, setTags] = useState(initial?.tags ?? '');
   const [skipTags, setSkipTags] = useState(initial?.skipTags ?? '');
   const [check, setCheck] = useState(initial?.check ?? true);
+  const [diff, setDiff] = useState(initial?.diff ?? false);
+  const [forkText, setForkText] = useState(initial?.forks ? String(initial.forks) : '');
+  const [verbosity, setVerbosity] = useState(initial?.verbosity ?? 0);
   const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
   const { data: credentialsEnabled = false } = useCredentialStatus();
   const { data: credentials = [] } = useCredentials(false, credentialsEnabled);
@@ -106,6 +112,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const { variables, error } = parseVariables(variableText);
   const tagsValid = TAGS.test(tags) && !tags.startsWith('-');
   const skipTagsValid = TAGS.test(skipTags) && !skipTags.startsWith('-');
+  const forks = Number(forkText);
+  const forksValid = forkText === '' || (/^\d+$/.test(forkText) && forks > 0 && forks <= MAX_FORKS);
   const groupsValid =
     groups.every((name) => GROUP.test(name)) && groups.join('+').length <= MAX_GROUPS_LENGTH;
   const leftOut = playbook.groups.filter((name) => !groups.includes(name));
@@ -116,7 +124,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     tgt.trim() !== '' &&
     !error &&
     tagsValid &&
-    skipTagsValid;
+    skipTagsValid &&
+    (!onMaster || forksValid);
   const job: PlaybookJob = {
     playbook_id: playbook.id,
     version: playbook.content_version,
@@ -128,6 +137,9 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     tags,
     skipTags,
     check,
+    diff,
+    forks: onMaster ? forks : 0,
+    verbosity: onMaster ? verbosity : 0,
     credentials: credentialIds,
   };
   const start = () => {
@@ -198,6 +210,34 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           />
         </Grid>
       </Grid>
+      {onMaster && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField
+            label="Forks"
+            value={forkText}
+            placeholder="5"
+            error={!forksValid}
+            helperText={`How many minions to work on at once, up to ${MAX_FORKS}. Empty uses Ansible’s setting.`}
+            onChange={(event) => setForkText(event.target.value.trim())}
+            sx={{ flex: 1 }}
+            slotProps={{ htmlInput: { inputMode: 'numeric' }, inputLabel: { shrink: true } }}
+          />
+          <TextField
+            select
+            label="Verbosity"
+            value={verbosity}
+            helperText="Adds details below the output. They can show secrets that tasks use."
+            onChange={(event) => setVerbosity(Number(event.target.value))}
+            sx={{ flex: 1 }}
+          >
+            {VERBOSITY.map((label, level) => (
+              <MenuItem key={label} value={level}>
+                {label}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+      )}
       {!onMaster && (
         <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
       )}
@@ -246,6 +286,12 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
         control={<Checkbox checked={check} onChange={(event) => setCheck(event.target.checked)} />}
         label="Check only: show what would change without changing it"
       />
+      {!check && (
+        <FormControlLabel
+          control={<Checkbox checked={diff} onChange={(event) => setDiff(event.target.checked)} />}
+          label="Show what changed in files. The job then holds those lines, including any passwords in them."
+        />
+      )}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <Button disabled={!ready} onClick={() => setSaving(true)}>
           Save as job…

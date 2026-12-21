@@ -23,6 +23,7 @@ import {
 } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { downloadBlob } from 'src/utils/downloadBlob.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
@@ -68,12 +69,8 @@ function download({ name, content, archive }: PlaybookInput) {
   const blob = archive
     ? new Blob([fromBase64(archive)], { type: 'application/zip' })
     : new Blob([content], { type: 'application/yaml' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${name.trim().replace(/[^\w.-]+/g, '-') || 'playbook'}.${archive ? 'zip' : 'yml'}`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const base = name.trim().replace(/[^\w.-]+/g, '-') || 'playbook';
+  downloadBlob(blob, `${base}.${archive ? 'zip' : 'yml'}`);
 }
 
 const VersionSelect: React.FC<{ playbook: PlaybookDetail }> = ({ playbook }) => {

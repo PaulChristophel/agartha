@@ -92,6 +92,8 @@ describe('RunPlaybook', () => {
       tags: 'x',
       skipTags: 'y',
       check: true,
+      forks: 20,
+      verbosity: 2,
     };
     show({ id: 5, playbook: saved } as unknown as SavedJob);
     expect(screen.queryByLabelText('Credentials')).not.toBeInTheDocument();
@@ -99,7 +101,32 @@ describe('RunPlaybook', () => {
     expect(mocks.startRun.mock.calls[0][0].playbook).toEqual({
       ...saved,
       version: 1,
+      diff: false,
+      forks: 20,
+      verbosity: 2,
       credentials: [],
+    });
+  });
+
+  it('leaves the options for the master out of runs on minions', async () => {
+    mocks.access = { master_commands: true };
+    show({
+      id: 5,
+      playbook: { playbook_id: 12, place: 'master', tgt: 'web*', forks: 20, verbosity: 2 },
+    } as unknown as SavedJob);
+    await userEvent.clear(screen.getByLabelText('Forks'));
+    await userEvent.type(screen.getByLabelText('Forks'), '101');
+    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+    await userEvent.click(screen.getByLabelText('Run Ansible'));
+    await userEvent.click(screen.getByRole('option', { name: 'On each minion' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Check only/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Show what changed/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Check only/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[0][0].playbook).toMatchObject({
+      diff: true,
+      forks: 0,
+      verbosity: 0,
     });
   });
 

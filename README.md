@@ -106,12 +106,23 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.
 
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
-- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and superusers. Time limits pause meanwhile, and a rollout that nobody approves ends after 7 days. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
+- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile, and a rollout that nobody approves ends after 7 days. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
 - The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
 - Steps run with the Salt permissions that the user has at that time. Agartha signs in to Salt for each of them, so rollouts need `salt.auth: agartha`, as schedules do.
 - Rollouts can be scheduled, shared and started with API tokens like other saved jobs. Scheduled ones may only use the owner's own jobs.
+
+### Export and import
+
+**Export** on the Saved jobs, Playbooks and Inventories pages saves a YAML file with the chosen things and everything that they need. **Import file** adds them to another Agartha, or changes what you have there under the same names. It shows what would happen first, and stores either everything or nothing.
+
+- Things refer to each other by name, so names must be unique in a file. Files are easy to read, compare and keep in Git.
+- Credentials are only named. Create them with the same names before the import. Passwords in commands or variables are written out, so keep them in credentials instead.
+- What you import belongs to you and isn't shared at first. What you change that way stays shared as it was.
+- A changed playbook becomes a new version. If a job is fixed to an older version, the file holds that one too. Its number can be a different one after the import.
+- Projects are written out file by file.
+- Schedules, webhooks and teams aren't part of the file. API tokens can't import.
 
 ### Surveys
 
@@ -139,6 +150,8 @@ Each team gets a role for what is shared with it:
 
 - **Can use** lets its members see and run it.
 - **Can use and edit** also lets them change it. Only the owner and superusers can delete it or change with whom it is shared. Teams can only use credentials, not edit them.
+
+**Runs** on the Saved jobs page shows who ran a job and with what result. Teams see the runs of the saved jobs that are shared with them, including the answers to surveys, but not the names of minions that Salt doesn't let them manage. Teams with the edit role can also approve the steps of rollouts and stop them. Commands that people start by hand are only on the Jobs page. Runs from before version 0.42 only show there if they were rollouts.
 
 Teams grant no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
 

@@ -102,6 +102,8 @@ type Job struct {
 	Name     string
 	Command  model.JobCommand
 	Playbook *model.PlaybookJob
+	// SavedJobID is the saved job that this came from, if any.
+	SavedJobID *uint
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
@@ -120,7 +122,7 @@ type session struct {
 // It returns right away: copying a playbook and installing what it needs can take minutes.
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
-		UserID: user.ID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
+		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
 		Playbook: job.Playbook, Deadline: time.Now().Add(userLimit),
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {

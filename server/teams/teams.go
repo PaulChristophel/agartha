@@ -241,3 +241,12 @@ func SetGroups(ctx context.Context, database *gorm.DB, user uint, names []string
 		return tx.Omit("User").Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&rows, 500).Error
 	})
 }
+
+// Held is the condition for what a user owns, or has through a team with one of the roles. Unlike
+// Visible, it leaves out what is shared with everyone.
+func Held(kind string, user uint, roles ...string) clause.Expression {
+	return clause.NamedExpr{
+		SQL:  `(user_id = @user OR id IN (SELECT object_id FROM team_shares WHERE kind = @kind AND role IN @roles AND team_id IN (` + mine + `)))`,
+		Vars: []any{map[string]any{"user": user, "kind": kind, "roles": roles}},
+	}
+}

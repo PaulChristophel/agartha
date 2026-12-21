@@ -20,7 +20,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSchedules } from 'src/hooks/schedules/useSchedules.ts';
-import { startRun, useRolloutRuns } from 'src/hooks/runs/useRuns.ts';
+import { startRun, useWaitingRuns, useSavedJobRuns } from 'src/hooks/runs/useRuns.ts';
 import {
   useSavedJobs,
   type SavedJob,
@@ -32,6 +32,7 @@ import {
   withInventoryName,
 } from 'src/hooks/inventories/useInventories.ts';
 
+import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
@@ -50,6 +51,7 @@ import RunOutcome from '../playbooks/RunOutcome.tsx';
 import RolloutDialog from '../rollouts/RolloutDialog.tsx';
 import HistoryDialog from '../schedules/HistoryDialog.tsx';
 import ScheduleDialog from '../schedules/ScheduleDialog.tsx';
+import TransferButtons from '../transfer/TransferButtons.tsx';
 
 const code = { fontFamily: 'monospace', fontSize: 14, overflowWrap: 'anywhere' } as const;
 
@@ -81,9 +83,21 @@ function describeJob(
 
 const isRollout = ({ steps }: SavedJob) => Boolean(steps?.length);
 
-const RolloutHistory: React.FC<{ job: SavedJob; onClose: () => void }> = ({ job, onClose }) => {
-  const { data, error } = useRolloutRuns(job.id);
-  return <HistoryDialog name={job.name} runs={data} error={error} onClose={onClose} />;
+const JobHistory: React.FC<{ job: SavedJob; onClose: () => void }> = ({ job, onClose }) => {
+  const { data, error } = useSavedJobRuns(job.id);
+  return (
+    <HistoryDialog
+      name={job.name}
+      runs={data}
+      error={error}
+      onClose={onClose}
+      note={
+        job.playbook || isRollout(job)
+          ? undefined
+          : 'These are the runs by schedules, webhooks and API tokens. Those that people start are on the Jobs page.'
+      }
+    />
+  );
 };
 
 const SavedJobsView: React.FC = () => {
@@ -94,6 +108,7 @@ const SavedJobsView: React.FC = () => {
   const { data: playbooks = [] } = usePlaybooks();
   const { data: schedules = [] } = useSchedules();
   const { data: inventories = [] } = useInventories();
+  const { data: waiting = [] } = useWaitingRuns();
   const username = useSession().authUser?.username;
   const playbookRun = useMutation({
     mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
@@ -127,12 +142,23 @@ const SavedJobsView: React.FC = () => {
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Saved jobs</Typography>
         <Stack direction="row" spacing={1}>
+          <TransferButtons />
           <Button onClick={() => setRollout({})}>New rollout</Button>
           <Button variant="contained" onClick={() => setEditing('new')}>
             New job
           </Button>
         </Stack>
       </Stack>
+      {waiting.length > 0 && (
+        <Alert severity="warning">
+          {waiting.map((run) => (
+            <div key={run.id}>
+              <Link to={`/rollout/${run.id}`}>{run.name}</Link> waits for an approval.{' '}
+              {run.started_by} started it {formatTime(run.created_at)}.
+            </div>
+          ))}
+        </Alert>
+      )}
       <TextField
         size="small"
         label="Search"
@@ -188,11 +214,10 @@ const SavedJobsView: React.FC = () => {
                     <Button size="small" onClick={() => setRunning(job)}>
                       Run
                     </Button>
-                    {isRollout(job) ? (
-                      <Button size="small" onClick={() => setHistory(job)}>
-                        Runs
-                      </Button>
-                    ) : (
+                    <Button size="small" onClick={() => setHistory(job)}>
+                      Runs
+                    </Button>
+                    {!isRollout(job) && (
                       <Button
                         size="small"
                         component={Link}
@@ -256,7 +281,7 @@ const SavedJobsView: React.FC = () => {
         />
       )}
       {rollout && <RolloutDialog {...rollout} onClose={() => setRollout(null)} />}
-      {history && <RolloutHistory job={history} onClose={() => setHistory(null)} />}
+      {history && <JobHistory job={history} onClose={() => setHistory(null)} />}
       {copying && <SaveJobDialog copy job={copying} onClose={() => setCopying(null)} />}
       {scheduling && <ScheduleDialog jobId={scheduling.id} onClose={() => setScheduling(null)} />}
       {running && (
