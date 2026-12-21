@@ -5,12 +5,14 @@ import { apiClient, isApiError } from 'src/api/client.ts';
 
 import type { RunCommand } from 'src/sections/run/command.ts';
 
+import type { JobDetails } from '../jid/useJobDetails.ts';
+
 /** A stored playbook with everything that is chosen to run it. */
 export interface PlaybookJob {
   playbook_id: number;
   /** 0 is the latest version at the time of the run. */
   version: number;
-  place: 'minions' | 'master';
+  place: 'minions' | 'master' | 'runner';
   tgt: string;
   tgtType: string;
   /** The inventory groups that the minions belong to. */
@@ -18,6 +20,8 @@ export interface PlaybookJob {
   variables: Record<string, unknown>;
   tags: string;
   skipTags: string;
+  /** An Ansible host pattern that narrows down the devices of a run from a runner. */
+  limit?: string;
   check: boolean;
   /** Shows what changed in files. Checks always do that. */
   diff?: boolean;
@@ -77,6 +81,13 @@ export const isActive = ({ state }: Run) => state === 'starting' || state === 'r
 
 const URL = '/api/v1/runs';
 const POLL_INTERVAL = 1_000;
+// How long a connection test may take. Devices that are off take the longest.
+const TEST_TIME = 10 * 60_000;
+
+const pause = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, POLL_INTERVAL);
+  });
 
 /**
  * Runs a playbook, and waits until Salt has the job or it failed. Copying the playbook and installing
@@ -87,11 +98,14 @@ export async function startRun(
     | { saved_job_id: number; answers?: Record<string, unknown> }
     | { name: string; playbook: PlaybookJob }
 ): Promise<Run> {
-  let { data: run } = await apiClient.post<Run>(URL, input);
+  return started((await apiClient.post<Run>(URL, input)).data);
+}
+
+/** Waits until Salt has the job of a run, or it failed. */
+async function started(first: Run): Promise<Run> {
+  let run = first;
   while (run.state === 'starting') {
-    await new Promise((resolve) => {
-      setTimeout(resolve, POLL_INTERVAL);
-    });
+    await pause();
     try {
       ({ data: run } = await apiClient.get<Run>(`${URL}/${run.id}`));
     } catch (error) {
@@ -107,6 +121,39 @@ export async function startRun(
 export async function findRun(jid: string): Promise<Run | null> {
   const { data } = await apiClient.get<Run[]>(URL, { params: { jid } });
   return data[0] ?? null;
+}
+
+/** Signs in to the devices of an inventory from its runner, and returns what the runner answered. */
+export async function testDevices(inventory: number, credentials: number[]): Promise<unknown> {
+  const input = { inventory_id: inventory, credentials };
+  const run = await started((await apiClient.post<Run>(`${URL}/test`, input)).data);
+  if (!run.jid) {
+    throw new Error(
+      [run.message, ...run.problems.map(({ message }) => message)].filter(Boolean).join(' ') ||
+        'The test did not start.'
+    );
+  }
+  const deadline = Date.now() + TEST_TIME;
+  while (Date.now() < deadline) {
+    await pause();
+    try {
+      const { data } = await apiClient.get<JobDetails>(`/api/v1/jobs/${run.jid}`);
+      if (data.returns.length > 0) return data.returns[0].return;
+    } catch (error) {
+      // Salt may not have stored the job yet.
+      const status = isApiError(error) ? error.status : null;
+      if (status !== null && status < 500 && status !== 404) throw error;
+    }
+  }
+  throw new Error(`The runner takes long. Job ${run.jid} shows the result once it’s there.`);
+}
+
+/** Stops a run on a runner, as stopOnMaster does on the master. */
+export async function stopOnRunner(runner: string, run: string): Promise<boolean> {
+  const { data } = await apiClient.post<{ stopping: boolean }>(
+    `${URL}/runner/${encodeURIComponent(runner)}/${encodeURIComponent(run)}/stop`
+  );
+  return data.stopping;
 }
 
 /** Stops a run on the master. Returns false if the master doesn’t run it, such as when it ended. */

@@ -1,6 +1,8 @@
 package inventories
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/devices"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -20,7 +23,8 @@ import (
 	"gorm.io/gorm"
 )
 
-const maxBodySize = 1 << 20
+// maxBodySize has room for the largest list of devices.
+const maxBodySize = 2 << 20
 
 // Inventory is a named target as the API returns it.
 type Inventory struct {
@@ -35,6 +39,8 @@ type Inventory struct {
 	// EditedBy is who changed the target, if that wasn't the owner. Until the owner saves the
 	// inventory, schedules, webhooks and API tokens can't use it.
 	EditedBy string `json:"edited_by"`
+	// DeviceCount is how many devices it lists. The list of inventories leaves out the devices.
+	DeviceCount int `json:"device_count"`
 	// UsedBy is how many saved jobs of all users run on it.
 	UsedBy    int       `json:"used_by"`
 	CreatedAt time.Time `json:"created_at"`
@@ -45,9 +51,13 @@ type Inventory struct {
 type Input struct {
 	Name        string `json:"name" example:"Web servers"`
 	Description string `json:"description"`
-	Tgt         string `json:"tgt" example:"web*"`
-	TgtType     string `json:"tgtType" example:"glob"`
-	Shared      bool   `json:"shared"`
+	// Tgt is a Salt target or, for the type devices, the ID of the minion that reaches the devices.
+	Tgt string `json:"tgt" example:"web*"`
+	// TgtType is one of Salt's target types, or devices.
+	TgtType string `json:"tgtType" example:"glob"`
+	// Devices are what Ansible manages without a minion, for the type devices.
+	Devices *model.DeviceList `json:"devices,omitempty"`
+	Shared  bool              `json:"shared"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -61,6 +71,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	h := handler{database: database}
 	rg.GET("/inventories", h.list)
 	rg.POST("/inventories", h.create)
+	rg.POST("/inventories/parse", h.parse)
+	rg.GET("/inventories/:id", h.get)
 	rg.PUT("/inventories/:id", h.update)
 	rg.DELETE("/inventories/:id", h.remove)
 }
@@ -68,7 +80,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 // list retrieves the caller's inventories and the shared ones.
 //
 //	@Summary		List inventories.
-//	@Description	Returns the caller's own named targets and those that are shared with everyone or the caller's teams, ordered by name. Commands, playbooks and steps use one with the target type "inventory" and its ID as the target.
+//	@Description	Returns the caller's own named targets and those that are shared with everyone or the caller's teams, ordered by name, without the devices that they list. Commands, playbooks and steps use one with the target type "inventory" and its ID as the target.
 //	@Tags			Inventories
 //	@Produce		json
 //	@Success		200	{array}		Inventory
@@ -109,9 +121,72 @@ func (h handler) list(c *gin.Context) {
 	shown := make([]Inventory, len(stored))
 	for i, inventory := range stored {
 		shown[i] = toInventory(inventory, access)
+		shown[i].Devices = nil
 		shown[i].UsedBy = used[strconv.FormatUint(uint64(inventory.ID), 10)]
 	}
 	c.JSON(http.StatusOK, shown)
+}
+
+// get retrieves an inventory with its devices.
+//
+//	@Summary		Get an inventory.
+//	@Description	Returns an inventory that the caller may use, with the devices that it lists. How many jobs use it is only in the list.
+//	@Tags			Inventories
+//	@Produce		json
+//	@Param			id	path		int	true	"Inventory ID"
+//	@Success		200	{object}	Inventory
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/inventories/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	if _, inventory, access, ok := h.find(c); ok {
+		c.JSON(http.StatusOK, toInventory(inventory, access))
+	}
+}
+
+// Text is an Ansible inventory file.
+type Text struct {
+	Content string `json:"content"`
+}
+
+// Parsed is what an Ansible inventory file lists.
+type Parsed struct {
+	model.DeviceList
+	// Warnings tell what was left out or changed.
+	Warnings []string `json:"warnings"`
+}
+
+// parse reads an Ansible inventory.
+//
+//	@Summary		Read an Ansible inventory.
+//	@Description	Turns an Ansible inventory into the devices of an inventory, without storing anything. It reads INI and YAML files and the output of "ansible-inventory --list", and leaves out passwords.
+//	@Tags			Inventories
+//	@Accept			json
+//	@Produce		json
+//	@Param			text	body		Text	true	"Contents of the file"
+//	@Success		200		{object}	Parsed
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Router			/api/v1/inventories/parse [post]
+//	@Security		Bearer
+func (h handler) parse(c *gin.Context) {
+	var text Text
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
+	if err := c.ShouldBindJSON(&text); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The file is larger than 2 MB or can't be read.")
+		return
+	}
+	list, warnings, err := devices.Parse(text.Content)
+	if err != nil {
+		message := err.Error()
+		httputil.NewError(c, http.StatusBadRequest, strings.ToUpper(message[:1])+message[1:]+".")
+		return
+	}
+	c.JSON(http.StatusOK, Parsed{DeviceList: list, Warnings: warnings})
 }
 
 // uses counts the jobs that run on each inventory.
@@ -204,7 +279,7 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	tgt, tgtType := inventory.Tgt, inventory.TgtType
+	before := inventory
 	sharing, ok := bind(c, access, &inventory)
 	if !ok {
 		return
@@ -212,12 +287,12 @@ func (h handler) update(c *gin.Context) {
 	switch {
 	case inventory.UserID == user.ID:
 		inventory.EditedByID, inventory.EditedBy = nil, nil
-	case inventory.Tgt != tgt || inventory.TgtType != tgtType:
+	case inventory.Tgt != before.Tgt || inventory.TgtType != before.TgtType || !sameDevices(inventory.Devices, before.Devices):
 		inventory.EditedByID, inventory.EditedBy = &user.ID, &user
 	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Omit("User", "EditedBy").
-			Select("Name", "Description", "Tgt", "TgtType", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -228,6 +303,12 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	h.answer(c, http.StatusOK, user, inventory)
+}
+
+func sameDevices(a, b *model.DeviceList) bool {
+	first, errFirst := json.Marshal(a)
+	second, errSecond := json.Marshal(b)
+	return errFirst == nil && errSecond == nil && bytes.Equal(first, second)
 }
 
 func (h handler) answer(c *gin.Context, status int, user model.AuthUser, inventory model.Inventory) {
@@ -274,8 +355,18 @@ func (h handler) remove(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// findEditable loads the requested inventory. One that the caller can't see looks like a missing one.
+// findEditable loads the requested inventory if the caller may change it.
 func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Inventory, teams.Access, bool) {
+	user, inventory, access, ok := h.find(c)
+	if ok && !access.CanEdit(inventory.ID, inventory.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this inventory.")
+		ok = false
+	}
+	return user, inventory, access, ok
+}
+
+// find loads the requested inventory. One that the caller can't see looks like a missing one.
+func (h handler) find(c *gin.Context) (model.AuthUser, model.Inventory, teams.Access, bool) {
 	var inventory model.Inventory
 	var access teams.Access
 	user, ok := currentUser(c)
@@ -298,8 +389,6 @@ func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Inventory, 
 		httputil.NewError(c, http.StatusNotFound, "Inventory not found.")
 	case err != nil:
 		fail(c, "load", err)
-	case !access.CanEdit(inventory.ID, inventory.UserID):
-		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this inventory.")
 	default:
 		return user, inventory, access, true
 	}
@@ -321,6 +410,10 @@ func (input *Input) Validate() string {
 	switch {
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
 		return "A name with at most 255 characters is required."
+	case input.TgtType == model.TargetDevices:
+		return input.validateDevices()
+	case input.Devices != nil:
+		return "Only inventories of the type devices can list devices."
 	case input.Tgt == "":
 		return "A target is required."
 	case !runs.SaltTarget(input.TgtType):
@@ -329,13 +422,23 @@ func (input *Input) Validate() string {
 	return ""
 }
 
+func (input *Input) validateDevices() string {
+	if !devices.ValidRunner(input.Tgt) {
+		return "The runner must be the ID of one minion."
+	}
+	if input.Devices == nil {
+		return "The devices are missing."
+	}
+	return devices.Validate(input.Devices)
+}
+
 // bind reads an inventory from the request into the stored one.
 func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (teams.Sharing, bool) {
 	var input Input
 	var sharing teams.Sharing
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
 	if err := c.ShouldBindJSON(&input); err != nil {
-		httputil.NewError(c, http.StatusBadRequest, "The inventory is not valid JSON or is larger than 1 MB.")
+		httputil.NewError(c, http.StatusBadRequest, "The inventory is not valid JSON or is larger than 2 MB.")
 		return sharing, false
 	}
 	if message := input.Validate(); message != "" {
@@ -346,9 +449,14 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 	if !ok {
 		return sharing, false
 	}
-	audit.From(c).Describe("%s: %s %s%s", input.Name, input.TgtType, input.Tgt, sharing.Note)
+	if input.Devices != nil {
+		audit.From(c).Describe("%s: %d devices from %s%s", input.Name, len(input.Devices.Devices), input.Tgt, sharing.Note)
+	} else {
+		audit.From(c).Describe("%s: %s %s%s", input.Name, input.TgtType, input.Tgt, sharing.Note)
+	}
 	inventory.Name, inventory.Description = input.Name, input.Description
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
+	inventory.Devices = input.Devices
 	return sharing, true
 }
 
@@ -357,7 +465,12 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 	if inventory.EditedBy != nil {
 		editedBy = inventory.EditedBy.Username
 	}
+	count := 0
+	if inventory.Devices != nil {
+		count = len(inventory.Devices.Devices)
+	}
 	return Inventory{
+		DeviceCount: count, Devices: inventory.Devices,
 		Name: inventory.Name, Description: inventory.Description,
 		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,

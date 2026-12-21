@@ -161,6 +161,29 @@ export function masterRunOf(value: unknown): MasterRun | null {
   return match && { id: match[1], version: match[2], run: match[3], result: value.return };
 }
 
+/** A playbook that Agartha started on the runner of devices. */
+export interface RunnerRun {
+  /** Missing for connection tests. */
+  playbook: { id: string; version: string } | null;
+  run: string;
+}
+
+/** Recognizes such a job by the data that Salt stored about it. */
+export function runnerRunOf(load: unknown): RunnerRun | null {
+  if (!isDict(load) || load.fun !== 'cmd.run_all' || !Array.isArray(load.arg)) return null;
+  const script: unknown = load.arg[0];
+  const match =
+    typeof script === 'string'
+      ? /^# Agartha (?:playbook (\d+) version (\d+)|connection test) run ([0-9a-f]+)\n/.exec(script)
+      : null;
+  return (
+    match && {
+      playbook: match[1] ? { id: match[1], version: match[2] } : null,
+      run: match[3],
+    }
+  );
+}
+
 /** Formats the lines that agartha_progress.py notes while a playbook runs. */
 export function formatProgress(lines: string[]): string {
   return lines
@@ -177,9 +200,10 @@ export function formatProgress(lines: string[]): string {
 }
 
 /** Whether a run ended without the output of Ansible, such as when someone stopped it. */
-export const isInterrupted = ({ result }: MasterRun) => !isDict(result) || !result.stdout;
+export const isInterrupted = ({ result }: Pick<MasterRun, 'result'>) =>
+  !isDict(result) || !result.stdout;
 
-export function formatMasterRun(id: string, { result }: MasterRun): string {
+export function formatMasterRun(id: string, { result }: Pick<MasterRun, 'result'>): string {
   if (!isDict(result)) return `${red(clean(id))}:\n    ${red(scalar(result))}`;
   const stdout = typeof result.stdout === 'string' ? result.stdout : '';
   let parsed: unknown;
@@ -203,7 +227,7 @@ export function formatMasterRun(id: string, { result }: MasterRun): string {
 }
 
 /** The hosts where a playbook on the master failed or that it couldn't reach, from its recap. */
-export function unsuccessfulHosts({ result }: MasterRun): string[] {
+export function unsuccessfulHosts({ result }: Pick<MasterRun, 'result'>): string[] {
   if (!isDict(result) || typeof result.stdout !== 'string') return [];
   let parsed: unknown;
   try {

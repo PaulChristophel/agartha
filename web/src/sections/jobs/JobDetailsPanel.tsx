@@ -24,8 +24,13 @@ import {
 import useJobDetails from 'src/hooks/jid/useJobDetails.ts';
 import { useMasterRun } from 'src/hooks/jid/useMasterRun.ts';
 
-import { masterRunOf, isInterrupted } from 'src/utils/playbookOutput.ts';
 import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
+import {
+  masterRunOf,
+  runnerRunOf,
+  isInterrupted,
+  formatMasterRun,
+} from 'src/utils/playbookOutput.ts';
 
 import { isApiError } from 'src/api/client.ts';
 
@@ -88,6 +93,8 @@ export default function JobDetailsPanel({
   const running = isPending && (onMaster || Boolean(started));
   const finished = data && masterRunOf(data.returns[0]?.return);
   const interrupted = finished && isInterrupted(finished) ? finished.run : undefined;
+  const onRunner = data && runnerRunOf(data.load);
+  const runnerReturn = data?.returns[0];
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
@@ -153,6 +160,13 @@ export default function JobDetailsPanel({
       {data && (
         <>
           <JobActions job={data} />
+          {onRunner && (!runnerReturn || isInterrupted({ result: runnerReturn.return })) && (
+            <PlaybookProgress
+              running={!runnerReturn}
+              run={onRunner.run}
+              runner={data.targets?.[0]}
+            />
+          )}
           <Stack
             direction="row"
             useFlexGap
@@ -265,7 +279,11 @@ export default function JobDetailsPanel({
                       <Payload
                         label="Return"
                         value={row.return}
-                        format={(value) => formatMinion(row.id, value, isStateFunction(row.fun))}
+                        format={(value) =>
+                          onRunner?.playbook
+                            ? formatMasterRun(row.id, { result: value })
+                            : formatMinion(row.id, value, isStateFunction(row.fun))
+                        }
                       />
                       <Payload label="Full return" value={row.full_ret} />
                     </TableCell>

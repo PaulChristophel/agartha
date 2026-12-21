@@ -124,6 +124,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
             tgtType={step.tgtType}
             label="Other target (optional)"
             typeLabel="Target type"
+            devices={job?.playbook?.place === 'runner'}
             placeholder={own?.tgt}
             helperText={
               step.tgt

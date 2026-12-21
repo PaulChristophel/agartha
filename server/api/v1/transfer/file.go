@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,6 +32,8 @@ type Inventory struct {
 	Description string `json:"description,omitempty"`
 	Tgt         string `json:"tgt"`
 	TgtType     string `json:"tgtType"`
+	// Devices are set for the target type devices. The target is then the runner.
+	Devices *model.DeviceList `json:"devices,omitempty"`
 }
 
 // Playbook is one version of a playbook: either a single file, or a project with an entry. A file can
@@ -79,6 +82,7 @@ type Run struct {
 	Variables   map[string]any `json:"variables,omitempty"`
 	Tags        string         `json:"tags,omitempty"`
 	SkipTags    string         `json:"skipTags,omitempty"`
+	Limit       string         `json:"limit,omitempty"`
 	Check       bool           `json:"check,omitempty"`
 	Diff        bool           `json:"diff,omitempty"`
 	Forks       int            `json:"forks,omitempty"`

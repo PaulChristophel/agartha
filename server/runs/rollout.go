@@ -74,7 +74,10 @@ func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, ste
 		}
 		if problem == "" && step.Tgt != "" {
 			target := model.JobCommand{Client: "local", Tgt: step.Tgt, TgtType: step.TgtType}
-			if problem, err = CheckTarget(ctx, database, user, target, nil, ByHand); err != nil {
+			if job.Playbook != nil {
+				job.Playbook.Tgt, job.Playbook.TgtType = step.Tgt, step.TgtType
+			}
+			if problem, err = CheckTarget(ctx, database, user, target, job.Playbook, ByHand); err != nil {
 				return "", err
 			}
 		}

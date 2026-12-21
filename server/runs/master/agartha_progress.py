@@ -34,9 +34,9 @@ class CallbackModule(CallbackBase):
 
     def v2_playbook_on_start(self, playbook):
         self.note("Starting")
-        # This Python has Salt, because the connection plugin needs it.
+        # On the master this Python has Salt, because the connection plugin needs it.
         subprocess.Popen(
-            [sys.executable, os.path.join(self.folder, "reporter.py"), self.folder],
+            [os.environ.get("AGARTHA_PYTHON") or sys.executable, os.path.join(self.folder, "reporter.py"), self.folder],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

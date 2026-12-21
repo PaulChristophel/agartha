@@ -75,7 +75,7 @@ func twice(kind, name string) error {
 }
 
 func inventoryOf(stored model.Inventory) Inventory {
-	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType}
+	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType, Devices: stored.Devices}
 }
 
 // playbook adds a version of a playbook, or the latest one for version 0.
@@ -205,7 +205,7 @@ func jobOf(stored model.JobTemplate, names names) (Job, error) {
 		}
 		shown.Playbook = &Run{
 			Playbook: name, Version: version, Place: job.Place, Tgt: tgt, TgtType: job.TgtType,
-			Groups: job.Groups, Variables: job.Variables, Tags: job.Tags, SkipTags: job.SkipTags,
+			Groups: job.Groups, Variables: job.Variables, Tags: job.Tags, SkipTags: job.SkipTags, Limit: job.Limit,
 			Check: job.Check, Diff: job.Diff, Forks: job.Forks, Verbosity: job.Verbosity,
 		}
 		for _, id := range job.Credentials {

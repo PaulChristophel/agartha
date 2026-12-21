@@ -3,6 +3,7 @@
 package credentials
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -38,16 +39,18 @@ const PillarKey = "agartha_credentials"
 // How long a delivery may wait for Ansible. Agartha deletes it as soon as the files are written.
 const deliveryLife = 15 * time.Minute
 
-// Secret is the part of a credential that is encrypted. Each kind uses one field.
+// Secret is the part of a credential that is encrypted. Each kind uses its own fields.
 type Secret struct {
 	Password   string         `json:"password,omitempty"`
 	Variables  map[string]any `json:"variables,omitempty"`
 	PrivateKey string         `json:"private_key,omitempty"`
 	Token      string         `json:"token,omitempty"`
+	// BecomePassword is what sudo asks for on a device, if it isn't Password.
+	BecomePassword string `json:"become_password,omitempty"`
 }
 
 // Kinds lists the kinds of credentials in the order that the page shows them.
-var Kinds = []string{model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialGitToken}
+var Kinds = []string{model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken}
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 
@@ -156,6 +159,19 @@ func Check(kind, variable, username string, secret Secret) ([]string, string) {
 			return nil, "The username is too long."
 		}
 		return []string{}, ""
+	case model.CredentialDeviceLogin:
+		if secret.Password == "" && secret.BecomePassword == "" {
+			return nil, "A password is required."
+		}
+		for _, password := range []string{secret.Password, secret.BecomePassword} {
+			if len(password) > 1024 || strings.ContainsAny(password, "\r\n\x00") {
+				return nil, "A password has one line with at most 1024 characters."
+			}
+		}
+		if utf8.RuneCountInString(username) > 255 {
+			return nil, "The username is too long."
+		}
+		return []string{}, ""
 	case model.CredentialGitToken:
 		if secret.Token == "" || len(secret.Token) > 1024 || strings.ContainsAny(secret.Token, "\r\n") {
 			return nil, "A token of one line with at most 1024 characters is required."
@@ -207,11 +223,13 @@ type Bundle struct {
 	PrivateKey    string
 	User          string
 	Variables     map[string]any
+	// Login holds the variables with which Ansible signs in to devices.
+	Login map[string]string
 }
 
 // Empty tells whether there is nothing to deliver.
 func (b Bundle) Empty() bool {
-	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0
+	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0 && len(b.Login) == 0
 }
 
 // Prepare decrypts the credentials of a run, as the user who starts it may use them.
@@ -257,6 +275,23 @@ func Prepare(ctx context.Context, database *gorm.DB, box *Box, user model.AuthUs
 					return bundle, err
 				}
 			}
+		case model.CredentialDeviceLogin:
+			if bundle.Login != nil {
+				return bundle, errors.New("a run can use only one device login")
+			}
+			bundle.Login = map[string]string{}
+			for name, value := range map[string]string{
+				"ansible_user": credential.Username, "ansible_password": secret.Password,
+				"ansible_become_password": cmp.Or(secret.BecomePassword, secret.Password),
+			} {
+				// Ansible would take these for templates.
+				if strings.Contains(value, "{{") || strings.Contains(value, "{%") || strings.Contains(value, "{#") {
+					return bundle, fmt.Errorf("%s has two characters in a row that Ansible takes for a template", credential.Name)
+				}
+				if value != "" {
+					bundle.Login[name] = value
+				}
+			}
 		case model.CredentialGitToken:
 			if len(credential.Names) == 0 {
 				return bundle, fmt.Errorf("%s names no variable", credential.Name)
@@ -279,6 +314,7 @@ const (
 	VaultFile     = "vault"
 	KeyFile       = "key"
 	VariablesFile = "variables.json"
+	LoginFile     = "login.json"
 )
 
 // Payload holds the contents of the files to write, by file name.
@@ -296,6 +332,13 @@ func (b Bundle) Payload() (map[string]string, error) {
 			return nil, err
 		}
 		payload[VariablesFile] = string(encoded)
+	}
+	if len(b.Login) > 0 {
+		encoded, err := json.Marshal(b.Login)
+		if err != nil {
+			return nil, err
+		}
+		payload[LoginFile] = string(encoded)
 	}
 	return payload, nil
 }

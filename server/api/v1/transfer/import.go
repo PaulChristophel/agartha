@@ -132,7 +132,7 @@ func (i *importer) action(equal bool) string {
 }
 
 func (i *importer) storeInventory(item Inventory) (uint, string, error) {
-	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob")}
+	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices}
 	if message := input.Validate(); message != "" {
 		return 0, "", problem(message)
 	}
@@ -142,15 +142,16 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	}
 	next := stored
 	next.Name, next.Description, next.Tgt, next.TgtType = input.Name, input.Description, input.Tgt, input.TgtType
+	next.Devices = input.Devices
 	next.EditedByID = nil
 	if !found {
 		next.UserID = i.user.ID
 		err := i.tx.Omit(clause.Associations).Create(&next).Error
 		return next.ID, created, err
 	}
-	action := i.action(inventoryOf(stored) == inventoryOf(next))
+	action := i.action(same(inventoryOf(stored), inventoryOf(next)))
 	if action == updated {
-		err = i.tx.Select("Description", "Tgt", "TgtType", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
@@ -370,7 +371,7 @@ func (i *importer) input(item Job) (savedJobs.Input, error) {
 	}
 	job := model.PlaybookJob{
 		PlaybookID: id, Place: run.Place, TgtType: run.TgtType, Groups: run.Groups, Variables: run.Variables,
-		Tags: run.Tags, SkipTags: run.SkipTags, Check: run.Check, Diff: run.Diff, Forks: run.Forks, Verbosity: run.Verbosity,
+		Tags: run.Tags, SkipTags: run.SkipTags, Limit: run.Limit, Check: run.Check, Diff: run.Diff, Forks: run.Forks, Verbosity: run.Verbosity,
 	}
 	if run.Version > 0 {
 		if job.Version, err = i.version(id, run); err != nil {

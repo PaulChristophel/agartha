@@ -32,6 +32,7 @@ const ACTIONS: Record<string, string> = {
   'saved_job.delete': 'Delete saved job',
   'import.run': 'Import file',
   'inventory.create': 'Create inventory',
+  'inventory.test': 'Test devices',
   'inventory.update': 'Change inventory',
   'inventory.delete': 'Delete inventory',
   'rollout.run': 'Start rollout',

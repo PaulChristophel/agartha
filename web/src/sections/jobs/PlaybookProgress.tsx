@@ -3,8 +3,8 @@ import { useMutation } from '@tanstack/react-query';
 
 import { Alert, Stack, Button, Typography, LinearProgress } from '@mui/material';
 
-import { stopOnMaster } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybookProgress } from 'src/hooks/jid/useMasterRun.ts';
+import { stopOnMaster, stopOnRunner } from 'src/hooks/runs/useRuns.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 import { formatProgress } from 'src/utils/playbookOutput.ts';
@@ -12,11 +12,22 @@ import { formatProgress } from 'src/utils/playbookOutput.ts';
 import SaltOutput from 'src/components/SaltOutput.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
-/** Shows what a playbook on the Salt master has done so far. */
-export default function PlaybookProgress({ run, running }: { run: string; running: boolean }) {
+/** Shows what a playbook on the Salt master, or on a runner, has done so far. */
+export default function PlaybookProgress({
+  run,
+  running,
+  runner,
+}: {
+  run: string;
+  running: boolean;
+  /** The minion that runs it, if it isn’t the master. */
+  runner?: string;
+}) {
   const [confirming, setConfirming] = useState(false);
   const { data } = usePlaybookProgress(run, running);
-  const stop = useMutation({ mutationFn: () => stopOnMaster(run) });
+  const stop = useMutation({
+    mutationFn: () => (runner ? stopOnRunner(runner, run) : stopOnMaster(run)),
+  });
 
   return (
     <Stack spacing={1}>
@@ -41,8 +52,8 @@ export default function PlaybookProgress({ run, running }: { run: string; runnin
       {stop.error && <Alert severity="error">{errorMessage(stop.error)}</Alert>}
       {running && stop.data === false && (
         <Alert severity="warning">
-          The Salt master isn’t running this playbook. If no result appears here soon, the master
-          was probably restarted during the run, and there won’t be one.
+          {runner ? 'The runner' : 'The Salt master'} isn’t running this playbook. If no result
+          appears here soon, it was probably restarted during the run, and there won’t be one.
         </Alert>
       )}
       {data && <SaltOutput maxHeight={350} output={formatProgress(data.lines)} />}

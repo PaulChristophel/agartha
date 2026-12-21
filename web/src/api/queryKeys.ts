@@ -42,6 +42,7 @@ export const queryKeys = {
   },
   inventories: {
     all: () => ['inventories'] as const,
+    detail: (id: string) => ['inventories', id] as const,
   },
   savedJobs: {
     all: () => ['saved-jobs'] as const,

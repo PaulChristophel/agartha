@@ -31,7 +31,7 @@ import { describeTrigger } from '../schedules/timing.ts';
 
 const describeStep = ({ command, playbook }: RunStep) =>
   playbook
-    ? `Playbook ${playbook.playbook_id}, version ${playbook.version}, on ${playbook.tgt}${playbook.place === 'master' ? ' from the Salt master' : ''}`
+    ? `Playbook ${playbook.playbook_id}, version ${playbook.version}, on ${playbook.place === 'runner' ? `the devices of inventory ${playbook.tgt}` : playbook.tgt}${playbook.place === 'master' ? ' from the Salt master' : ''}`
     : formatCommandLine(command);
 
 const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boolean }> = ({

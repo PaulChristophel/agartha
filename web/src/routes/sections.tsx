@@ -19,6 +19,7 @@ export const DocsPage = lazy(() => import('src/pages/docs.tsx'));
 export const RunPage = lazy(() => import('src/pages/run'));
 export const TeamsPage = lazy(() => import('src/pages/teams'));
 export const InventoriesPage = lazy(() => import('src/pages/inventories'));
+export const DevicesPage = lazy(() => import('src/pages/devices'));
 export const SavedJobsPage = lazy(() => import('src/pages/savedJobs'));
 export const RolloutPage = lazy(() => import('src/pages/rollout'));
 export const SchedulesPage = lazy(() => import('src/pages/schedules'));
@@ -58,6 +59,7 @@ export default function Router() {
         { path: 'run', element: <RunPage /> },
         { path: 'saved-jobs', element: <SavedJobsPage /> },
         { path: 'inventories', element: <InventoriesPage /> },
+        { path: 'devices/:id', element: <DevicesPage /> },
         { path: 'teams', element: <TeamsPage /> },
         { path: 'rollout/:id', element: <RolloutPage /> },
         { path: 'schedules', element: <SchedulesPage /> },

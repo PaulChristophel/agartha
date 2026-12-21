@@ -58,3 +58,47 @@ func TestResolveTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveDevices(t *testing.T) {
+	list := `{"devices":[{"name":"pi1"}]}`
+	for name, test := range map[string]struct {
+		place, tgtType, inventory string
+		devices                   any
+		problem                   string
+	}{
+		"devices from a runner":  {model.OnRunner, model.TargetInventory, model.TargetDevices, list, ""},
+		"devices on minions":     {model.OnMinions, model.TargetInventory, model.TargetDevices, list, "Only playbooks from a runner"},
+		"minions from a runner":  {model.OnRunner, model.TargetInventory, "glob", nil, "lists no devices"},
+		"no inventory":           {model.OnRunner, "glob", "", nil, "needs an inventory"},
+		"minions of the master":  {model.OnMaster, model.TargetInventory, "glob", nil, ""},
+		"devices without a list": {model.OnRunner, model.TargetInventory, model.TargetDevices, nil, "is empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sqlDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{})
+			require.NoError(t, err)
+			if test.tgtType == model.TargetInventory {
+				mock.ExpectQuery(`FROM "inventories"`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "tgt", "tgt_type", "user_id", "devices"}).
+					AddRow(3, "Lobby", "runner1", test.inventory, 7, test.devices))
+			}
+			// Nobody can bring their own devices.
+			job := model.PlaybookJob{Place: test.place, Tgt: "3", TgtType: test.tgtType, Devices: &model.DeviceTarget{Runner: "other"}}
+			problem, err := ResolveTarget(t.Context(), database, model.AuthUser{ID: 7}, &model.JobCommand{}, &job, Unattended)
+			require.NoError(t, err)
+			if test.problem != "" {
+				require.Contains(t, problem, test.problem)
+				require.Nil(t, job.Devices)
+				return
+			}
+			require.Empty(t, problem)
+			if test.place == model.OnRunner {
+				require.Equal(t, &model.DeviceTarget{Runner: "runner1", List: model.DeviceList{Devices: []model.Device{{Name: "pi1"}}}}, job.Devices)
+				require.Equal(t, "3", job.Tgt)
+			} else {
+				require.Nil(t, job.Devices)
+			}
+		})
+	}
+}

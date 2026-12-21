@@ -104,11 +104,13 @@ type Job struct {
 	Playbook *model.PlaybookJob
 	// SavedJobID is the saved job that this came from, if any.
 	SavedJobID *uint
+	// Test is set instead of the others to find out whether a runner reaches its devices.
+	Test *DeviceTest
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
 func (j Job) direct() bool {
-	return j.Playbook == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
+	return j.Playbook == nil && j.Test == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
 
 // session is a signed-in user with the permission that Salt itself can't check completely.
@@ -123,7 +125,7 @@ type session struct {
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
-		Playbook: job.Playbook, Deadline: time.Now().Add(userLimit),
+		Playbook: job.Playbook.WithoutDevices(), Deadline: time.Now().Add(userLimit),
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
@@ -159,7 +161,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	ctx, cancel := context.WithDeadline(s.work, run.Deadline)
 	defer cancel()
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
-	run.Playbook = job.Playbook
+	run.Playbook = job.Playbook.WithoutDevices()
 
 	started, err := s.launch(ctx, &run, user, job, start, signIn)
 	if err != nil {
@@ -197,6 +199,10 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {
+	if job.Test != nil {
+		// Like a playbook from here on, but not one that is stored.
+		return s.launchTest(ctx, user, *job.Test, signIn)
+	}
 	var playbook playbooks.Detail
 	if job.Playbook != nil {
 		var err error
@@ -215,6 +221,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 			return launch{}, fmt.Errorf("credentials: %w", err)
 		}
 	}
+	if len(bundle.Login) > 0 && job.Playbook.Place != model.OnRunner {
+		return launch{}, errLoginPlace
+	}
 	signedIn, end, err := signIn(ctx)
 	if err != nil {
 		return launch{}, err
@@ -223,6 +232,8 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	switch {
 	case job.Playbook == nil:
 		return s.startCommand(ctx, signedIn.salt, run, job)
+	case job.Playbook.Place == model.OnRunner:
+		return s.startOnRunner(ctx, signedIn.salt, playbook, *job.Playbook, bundle, false)
 	case job.Playbook.Place != model.OnMaster:
 		return s.startOnMinions(ctx, signedIn.salt, playbook, *job.Playbook, bundle)
 	case !signedIn.masterCommands:
