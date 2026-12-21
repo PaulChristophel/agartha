@@ -18,6 +18,30 @@ export interface PlaybookInput extends Sharing {
   changes: Record<string, string | null>;
 }
 
+/** Chooses a Git repository. */
+export interface SourceInput {
+  url: string;
+  /** A branch or tag, or empty for the default branch. */
+  ref: string;
+  folder: string;
+  /** The path of the playbook in the folder. */
+  entry: string;
+  /** The Git access token to use. */
+  credential_id: number | null;
+  /** Whether the server looks for new commits on its own. */
+  automatic: boolean;
+}
+
+/** The Git repository that a playbook follows. */
+export interface PlaybookSource extends SourceInput {
+  commit: string;
+  /** Why the last look failed, or empty. */
+  error: string;
+  checked_at: string;
+  /** Who chose it. */
+  user: string;
+}
+
 export interface Playbook extends Sharing {
   id: number;
   name: string;
@@ -27,6 +51,8 @@ export interface Playbook extends Sharing {
   /** Whether the user may delete and share it. */
   manageable: boolean;
   version: number;
+  /** While it follows a repository, its contents can’t be edited. */
+  source?: PlaybookSource | null;
   created_at: string;
   updated_at: string;
 }
@@ -56,8 +82,20 @@ export interface ImportedPlaybook {
   warnings: string[] | null;
 }
 
+/** What a Git repository holds. */
+export interface Repository extends ImportedPlaybook {
+  url: string;
+  ref: string;
+  folder: string;
+  commit: string;
+  /** Minutes between two looks for new commits, or 0 if the server doesn’t do that. */
+  every: number;
+}
+
 export interface PlaybookVersion {
   version: number;
+  /** Where it comes from, if the playbook followed a repository. */
+  commit?: string;
   author: string;
   created_at: string;
 }
@@ -128,3 +166,28 @@ export const useImportPlaybook = () =>
     mutationFn: async (source: { url: string } | { archive: string }) =>
       (await apiClient.post<ImportedPlaybook>(`${URL}/import`, source)).data,
   });
+
+/** Reads a repository without storing anything. */
+export const useLookUpRepository = () =>
+  useMutation({
+    mutationFn: async (source: Omit<SourceInput, 'entry' | 'automatic'>) =>
+      (await apiClient.post<Repository>(`${URL}/git`, source)).data,
+  });
+
+/** Changes what a playbook follows: `sync` looks for new commits, and null stops following. */
+export function usePlaybookSource() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, source }: { id: number; source: SourceInput | 'sync' | null }) => {
+      const url = `${URL}/${id}`;
+      if (source === 'sync') return (await apiClient.post<PlaybookDetail>(`${url}/sync`)).data;
+      if (!source) return (await apiClient.delete<PlaybookDetail>(`${url}/source`)).data;
+      return (await apiClient.put<PlaybookDetail>(`${url}/source`, source)).data;
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.playbooks.detail(String(saved.id), null), saved);
+    },
+    // A failure is stored too.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.playbooks.list() }),
+  });
+}

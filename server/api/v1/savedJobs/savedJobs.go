@@ -284,6 +284,8 @@ func (h handler) check(c *gin.Context, user model.AuthUser, input Input, before 
 	}
 	switch {
 	case err != nil || problem != "":
+	case playbook != nil && playbook.InventoryID != 0 && playbook.TgtType != model.TargetInventory:
+		problem = "A saved playbook gets its variables from the inventory that is its target."
 	case len(input.Steps) > 0:
 		problem, err = runs.CheckSteps(ctx, h.database, user, input.Steps, before.Steps)
 	case tgt != known.Tgt || tgtType != known.TgtType:

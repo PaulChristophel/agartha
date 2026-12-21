@@ -658,7 +658,7 @@ func saltToken(c *gin.Context) (string, bool) {
 // ToRun returns a run as the API shows it.
 func ToRun(run model.JobRun) Run {
 	shown := Run{
-		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook.WithoutDevices(),
+		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook.Short(),
 		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
 		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt, StartedBy: run.User.Username,
 	}
@@ -677,7 +677,7 @@ func ToRun(run model.JobRun) Run {
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {
-		step.Playbook = step.Playbook.WithoutDevices()
+		step.Playbook = step.Playbook.Short()
 		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown

@@ -19,6 +19,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -41,6 +42,7 @@ func TestUpdatePlaybook(t *testing.T) {
 		owner      int
 		shared     bool
 		superuser  bool
+		follows    bool
 		content    string
 		matched    int64
 		wantStatus int
@@ -51,6 +53,7 @@ func TestUpdatePlaybook(t *testing.T) {
 		{name: "refuses to overwrite a newer version", owner: callerID, content: newYAML, matched: 0, wantStatus: 409},
 		{name: "keeps shared playbooks of others read-only", owner: otherID, shared: true, wantStatus: 403},
 		{name: "lets superusers change shared playbooks", owner: otherID, shared: true, superuser: true, content: newYAML, matched: 1, wantStatus: 200},
+		{name: "keeps the contents of what follows a repository", owner: callerID, follows: true, content: newYAML, wantStatus: 400, wantBody: "follows a Git repository"},
 		{name: "rejects what isn't a playbook", owner: callerID, content: "a: b", wantStatus: 400, wantBody: "A playbook must be a list of plays."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -62,14 +65,26 @@ func TestUpdatePlaybook(t *testing.T) {
 				WithArgs(callerID, model.SharedPlaybook, callerID, callerID, 3, 1).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "user_id", "shared", "version", "created_at", "updated_at"}).
 					AddRow(3, "Old", test.owner, test.shared, 2, now, now))
+			sources := sqlmock.NewRows([]string{"playbook_id", "url", "user_id"})
+			if test.follows {
+				sources.AddRow(3, "https://git.example/a/b", otherID)
+			}
+			mock.ExpectQuery(`SELECT \* FROM "playbook_sources"`).WillReturnRows(sources)
+			if test.follows {
+				mock.ExpectQuery(`SELECT \* FROM "auth_user"`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			}
 			mock.ExpectQuery(`SELECT \* FROM "auth_user"`).WillReturnRows(
 				sqlmock.NewRows([]string{"id", "username"}).AddRow(test.owner, "owner"))
 			shares := func() *sqlmock.Rows { return sqlmock.NewRows([]string{"object_id", "team_id", "team", "role", "mine"}) }
 			mock.ExpectQuery(`FROM team_shares`).WillReturnRows(shares())
-			if test.wantStatus == 200 || test.wantStatus == 409 {
+			if test.wantStatus == 200 || test.wantStatus == 409 || test.follows {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`SELECT \* FROM "playbook_versions" WHERE playbook_id = \$1 AND version = \$2`).
 					WillReturnRows(sqlmock.NewRows([]string{"playbook_id", "version", "content"}).AddRow(3, 2, oldYAML))
+			}
+			if test.follows {
+				mock.ExpectRollback()
+			} else if test.wantStatus == 200 || test.wantStatus == 409 {
 				mock.ExpectExec(`UPDATE "playbooks" SET .* WHERE version = \$6 AND "id" = \$7`).
 					WillReturnResult(sqlmock.NewResult(0, test.matched))
 				if test.shared && test.matched > 0 {
@@ -81,7 +96,7 @@ func TestUpdatePlaybook(t *testing.T) {
 				} else {
 					if test.content != oldYAML {
 						mock.ExpectQuery(`INSERT INTO "playbook_versions"`).
-							WithArgs(3, 3, newYAML, sqlmock.AnyArg(), "", callerID).
+							WithArgs(3, 3, newYAML, sqlmock.AnyArg(), "", "", callerID).
 							WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 					}
 					mock.ExpectCommit()
@@ -93,7 +108,7 @@ func TestUpdatePlaybook(t *testing.T) {
 			AddRoutes(router.Group("", func(c *gin.Context) {
 				c.Set("user_id", uint(callerID))
 				c.Set("username", "caller")
-			}, middleware.ActiveUserRequired(database)), database, nil)
+			}, middleware.ActiveUserRequired(database)), database, NewSyncer(database, nil, nil, 0, zap.NewNop()))
 			body, err := json.Marshal(Input{Name: "New", Content: test.content, Version: 2})
 			require.NoError(t, err)
 			response := httptest.NewRecorder()

@@ -15,6 +15,8 @@ export interface PlaybookJob {
   place: 'minions' | 'master' | 'runner';
   tgt: string;
   tgtType: string;
+  /** The inventory whose variables and groups the minions get, if it has some. */
+  inventory_id?: number;
   /** The inventory groups that the minions belong to. */
   groups: string[];
   variables: Record<string, unknown>;

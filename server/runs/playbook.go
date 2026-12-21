@@ -2,7 +2,9 @@ package runs
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/credentials"
+	"github.com/PaulChristophel/agartha/server/devices"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 )
@@ -148,6 +151,58 @@ func inventoryFor(groups []string) string {
 	return lines.String()
 }
 
+// localInventory is the inventory of a minion that belongs to groups of an inventory. A minion runs the
+// playbook on itself, so it is JSON about localhost.
+func localInventory(minion string, groups []string, ansible *model.InventoryAnsible) (string, error) {
+	host := map[string]any{"localhost": map[string]any{"ansible_connection": "local"}}
+	member, children := map[string]any{"localhost": map[string]any{}}, map[string]any{}
+	for _, name := range groups {
+		children[name] = map[string]any{"hosts": member}
+	}
+	for _, group := range ansible.Groups {
+		_, chosen := children[group.Name]
+		if !chosen && !devices.Holds(group, minion) {
+			continue
+		}
+		children[group.Name] = map[string]any{"hosts": member, "vars": group.Variables}
+	}
+	all := map[string]any{"hosts": host, "children": children}
+	if len(ansible.Variables) > 0 {
+		all["vars"] = ansible.Variables
+	}
+	encoded, err := json.Marshal(map[string]any{"all": all})
+	return string(encoded), err
+}
+
+// writeInventories tells minions about their groups and variables. The path is the same on all of them,
+// because a job names only one, but what it holds depends on the groups that a minion belongs to.
+func (c *copying) writeInventories(ctx context.Context, minions, groups []string, ansible *model.InventoryAnsible) (string, []string, error) {
+	described, err := json.Marshal([]any{groups, ansible})
+	if err != nil {
+		return "", nil, err
+	}
+	file := fmt.Sprintf("%s/inventory-%x.json", folder, sha256.Sum256(described))
+	receivers := map[string][]string{}
+	for _, minion := range minions {
+		contents, err := localInventory(minion, groups, ansible)
+		if err != nil {
+			return "", nil, err
+		}
+		receivers[contents] = append(receivers[contents], minion)
+	}
+	ready := []string{}
+	for _, contents := range slices.Sorted(maps.Keys(receivers)) {
+		function, args, kwargs := writeFile(file, contents)
+		written, err := c.step(ctx, onMinions(receivers[contents], function, args, kwargs), nextAnswer, wasWritten)
+		if err != nil {
+			return "", nil, err
+		}
+		ready = append(ready, written...)
+	}
+	slices.Sort(ready)
+	return file, ready, nil
+}
+
 // startOnMinions copies a playbook to the minions and starts it on those that received it. Each
 // minion runs the playbook on itself, as a member of the chosen groups.
 func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
@@ -171,6 +226,12 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	}
 	if len(ready) == 0 && len(copying.problems) == 0 {
 		return launch{}, errNoMatch
+	}
+	inventoryFile := inventory.String()
+	if len(ready) > 0 && job.Inventory != nil {
+		if inventoryFile, ready, err = copying.writeInventories(ctx, ready, groups, job.Inventory); err != nil {
+			return launch{}, err
+		}
 	}
 	file := base + ".yml"
 	if len(ready) > 0 {
@@ -200,7 +261,7 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		return launch{problems: copying.problems, secrets: secrets}, nil
 	}
 
-	options := map[string]any{"inventory": inventory.String()}
+	options := map[string]any{"inventory": inventoryFile}
 	if len(playbookOptions) > 0 {
 		options["playbook_kwargs"] = playbookOptions
 	}

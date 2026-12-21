@@ -24,7 +24,10 @@ import (
 	"gorm.io/gorm"
 )
 
-var errConflict = errors.New("the playbook changed in the meantime")
+var (
+	errConflict = errors.New("the playbook changed in the meantime")
+	errFollows  = errors.New("the playbook follows a repository")
+)
 
 // Playbook describes a stored playbook without its contents.
 type Playbook struct {
@@ -37,10 +40,12 @@ type Playbook struct {
 	Owner    string        `json:"owner"`
 	Editable bool          `json:"editable"`
 	// Manageable tells whether the caller may delete and share it.
-	Manageable bool      `json:"manageable"`
-	Version    int       `json:"version"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Manageable bool `json:"manageable"`
+	// Source is the Git repository that it follows, or null.
+	Source    *Source   `json:"source"`
+	Version   int       `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Detail is a playbook with one version of its contents.
@@ -67,8 +72,10 @@ type Detail struct {
 
 // Version describes one version of a playbook.
 type Version struct {
-	Version   int       `json:"version"`
-	Author    string    `json:"author"`
+	Version int    `json:"version"`
+	Author  string `json:"author"`
+	// Commit is where it comes from, if the playbook followed a Git repository.
+	Commit    string    `json:"commit"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -112,6 +119,7 @@ type Imported struct {
 type handler struct {
 	database *gorm.DB
 	importer importer
+	syncer   *Syncer
 }
 
 // list retrieves the caller's playbooks and the shared ones.
@@ -133,7 +141,7 @@ func (h handler) list(c *gin.Context) {
 	}
 	var stored []model.Playbook
 	err := h.database.WithContext(c.Request.Context()).
-		Preload("User").
+		Preload("User").Preload("Source.User").
 		Where(teams.Visible(model.SharedPlaybook, user.ID)).
 		Order("lower(name), id").
 		Find(&stored).Error
@@ -222,7 +230,7 @@ func (h handler) versions(c *gin.Context) {
 	var stored []model.PlaybookVersion
 	err := h.database.WithContext(c.Request.Context()).
 		Preload("User").
-		Select("playbook_id", "version", "user_id", "created_at").
+		Select("playbook_id", "version", "commit", "user_id", "created_at").
 		Where("playbook_id = ?", playbook.ID).
 		Order("version DESC").
 		Find(&stored).Error
@@ -232,7 +240,7 @@ func (h handler) versions(c *gin.Context) {
 	}
 	versions := make([]Version, len(stored))
 	for i, version := range stored {
-		versions[i] = Version{Version: version.Version, Author: version.User.Username, CreatedAt: version.CreatedAt}
+		versions[i] = Version{Version: version.Version, Author: version.User.Username, Commit: version.Commit, CreatedAt: version.CreatedAt}
 	}
 	c.JSON(http.StatusOK, versions)
 }
@@ -278,7 +286,7 @@ func (h handler) create(c *gin.Context) {
 		Version: 1, Content: input.Content, Archive: input.Archive, Entry: input.Entry, UserID: user.ID,
 	}
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("User").Create(&playbook).Error; err != nil {
+		if err := tx.Omit("User", "Source").Create(&playbook).Error; err != nil {
 			return err
 		}
 		if err := teams.Save(tx, model.SharedPlaybook, playbook.ID, sharing.Teams); err != nil {
@@ -341,6 +349,9 @@ func (h handler) update(c *gin.Context) {
 		}
 		playbook.Name, playbook.Description, playbook.Shared = input.Name, input.Description, input.Shared
 		changed := version.Content != input.Content || version.Entry != input.Entry || !bytes.Equal(version.Archive, input.Archive)
+		if changed && playbook.Source != nil {
+			return errFollows
+		}
 		if changed {
 			playbook.Version++
 		}
@@ -368,6 +379,10 @@ func (h handler) update(c *gin.Context) {
 		}
 		return tx.Omit("User", "Playbook").Create(&version).Error
 	})
+	if errors.Is(err, errFollows) {
+		httputil.NewError(c, http.StatusBadRequest, "The playbook follows a Git repository, so change it there.")
+		return
+	}
 	if errors.Is(err, errConflict) {
 		httputil.NewError(c, http.StatusConflict, "Someone else saved a newer version. Reload the page to see it.")
 		return
@@ -472,7 +487,7 @@ func (h handler) find(c *gin.Context) (model.AuthUser, model.Playbook, teams.Acc
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
 		err = h.database.WithContext(c.Request.Context()).
-			Preload("User").
+			Preload("User").Preload("Source.User").
 			Where(teams.Visible(model.SharedPlaybook, user.ID)).
 			First(&playbook, id).Error
 	} else {
@@ -565,6 +580,7 @@ func toPlaybook(playbook model.Playbook, access teams.Access) Playbook {
 		Editable:    access.CanEdit(playbook.ID, playbook.UserID),
 		Manageable:  access.CanManage(playbook.UserID),
 		Version:     playbook.Version,
+		Source:      toSource(playbook.Source),
 		CreatedAt:   playbook.CreatedAt,
 		UpdatedAt:   playbook.UpdatedAt,
 	}

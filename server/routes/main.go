@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -80,6 +81,7 @@ var (
 	tokenOptions    config.APITokenOptions
 	credentialBox   *storedcredentials.Box
 	runService      *jobruns.Service
+	playbookSyncer  *playbooks.Syncer
 	log             *zap.Logger
 )
 
@@ -193,7 +195,10 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var services sync.WaitGroup
+		services.Go(func() { playbookSyncer.Run(background) })
 		runService.Run(background)
+		services.Wait()
 	}()
 	err = serveHTTP(ctx, srv, options)
 	stopBackground()
@@ -305,7 +310,8 @@ func addServerRoutes(router *gin.Engine) {
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
-	playbooks.AddRoutes(saltOperational, db.DB, playbookOptions.ImportHosts)
+	playbookSyncer = playbooks.NewSyncer(db.DB, playbookOptions.ImportHosts, credentialBox, playbookOptions.SyncInterval, logger.GetLogger())
+	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer)
 	validate.AddRoutes(grpV1)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())

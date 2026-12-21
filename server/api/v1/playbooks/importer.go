@@ -20,8 +20,9 @@ const maxDownloadSize = 20 << 20
 // importer downloads playbooks, but only from configured hosts. Without that limit, users could
 // make the server request addresses that only it can reach.
 type importer struct {
-	hosts  []string
-	client *http.Client
+	hosts     []string
+	client    *http.Client
+	gitClient *http.Client
 }
 
 func newImporter(hosts []string) importer {
@@ -32,15 +33,14 @@ func newImporter(hosts []string) importer {
 		}
 	}
 	i := importer{hosts: allowed}
-	i.client = &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(request *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			return i.check(request.URL)
-		},
+	redirect := func(request *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		return i.check(request.URL)
 	}
+	i.client = &http.Client{Timeout: 15 * time.Second, CheckRedirect: redirect}
+	i.gitClient = gitClient(redirect)
 	return i
 }
 
@@ -117,6 +117,11 @@ func importProject(name string, archive []byte, folder string) (Imported, error)
 	if err != nil {
 		return Imported{}, err
 	}
+	return files.imported(name)
+}
+
+// imported returns the project with its playbooks, the most likely one first.
+func (files *project) imported(name string) (Imported, error) {
 	entries := files.entries()
 	if len(entries) == 0 {
 		return Imported{}, errors.New("the project holds no playbook")

@@ -31,6 +31,8 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import RunPlaybook from './RunPlaybook.tsx';
 import ImportDialog from './ImportDialog.tsx';
 import ProjectFiles from './ProjectFiles.tsx';
+import SourceDialog from './SourceDialog.tsx';
+import SourceStatus from './SourceStatus.tsx';
 import { fromBase64 } from './projectFiles.ts';
 import SharingFields from '../teams/SharingFields.tsx';
 
@@ -89,9 +91,10 @@ const VersionSelect: React.FC<{ playbook: PlaybookDetail }> = ({ playbook }) => 
       }}
       sx={{ minWidth: 280 }}
     >
-      {versions.map(({ version, author, created_at }) => (
+      {versions.map(({ version, author, commit, created_at }) => (
         <MenuItem key={version} value={version}>
           {version} by {author}, {formatTime(created_at)}
+          {commit && `, commit ${commit.slice(0, 7)}`}
         </MenuItem>
       ))}
     </TextField>
@@ -127,6 +130,7 @@ const PlaybookEditor: React.FC<{
   const [draft, setDraft] = useState(initial);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [fileError, setFileError] = useState('');
   const [project, setProject] = useState({
     files: (stored ?? initialProject)?.files ?? [],
@@ -138,6 +142,8 @@ const PlaybookEditor: React.FC<{
   const deletePlaybook = useDeletePlaybook();
 
   const editable = playbook?.editable ?? true;
+  const source = playbook?.source;
+  const contentEditable = editable && !source;
   const old = playbook !== undefined && playbook.content_version !== playbook.version;
   const filesChanged = Object.keys(draft.changes).length > 0;
   const dirty = filesChanged || FIELDS.some((field) => draft[field] !== saved[field]);
@@ -163,20 +169,15 @@ const PlaybookEditor: React.FC<{
     });
   };
 
-  const save = () =>
-    savePlaybook.mutate(
-      { playbook, input: draft },
-      {
-        onSuccess: (result) => {
-          const input = inputOf(result);
-          setProject({ files: result.files, entries: result.entries, warnings: [] });
-          setPlaybook(result);
-          setSaved(input);
-          setDraft(input);
-          navigate(`/playbook/${result.id}`, { replace: true });
-        },
-      }
-    );
+  const show = (result: PlaybookDetail) => {
+    const input = inputOf(result);
+    setProject({ files: result.files, entries: result.entries, warnings: [] });
+    setPlaybook(result);
+    setSaved(input);
+    setDraft(input);
+    navigate(`/playbook/${result.id}`, { replace: true });
+  };
+  const save = () => savePlaybook.mutate({ playbook, input: draft }, { onSuccess: show });
 
   const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
@@ -245,8 +246,19 @@ const PlaybookEditor: React.FC<{
         onChange={(event) => update({ description: event.target.value })}
       />
       <Box>
-        {editable && (
-          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+        {playbook && source && (
+          <SourceStatus
+            id={playbook.id}
+            source={source}
+            editable={editable}
+            // What isn't saved yet would get lost.
+            disabled={dirty}
+            onChange={() => setFollowing(true)}
+            onDone={show}
+          />
+        )}
+        {contentEditable && (
+          <Stack direction="row" useFlexGap sx={{ mb: 1, gap: 1, flexWrap: 'wrap' }}>
             <Button size="small" component="label">
               Upload playbook or zip
               <input
@@ -259,6 +271,13 @@ const PlaybookEditor: React.FC<{
             </Button>
             <Button size="small" onClick={() => setImporting(true)}>
               Import from Git
+            </Button>
+            <Button
+              size="small"
+              disabled={playbook !== undefined && dirty}
+              onClick={() => setFollowing(true)}
+            >
+              Follow a Git repository…
             </Button>
           </Stack>
         )}
@@ -274,7 +293,7 @@ const PlaybookEditor: React.FC<{
             entries={project.entries}
             entry={draft.entry}
             changes={draft.changes}
-            editable={editable}
+            editable={contentEditable}
             onEntry={(entry) => update({ entry })}
             onChanges={(changes) => update({ changes })}
           />
@@ -284,7 +303,7 @@ const PlaybookEditor: React.FC<{
               <PillarEditor
                 value={draft.content}
                 minHeight="240px"
-                readOnly={!editable}
+                readOnly={!contentEditable}
                 onChange={(content) => update({ content })}
               />
             </Suspense>
@@ -307,6 +326,7 @@ const PlaybookEditor: React.FC<{
               !draft.name.trim() ||
               !draft.content.trim() ||
               savePlaybook.isPending ||
+              (old && Boolean(source)) ||
               (playbook !== undefined && !dirty && !old)
             }
             onClick={save}
@@ -334,6 +354,17 @@ const PlaybookEditor: React.FC<{
       </Stack>
       {playbook && <RunSection playbook={playbook} disabled={!runnable} />}
 
+      {following && (
+        <SourceDialog
+          playbook={playbook}
+          draft={draft}
+          onSaved={(result) => {
+            setFollowing(false);
+            show(result);
+          }}
+          onClose={() => setFollowing(false)}
+        />
+      )}
       {importing && <ImportDialog onImport={load} onClose={() => setImporting(false)} />}
       {playbook && deleting && (
         <ConfirmDialog

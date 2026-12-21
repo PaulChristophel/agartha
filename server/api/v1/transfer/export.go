@@ -75,7 +75,7 @@ func twice(kind, name string) error {
 }
 
 func inventoryOf(stored model.Inventory) Inventory {
-	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType, Devices: stored.Devices}
+	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType, Devices: stored.Devices, Ansible: stored.Ansible}
 }
 
 // playbook adds a version of a playbook, or the latest one for version 0.

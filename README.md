@@ -92,6 +92,18 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
+### Following a Git repository
+
+A playbook can follow a branch or tag of a Git repository instead of being edited in Agartha. Choose **Follow a Git repository…** on the page of a playbook, or on that of a new one, then **Look up**, and pick the playbook in it.
+
+- Agartha looks for new commits every 15 minutes, or as `playbooks.sync_interval` says, and when someone presses **Sync now**. Files that changed become a new version, which shows its commit. Changes outside the chosen folder don't.
+- The host of the repository must be in `playbooks.import_hosts`. Add your own Git server there, with the port if its address has one, such as `git.example.com:8443`. Only HTTPS addresses work, not SSH ones.
+- Private repositories need a **Git access token** from the Credentials page that may read the repository.
+- The versions belong to the user who set this up. Updates stop with an error if that user is deactivated, may no longer change the playbook, or may no longer use the token.
+- Whoever can push to the branch decides what the playbook does, also in scheduled jobs that use its latest version. Name a fixed version in the job to prevent that.
+- The contents can't be edited in Agartha until you choose **Stop following**, which keeps all versions.
+- Submodules and symbolic links are left out, and the branch may need at most 50 MB.
+
 ### Inventories
 
 An inventory is a target with a name, such as `web*` or a list of minions. Create them on the Inventories page, and choose **inventory** as the target type on the Run page, in playbook runs and in the steps of rollouts. On the command line of a saved job, write `salt --inventory 'Web servers' state.apply`.
@@ -100,6 +112,8 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 - Inventories grant no access. Salt's permissions still decide who can run what where.
 - Inventories can be shared with everyone or with [teams](#teams). Scheduled jobs may only use the owner's own ones, because someone else could otherwise choose where they run.
 - Jobs whose inventory was deleted don't run.
+- An inventory can hold Ansible variables for its minions, and put minions into Ansible groups by their IDs, such as `web*`, with variables of their own. Playbooks that run on the inventory get them, on each minion as well as from the Salt master. Variables of a run win over those of a group, and those win over those of the inventory. Retries and rollout steps on a part of the minions keep them. Salt commands ignore them.
+- Everyone who can use an inventory sees its variables, and Salt keeps them in its job history, so passwords belong in credentials.
 
 ### Devices without a minion
 
@@ -179,7 +193,7 @@ Each team gets a role for what is shared with it:
 
 Teams grant no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
 
-Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
+Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target, variables or groups of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
 
 ### API tokens
 

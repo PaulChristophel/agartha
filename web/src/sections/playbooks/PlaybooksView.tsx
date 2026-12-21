@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 
+import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -74,6 +75,16 @@ const PlaybooksView: React.FC = () => {
                 <TableRow key={playbook.id}>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
                     <Link to={`/playbook/${playbook.id}`}>{playbook.name}</Link>
+                    {playbook.source && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        color={playbook.source.error ? 'error' : 'default'}
+                        label={playbook.source.error ? 'Git: failed' : 'Git'}
+                        title={playbook.source.error || playbook.source.url}
+                        sx={{ ml: 1 }}
+                      />
+                    )}
                     {playbook.description && (
                       <Typography
                         variant="body2"

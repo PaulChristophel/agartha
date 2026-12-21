@@ -263,6 +263,9 @@ func Summary(name string, job model.PlaybookJob) string {
 			place = ", limited to " + shorten(job.Limit) + "," + place
 		}
 	}
+	if job.Inventory != nil {
+		place += fmt.Sprintf(", with the variables and groups of inventory %d", job.InventoryID)
+	}
 	return fmt.Sprintf("%s: %s playbook %d, %s, on %s%s", name, verb, job.PlaybookID, version, target, place)
 }
 

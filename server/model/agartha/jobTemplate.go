@@ -52,15 +52,20 @@ type PlaybookJob struct {
 	Credentials []uint `json:"credentials"`
 	// Devices are what a run from a runner works on. Agartha fills them in when the job starts.
 	Devices *DeviceTarget `json:"devices,omitempty" swaggerignore:"true"`
+	// InventoryID is where the variables and groups of minions come from. Agartha sets it if the
+	// target is an inventory that has some. Together with another target, it runs on a part of them.
+	InventoryID uint `json:"inventory_id,omitempty"`
+	// Inventory holds those variables and groups. Agartha fills them in when the job starts.
+	Inventory *InventoryAnsible `json:"inventory,omitempty" swaggerignore:"true"`
 }
 
-// WithoutDevices returns the job as the history keeps and shows it.
-func (j *PlaybookJob) WithoutDevices() *PlaybookJob {
-	if j == nil || j.Devices == nil {
+// Short returns the job as the history keeps and shows it, without the contents of the inventory.
+func (j *PlaybookJob) Short() *PlaybookJob {
+	if j == nil || (j.Devices == nil && j.Inventory == nil) {
 		return j
 	}
 	short := *j
-	short.Devices = nil
+	short.Devices, short.Inventory = nil, nil
 	return &short
 }
 

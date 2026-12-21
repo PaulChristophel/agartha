@@ -125,7 +125,7 @@ type session struct {
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
-		Playbook: job.Playbook.WithoutDevices(), Deadline: time.Now().Add(userLimit),
+		Playbook: job.Playbook.Short(), Deadline: time.Now().Add(userLimit),
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
@@ -161,7 +161,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	ctx, cancel := context.WithDeadline(s.work, run.Deadline)
 	defer cancel()
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
-	run.Playbook = job.Playbook.WithoutDevices()
+	run.Playbook = job.Playbook.Short()
 
 	started, err := s.launch(ctx, &run, user, job, start, signIn)
 	if err != nil {

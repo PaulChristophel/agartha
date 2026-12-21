@@ -20,9 +20,12 @@ type Inventory struct {
 	TgtType string `gorm:"type:varchar(32);not null"`
 	// Devices is set if the inventory lists devices.
 	Devices *DeviceList `gorm:"type:jsonb;serializer:json"`
-	UserID  uint        `gorm:"not null;index"`
-	User    AuthUser    `gorm:"foreignKey:UserID;references:ID"`
-	Shared  bool        `gorm:"not null;index"`
+	// Ansible is what playbooks get to know about the minions, if anything. Device lists hold that
+	// themselves.
+	Ansible *InventoryAnsible `gorm:"type:jsonb;serializer:json"`
+	UserID  uint              `gorm:"not null;index"`
+	User    AuthUser          `gorm:"foreignKey:UserID;references:ID"`
+	Shared  bool              `gorm:"not null;index"`
 	// EditedByID is set if someone other than the owner changed the target, until the owner saves it.
 	// Such an inventory is never used unattended with the rights of the owner.
 	EditedByID *uint     `gorm:"column:edited_by_id"`

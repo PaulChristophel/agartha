@@ -4,15 +4,17 @@ import "time"
 
 // Playbook is a stored Ansible playbook. Only its owner can see it unless it is shared.
 type Playbook struct {
-	ID          uint      `gorm:"primaryKey;autoIncrement:true"`
-	Name        string    `gorm:"type:varchar(255);not null"`
-	Description string    `gorm:"type:text;not null;default:''"`
-	UserID      uint      `gorm:"not null;index"`
-	User        AuthUser  `gorm:"foreignKey:UserID;references:ID"`
-	Shared      bool      `gorm:"not null;default:false"`
-	Version     int       `gorm:"not null"`
-	CreatedAt   time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt   time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	ID          uint     `gorm:"primaryKey;autoIncrement:true"`
+	Name        string   `gorm:"type:varchar(255);not null"`
+	Description string   `gorm:"type:text;not null;default:''"`
+	UserID      uint     `gorm:"not null;index"`
+	User        AuthUser `gorm:"foreignKey:UserID;references:ID"`
+	Shared      bool     `gorm:"not null;default:false"`
+	Version     int      `gorm:"not null"`
+	// Source is the Git repository that it follows, if any.
+	Source    *PlaybookSource `gorm:"foreignKey:PlaybookID;references:ID;constraint:OnDelete:CASCADE"`
+	CreatedAt time.Time       `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt time.Time       `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (Playbook) TableName() string {
@@ -27,8 +29,10 @@ type PlaybookVersion struct {
 	Content    string   `gorm:"type:text;not null"`
 	// Archive is a zip file with a whole project, in which Entry is the path of the playbook. Both
 	// are empty for a playbook in a single file.
-	Archive   []byte    `gorm:"type:bytea"`
-	Entry     string    `gorm:"type:text;not null;default:''"`
+	Archive []byte `gorm:"type:bytea"`
+	Entry   string `gorm:"type:text;not null;default:''"`
+	// Commit is where the contents come from, if the playbook follows a Git repository.
+	Commit    string    `gorm:"type:varchar(64);not null;default:''"`
 	UserID    uint      `gorm:"not null"`
 	User      AuthUser  `gorm:"foreignKey:UserID;references:ID"`
 	CreatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`

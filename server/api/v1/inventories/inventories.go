@@ -57,7 +57,9 @@ type Input struct {
 	TgtType string `json:"tgtType" example:"glob"`
 	// Devices are what Ansible manages without a minion, for the type devices.
 	Devices *model.DeviceList `json:"devices,omitempty"`
-	Shared  bool              `json:"shared"`
+	// Ansible is what playbooks get to know about the minions, for Salt targets.
+	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
+	Shared  bool                    `json:"shared"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -260,7 +262,7 @@ func (h handler) create(c *gin.Context) {
 // update replaces an inventory.
 //
 //	@Summary		Replace an inventory.
-//	@Description	The jobs that use it run on the new target from then on. The owner can change an inventory, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. If someone other than the owner changes the target, schedules, webhooks and API tokens can't use it until the owner saves it.
+//	@Description	The jobs that use it run on the new target from then on. The owner can change an inventory, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. If someone other than the owner changes the target, the variables or the groups, schedules, webhooks and API tokens can't use it until the owner saves it.
 //	@Tags			Inventories
 //	@Accept			json
 //	@Produce		json
@@ -287,12 +289,12 @@ func (h handler) update(c *gin.Context) {
 	switch {
 	case inventory.UserID == user.ID:
 		inventory.EditedByID, inventory.EditedBy = nil, nil
-	case inventory.Tgt != before.Tgt || inventory.TgtType != before.TgtType || !sameDevices(inventory.Devices, before.Devices):
+	case inventory.Tgt != before.Tgt || inventory.TgtType != before.TgtType || !same(inventory.Devices, before.Devices) || !same(inventory.Ansible, before.Ansible):
 		inventory.EditedByID, inventory.EditedBy = &user.ID, &user
 	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Omit("User", "EditedBy").
-			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -305,7 +307,7 @@ func (h handler) update(c *gin.Context) {
 	h.answer(c, http.StatusOK, user, inventory)
 }
 
-func sameDevices(a, b *model.DeviceList) bool {
+func same(a, b any) bool {
 	first, errFirst := json.Marshal(a)
 	second, errSecond := json.Marshal(b)
 	return errFirst == nil && errSecond == nil && bytes.Equal(first, second)
@@ -410,6 +412,8 @@ func (input *Input) Validate() string {
 	switch {
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
 		return "A name with at most 255 characters is required."
+	case input.TgtType == model.TargetDevices && !input.Ansible.Empty():
+		return "The variables and groups of devices belong to the list of devices."
 	case input.TgtType == model.TargetDevices:
 		return input.validateDevices()
 	case input.Devices != nil:
@@ -419,7 +423,11 @@ func (input *Input) Validate() string {
 	case !runs.SaltTarget(input.TgtType):
 		return "The target type is not known."
 	}
-	return ""
+	if input.Ansible.Empty() {
+		input.Ansible = nil
+		return ""
+	}
+	return devices.ValidateMinions(*input.Ansible)
 }
 
 func (input *Input) validateDevices() string {
@@ -456,7 +464,7 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 	}
 	inventory.Name, inventory.Description = input.Name, input.Description
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
-	inventory.Devices = input.Devices
+	inventory.Devices, inventory.Ansible = input.Devices, input.Ansible
 	return sharing, true
 }
 
@@ -470,7 +478,7 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 		count = len(inventory.Devices.Devices)
 	}
 	return Inventory{
-		DeviceCount: count, Devices: inventory.Devices,
+		DeviceCount: count, Devices: inventory.Devices, Ansible: inventory.Ansible,
 		Name: inventory.Name, Description: inventory.Description,
 		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,

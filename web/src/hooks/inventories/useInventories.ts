@@ -31,6 +31,20 @@ export interface DeviceList {
   variables?: Record<string, unknown>;
 }
 
+/** A group of minions with its variables. */
+export interface MinionGroup {
+  name: string;
+  /** Minion IDs with wildcards. Without any, all minions belong to it. */
+  minions?: string[];
+  variables?: Record<string, unknown>;
+}
+
+/** What Ansible gets to know about minions. */
+export interface InventoryAnsible {
+  variables?: Record<string, unknown>;
+  groups?: MinionGroup[];
+}
+
 export interface InventoryInput extends Sharing {
   name: string;
   description: string;
@@ -38,6 +52,8 @@ export interface InventoryInput extends Sharing {
   tgtType: string;
   /** For the target type devices. The target is then the minion that reaches them. */
   devices?: DeviceList;
+  /** For Salt targets. */
+  ansible?: InventoryAnsible;
 }
 
 /** A named target. */

@@ -45,10 +45,14 @@ var actions = map[string]string{
 	"DELETE /api/v1/salt_keys/bank/:bank":       "key.delete",
 	"DELETE /api/v1/salt_keys/:bank/*key":       "key.delete",
 
-	"POST /api/v1/playbooks":        "playbook.create",
-	"POST /api/v1/playbooks/import": "playbook.import",
-	"PUT /api/v1/playbooks/:id":     "playbook.update",
-	"DELETE /api/v1/playbooks/:id":  "playbook.delete",
+	"POST /api/v1/playbooks":              "playbook.create",
+	"POST /api/v1/playbooks/import":       "playbook.import",
+	"PUT /api/v1/playbooks/:id":           "playbook.update",
+	"DELETE /api/v1/playbooks/:id":        "playbook.delete",
+	"POST /api/v1/playbooks/git":          "playbook.import",
+	"PUT /api/v1/playbooks/:id/source":    "playbook.follow",
+	"DELETE /api/v1/playbooks/:id/source": "playbook.unfollow",
+	"POST /api/v1/playbooks/:id/sync":     "playbook.sync",
 
 	"POST /api/v1/saved_jobs":        "saved_job.create",
 	"PUT /api/v1/saved_jobs/:id":     "saved_job.update",
