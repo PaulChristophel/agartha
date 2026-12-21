@@ -1,0 +1,48 @@
+# Permissions
+
+**Salt decides what you can see and run, not Agartha.** If something is missing or refused, your Salt permissions are the first thing to check.
+
+## Why don't I see a minion?
+
+You see the minions that Salt lets you run something on, along with their jobs and results. If a minion isn't listed under [Minions](/minions), then:
+
+- Salt doesn't let you manage it, or
+- it has never connected to Salt, or
+- your permissions changed after you signed in. Sign out and in again, because Agartha reads them at sign-in.
+
+[Events](/events) are only for people who can see all minions and jobs.
+
+## Why can't I run this?
+
+Salt allows single functions on single minions. You may be able to use `test.ping` everywhere, but `state.apply` only on your own web servers.
+
+| To do this | You need |
+| --- | --- |
+| Run a command | That function on those minions |
+| Run a playbook on each minion | `ansible.playbooks` and `file.manage_file` |
+| Run a project with several files | Also `file.find`, `hashutil.base64_decodefile` and `archive.unzip` |
+| Use a project with a `requirements.yml` | Also `cmd.run_all` |
+| Run a playbook from a runner | `test.ping` and `cmd.run_all` on the runner |
+| Use credentials in a playbook | Also `state.single`, `saltutil.refresh_pillar` and `file.remove` |
+| Run a playbook from the Salt master | The right to run any command, on the master and on all minions |
+
+## Who can see what I save?
+
+- Only you see what you save, until you share it with everyone or with a [team](/teams). Superusers can also see the names of all credentials, but not what is in them.
+- A team can use it, or use and edit it. Only you can delete it, or a superuser once it is shared.
+- Credentials can be shared for use, but nobody can read them afterwards, not even you.
+- Sharing never gives anyone access to machines. Whoever runs your job needs Salt's permission for it.
+
+## Why did my schedule stop?
+
+Schedules run with your permissions, so nobody else may change what they do. If someone else edits the job, or an inventory it uses, it won't run on its own until you have looked at it and saved it again.
+
+## Ask for access
+
+Tell the people who look after Salt:
+
+1. your username,
+2. which minions, by name or pattern such as `web*`,
+3. what you want to do, with the name of the function if the error shows one.
+
+Then sign out and in again.

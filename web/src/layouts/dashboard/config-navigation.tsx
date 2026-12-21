@@ -104,6 +104,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     superuser: true,
   },
   {
+    title: 'help',
+    path: '/help',
+    icon: icon('ic_help'),
+  },
+  {
     title: 'API docs',
     external: true,
     path: '/docs',

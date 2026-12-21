@@ -143,7 +143,7 @@ export default function Nav({ openNav, onCloseNav }: NavProps) {
 function NavItem({ item }: { item: NavLink }) {
   const pathname = usePathname();
 
-  const active = item.path === pathname;
+  const active = item.path === pathname || pathname.startsWith(`${item.path}/`);
 
   return (
     <ListItemButton

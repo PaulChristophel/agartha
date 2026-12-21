@@ -31,6 +31,8 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
+
 import { every } from './plugins.ts';
 import GroupDialog from './GroupDialog.tsx';
 import PluginDialog from './PluginDialog.tsx';
@@ -135,7 +137,8 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
         For devices that Ansible manages without a Salt minion, such as Raspberry Pis. Ansible runs
         on a runner: a minion that has Ansible and reaches the devices over the network. Playbooks
         find the devices under “From a runner”. For devices without SSH, such as an Arduino on a USB
-        port, add the computer that updates them.
+        port, add the computer that updates them.{' '}
+        <HelpLink to="devices#set-up-a-runner">How to set up a runner</HelpLink>
       </Typography>
       {stored?.edited_by && (
         <Alert severity="warning">

@@ -78,6 +78,8 @@ Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to 
 
 Once the application is running, open your web browser and navigate to http://localhost:8080 to access the Agartha interface. Log in with your credentials and start managing your Salt jobs and minions.
 
+The **Help** page in the app has guides for users: getting started, coming from Ansible Tower, devices without Salt, and permissions. Their texts are in [web/src/help](web/src/help). The sections below go into more detail, also for administrators.
+
 ### Schedules and notifications
 
 Saved jobs hold a command or a playbook run. Their owner can schedule them on the Schedules page, once or repeatedly.

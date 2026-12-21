@@ -1,0 +1,47 @@
+import devices from 'src/help/devices.md?raw';
+import fromTower from 'src/help/from-tower.md?raw';
+import permissions from 'src/help/permissions.md?raw';
+import gettingStarted from 'src/help/getting-started.md?raw';
+
+export interface Guide {
+  /** Its address below /help. */
+  id: string;
+  title: string;
+  about: string;
+  text: string;
+}
+
+export const guides: Guide[] = [
+  {
+    id: 'getting-started',
+    title: 'Getting started',
+    about: 'Run a command, save it, schedule it',
+    text: gettingStarted,
+  },
+  {
+    id: 'from-tower',
+    title: 'Coming from Tower',
+    about: 'What is called what, and how to move',
+    text: fromTower,
+  },
+  {
+    id: 'devices',
+    title: 'Devices without Salt',
+    about: 'Runners, Raspberry Pis, boards',
+    text: devices,
+  },
+  {
+    id: 'permissions',
+    title: 'Permissions',
+    about: 'Why something is missing or refused',
+    text: permissions,
+  },
+];
+
+/** The anchor of a heading, made the way GitHub does. */
+export const anchorOf = (heading: string) =>
+  heading
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s/g, '-');

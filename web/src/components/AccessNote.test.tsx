@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 
@@ -14,7 +15,7 @@ describe('AccessNote', () => {
   });
 
   it('stays away until access is known and for users who see everything', () => {
-    const { rerender } = render(<AccessNote of="minions" />);
+    const { rerender } = render(<AccessNote of="minions" />, { wrapper: MemoryRouter });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     mocks.access = { all_minions: true, all_jobs: true, targets: [], master_commands: false };
     rerender(<AccessNote of="jobs" />);
@@ -28,13 +29,13 @@ describe('AccessNote', () => {
       targets: ['web*', 'a', 'b', 'c', 'd', 'e', 'f'],
       master_commands: false,
     };
-    render(<AccessNote of="jobs" />);
+    render(<AccessNote of="jobs" />, { wrapper: MemoryRouter });
     expect(screen.getByRole('alert')).toHaveTextContent('web*, a, b, c, d and 2 more.');
   });
 
   it('follows minions and jobs separately', () => {
     mocks.access = { all_minions: false, all_jobs: true, targets: [], master_commands: false };
-    const { rerender } = render(<AccessNote of="jobs" />);
+    const { rerender } = render(<AccessNote of="jobs" />, { wrapper: MemoryRouter });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     rerender(<AccessNote of="minions" />);
     expect(screen.getByRole('alert')).toHaveTextContent('any minions');
