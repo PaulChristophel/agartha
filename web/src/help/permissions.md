@@ -35,7 +35,7 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 
 ## Why did my schedule stop?
 
-Schedules run with your permissions, so nobody else may change what they do. If someone else edits the job, or an inventory it uses, it won't run on its own until you have looked at it and saved it again.
+Schedules run with your permissions, so nobody else may change what they do. If someone else edits the job, or an inventory it uses, it won't run on its own until you have looked at it and saved it again. [Scheduling](/help/scheduling#why-didnt-it-run) lists other reasons.
 
 ## Ask for access
 

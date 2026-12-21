@@ -32,7 +32,7 @@ Press **Save job** on the Run page, or **Save as job…** on a playbook. [Saved 
 
 Choose **Schedule…** next to one of your own saved jobs, or **New schedule** on [Schedules](/schedules). A job can run once, repeatedly, or after a push to Git. You can get a message when it fails, if notifications are set up.
 
-Scheduled jobs run with your permissions. That's why you can only schedule jobs that you own.
+Scheduled jobs run with your permissions. That's why you can only schedule jobs that you own. [Scheduling](/help/scheduling) explains it for playbooks, Salt and `salt-run`.
 
 ## When something fails
 

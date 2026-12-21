@@ -1,5 +1,6 @@
 import devices from 'src/help/devices.md?raw';
 import fromTower from 'src/help/from-tower.md?raw';
+import scheduling from 'src/help/scheduling.md?raw';
 import permissions from 'src/help/permissions.md?raw';
 import gettingStarted from 'src/help/getting-started.md?raw';
 
@@ -17,6 +18,12 @@ export const guides: Guide[] = [
     title: 'Getting started',
     about: 'Run a command, save it, schedule it',
     text: gettingStarted,
+  },
+  {
+    id: 'scheduling',
+    title: 'Scheduling',
+    about: 'Playbooks, Salt and salt-run at set times',
+    text: scheduling,
   },
   {
     id: 'from-tower',
