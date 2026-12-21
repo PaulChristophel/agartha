@@ -6,8 +6,8 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
+import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -15,6 +15,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   INVENTORY,
@@ -27,6 +28,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { hasTarget } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
+import SharingFields from '../teams/SharingFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import {
@@ -201,7 +203,10 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
   const [steps, setSteps] = useState<StepDraft[]>(() =>
     job?.steps?.length ? draftSteps(job.steps) : [newStep(0), newStep(1)]
   );
-  const [shared, setShared] = useState((!copy && job?.shared) ?? false);
+  const [sharing, setSharing] = useState<Sharing>({
+    shared: (!copy && job?.shared) ?? false,
+    teams: (!copy && job?.teams) || [],
+  });
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const save = useSaveJob();
@@ -218,7 +223,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
       missingAnswer(open, { ...initialAnswers(open), ...step.answers }) === null
     );
   };
-  const hidden = steps.some((step) => jobOf(step)?.shared === false);
+  const hidden = steps.some((step) => !reachesAll(jobOf(step), sharing));
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -245,7 +250,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
-          shared,
+          ...sharing,
         },
       },
       { onSuccess: onClose }
@@ -335,17 +340,21 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 Ask for values when it runs…
               </Button>
             )}
-            <FormControlLabel
-              control={
-                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              }
-              label="Share with everyone"
+            <SharingFields
+              value={sharing}
+              disabled={!copy && job?.manageable === false}
+              onChange={setSharing}
             />
-            {shared && (
+            {(sharing.shared || sharing.teams.length > 0) && (
               <Alert severity="info">
-                Everyone with Salt access can see and run it, with their own Salt permissions. Only
-                you and superusers can change it.
-                {hidden && ' To run it, others also need the jobs of all steps to be shared.'}
+                Whoever it is shared with can see and run it, with their own Salt permissions.
+                {hidden && ' To run it, they also need the jobs of all steps.'}
+              </Alert>
+            )}
+            {!copy && job?.edited_by && (
+              <Alert severity="warning">
+                {job.edited_by} changed what this rollout runs. Schedules, webhooks and API tokens
+                can use it again once the owner has checked and saved it.
               </Alert>
             )}
             {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}

@@ -90,6 +90,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_credential'),
   },
   {
+    title: 'teams',
+    path: '/teams',
+    icon: icon('ic_team'),
+  },
+  {
     type: 'divider', // Custom type to represent the horizontal line
   },
   {

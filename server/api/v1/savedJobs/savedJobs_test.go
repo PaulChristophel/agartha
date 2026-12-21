@@ -10,6 +10,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -25,7 +26,7 @@ func TestSavedJobs(t *testing.T) {
 	require.NoError(t, err)
 
 	const callerID, otherID = 7, 8
-	find := `SELECT \* FROM "job_templates" WHERE \(user_id = \$1 OR shared\) AND "job_templates"."id" = \$2`
+	find := `SELECT \* FROM "job_templates" WHERE \(+user_id = \$1 OR shared OR id IN .*\) AND "job_templates"."id" = \$5`
 	for _, test := range []struct {
 		name       string
 		method     string
@@ -39,11 +40,12 @@ func TestSavedJobs(t *testing.T) {
 		{
 			name: "lists own and shared jobs", method: http.MethodGet, path: "/saved_jobs",
 			mock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(`SELECT \* FROM "job_templates" WHERE user_id = \$1 OR shared ORDER BY lower\(name\), id`).
-					WithArgs(callerID).WillReturnRows(templateRow(otherID, true))
+				mock.ExpectQuery(`SELECT \* FROM "job_templates" WHERE \(+user_id = \$1 OR shared OR id IN .*\) ORDER BY lower\(name\), id`).
+					WithArgs(callerID, model.SharedJob, callerID, callerID).WillReturnRows(templateRow(otherID, true))
 				expectOwner(mock, otherID)
+				expectShares(mock, "")
 			},
-			wantStatus: http.StatusOK, wantBody: `"owner":"owner","editable":false`,
+			wantStatus: http.StatusOK, wantBody: `"teams":[],"owner":"owner","editable":false`,
 		},
 		{
 			name: "creates a job", method: http.MethodPost, path: "/saved_jobs",
@@ -51,9 +53,11 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), callerID, false).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
+				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
+				expectShares(mock, "")
 			},
 			wantStatus: http.StatusCreated, wantBody: `"args":[],"kwargs":{}`,
 		},
@@ -63,9 +67,11 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false).
+					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(4, time.Now(), time.Now()))
+				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 4).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
+				expectShares(mock, "")
 			},
 			wantStatus: http.StatusCreated, wantBody: `"tgt":"","tgtType":"","fun":"","args":[],"kwargs":{}},"playbook":{"playbook_id":12,"version":3`,
 		},
@@ -78,7 +84,7 @@ func TestSavedJobs(t *testing.T) {
 			name: "refuses a rollout with a job that the caller can't see", method: http.MethodPost, path: "/saved_jobs",
 			body: `{"name":"All","steps":[{"job_id":3,"time_limit":60}]}`,
 			mock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(find).WithArgs(callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			},
 			wantStatus: http.StatusBadRequest, wantBody: "Step 1: The saved job was deleted or isn't shared any more.",
 		},
@@ -105,7 +111,7 @@ func TestSavedJobs(t *testing.T) {
 		{
 			name: "hides jobs that the caller can't see", method: http.MethodDelete, path: "/saved_jobs/3",
 			mock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(find).WithArgs(callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			},
 			wantStatus: http.StatusNotFound,
 		},
@@ -113,17 +119,82 @@ func TestSavedJobs(t *testing.T) {
 			name: "keeps shared jobs of others read-only", method: http.MethodPut, path: "/saved_jobs/3",
 			body: `{"name":"Ping","command":` + command + `}`,
 			mock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(find).WithArgs(callerID, 3, 1).WillReturnRows(templateRow(otherID, true))
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(templateRow(otherID, true))
 				expectOwner(mock, otherID)
+				expectShares(mock, "")
+			},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "marks jobs that a team changed", method: http.MethodPut, path: "/saved_jobs/3",
+			body: `{"name":"Ping","command":{"client":"local","tgt":"web*","tgtType":"glob","fun":"cmd.run"}}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
+				expectOwner(mock, otherID)
+				expectShares(mock, model.RoleEdit)
+				mock.ExpectBegin()
+				mock.ExpectExec(`UPDATE "job_templates" SET .*"edited_by_id"=\$8`).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, callerID, sqlmock.AnyArg(), 3).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+				expectShares(mock, model.RoleEdit)
+			},
+			wantStatus: http.StatusOK, wantBody: `"editable":true,"manageable":false,"edited_by":"caller"`,
+		},
+		{
+			name: "lets a team rename a job", method: http.MethodPut, path: "/saved_jobs/3",
+			body: `{"name":"New","command":` + command + `}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
+				expectOwner(mock, otherID)
+				expectShares(mock, model.RoleEdit)
+				mock.ExpectBegin()
+				mock.ExpectExec(`UPDATE "job_templates"`).
+					WithArgs("New", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, nil, sqlmock.AnyArg(), 3).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+				expectShares(mock, model.RoleEdit)
+			},
+			wantStatus: http.StatusOK, wantBody: `"edited_by":""`,
+		},
+		{
+			name: "keeps a team from sharing with everyone", method: http.MethodPut, path: "/saved_jobs/3",
+			body: `{"name":"Ping","shared":true,"command":` + command + `}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
+				expectOwner(mock, otherID)
+				expectShares(mock, model.RoleEdit)
+			},
+			wantStatus: http.StatusForbidden, wantBody: "Only the owner can change with whom",
+		},
+		{
+			name: "keeps a team from adding credentials it can't use", method: http.MethodPut, path: "/saved_jobs/3",
+			body: `{"name":"Site","playbook":{"playbook_id":12,"version":3,"place":"minions","tgt":"web*","tgtType":"glob","credentials":[5]}}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
+				expectOwner(mock, otherID)
+				expectShares(mock, model.RoleEdit)
+				mock.ExpectQuery(`FROM "credentials"`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "Credentials: ",
+		},
+		{
+			name: "keeps a team from deleting", method: http.MethodDelete, path: "/saved_jobs/3",
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
+				expectOwner(mock, otherID)
+				expectShares(mock, model.RoleEdit)
 			},
 			wantStatus: http.StatusForbidden,
 		},
 		{
 			name: "lets superusers delete shared jobs", method: http.MethodDelete, path: "/saved_jobs/3", superuser: true,
 			mock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(find).WithArgs(callerID, 3, 1).WillReturnRows(templateRow(otherID, true))
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(templateRow(otherID, true))
 				expectOwner(mock, otherID)
+				expectShares(mock, "")
 				mock.ExpectBegin()
+				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectExec(`DELETE FROM "job_templates"`).WithArgs(3).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},
@@ -168,4 +239,13 @@ func templateRow(userID int, shared bool) *sqlmock.Rows {
 func expectOwner(mock sqlmock.Sqlmock, userID int) {
 	mock.ExpectQuery(`SELECT \* FROM "auth_user" WHERE "auth_user"."id" = \$1`).WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "username"}).AddRow(userID, "owner"))
+}
+
+// expectShares expects a look at the teams of a job. With a role, the caller is in one that has it.
+func expectShares(mock sqlmock.Sqlmock, role string) {
+	rows := sqlmock.NewRows([]string{"object_id", "team_id", "team", "role", "mine"})
+	if role != "" {
+		rows.AddRow(3, 4, "Web team", role, true)
+	}
+	mock.ExpectQuery(`FROM team_shares s JOIN teams`).WillReturnRows(rows)
 }

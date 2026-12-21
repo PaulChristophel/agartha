@@ -13,6 +13,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 	"github.com/PaulChristophel/agartha/server/survey"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -56,9 +57,14 @@ func ValidateSteps(steps []model.RolloutStep) string {
 }
 
 // CheckSteps tells whether the user can use the jobs of the steps. It returns what is wrong, or an
-// empty text.
-func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, steps []model.RolloutStep) (string, error) {
+// empty text. Steps that are known from before are left alone.
+func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, steps, known []model.RolloutStep) (string, error) {
 	for i, step := range steps {
+		if slices.ContainsFunc(known, func(old model.RolloutStep) bool {
+			return old.JobID == step.JobID && old.Tgt == step.Tgt && old.TgtType == step.TgtType
+		}) {
+			continue
+		}
 		job, problem, err := stepJob(ctx, database, user, step)
 		if err != nil {
 			return "", err
@@ -68,7 +74,7 @@ func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, ste
 		}
 		if problem == "" && step.Tgt != "" {
 			target := model.JobCommand{Client: "local", Tgt: step.Tgt, TgtType: step.TgtType}
-			if problem, err = CheckTarget(ctx, database, user, target, nil, false); err != nil {
+			if problem, err = CheckTarget(ctx, database, user, target, nil, ByHand); err != nil {
 				return "", err
 			}
 		}
@@ -89,7 +95,7 @@ func noTarget(name string) string {
 
 func stepJob(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep) (model.JobTemplate, string, error) {
 	var job model.JobTemplate
-	err := database.WithContext(ctx).Where("user_id = ? OR shared", user.ID).First(&job, step.JobID).Error
+	err := database.WithContext(ctx).Where(teams.Visible(model.SharedJob, user.ID)).First(&job, step.JobID).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return job, "The saved job was deleted or isn't shared any more.", nil
@@ -103,9 +109,9 @@ func stepJob(ctx context.Context, database *gorm.DB, user model.AuthUser, step m
 
 // PrepareRollout answers the surveys and returns the steps as they will run, so that later changes
 // of the jobs and playbooks don't reach a rollout that already started. Instead, it can return what
-// is wrong. An unattended rollout may only use what the user alone can change, because others would
-// otherwise get the user's rights.
-func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser, rollout model.JobTemplate, answers map[string]any, unattended bool) ([]model.RunStep, string, error) {
+// is wrong. What the steps may use depends on how the rollout starts, because others would otherwise
+// get the user's rights.
+func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser, rollout model.JobTemplate, answers map[string]any, start Start) ([]model.RunStep, string, error) {
 	values, problem := survey.Resolve(rollout.Survey, answers)
 	if problem != "" {
 		return nil, problem, nil
@@ -127,7 +133,7 @@ func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser,
 		if step.Tgt != "" {
 			step.Tgt = survey.Command(model.JobCommand{Tgt: step.Tgt}, rollout.Survey, values).Tgt
 		}
-		prepared, problem, err := prepareStep(ctx, database, user, step, given, unattended)
+		prepared, problem, err := prepareStep(ctx, database, user, step, given, start)
 		if err != nil {
 			return nil, "", err
 		}
@@ -139,13 +145,13 @@ func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser,
 	return steps, "", nil
 }
 
-func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep, given map[string]any, unattended bool) (model.RunStep, string, error) {
+func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep, given map[string]any, start Start) (model.RunStep, string, error) {
 	job, problem, err := stepJob(ctx, database, user, step)
 	if err != nil || problem != "" {
 		return model.RunStep{}, problem, err
 	}
-	if unattended && job.UserID != user.ID {
-		return model.RunStep{}, job.Name + " belongs to someone else. Save a copy of it for scheduled rollouts.", nil
+	if problem := start.CheckJob(user, job); problem != "" {
+		return model.RunStep{}, problem, nil
 	}
 	answers := map[string]any{}
 	for _, question := range job.Survey {
@@ -170,7 +176,7 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 		if strings.TrimSpace(command.Fun) == "" || (targeted(command) && strings.TrimSpace(prepared.Command.Tgt) == "") {
 			return prepared, job.Name + ": The command needs a function and a target.", nil
 		}
-		problem, err := ResolveTarget(ctx, database, user, &prepared.Command, nil, unattended)
+		problem, err := ResolveTarget(ctx, database, user, &prepared.Command, nil, start)
 		return prepared, problem, err
 	}
 	if step.Tgt != "" {
@@ -179,7 +185,7 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 	if problem := ValidatePlaybook(*playbook); problem != "" {
 		return prepared, job.Name + ": " + problem, nil
 	}
-	if problem, err := ResolveTarget(ctx, database, user, &prepared.Command, playbook, unattended); err != nil || problem != "" {
+	if problem, err := ResolveTarget(ctx, database, user, &prepared.Command, playbook, start); err != nil || problem != "" {
 		return prepared, problem, err
 	}
 	stored, err := playbooks.Load(ctx, database, user, playbook.PlaybookID, playbook.Version)
@@ -189,8 +195,8 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 		}
 		return prepared, job.Name + ": " + sentence(err), nil
 	}
-	if unattended && playbook.Version == 0 && stored.Owner != user.Username {
-		return prepared, job.Name + ": " + sentence(errForeignPlaybook), nil
+	if err := start.checkPlaybook(user, *playbook, stored); err != nil {
+		return prepared, job.Name + ": " + sentence(err), nil
 	}
 	playbook.Version = stored.ContentVersion
 	problem, err = CheckCredentials(ctx, database, user, playbook)
@@ -273,7 +279,7 @@ func (s *Service) scheduleRollout(run model.JobRun, schedule model.JobSchedule) 
 		audit.FinishJob(context.WithoutCancel(s.work), s.database, entry, 500, message, "")
 		s.finish(run, model.RunFailed, message)
 	}
-	steps, problem, err := PrepareRollout(s.work, s.database, schedule.User, schedule.Job, Answers(schedule.Answers, run.Trigger), true)
+	steps, problem, err := PrepareRollout(s.work, s.database, schedule.User, schedule.Job, Answers(schedule.Answers, run.Trigger), Unattended)
 	if err != nil {
 		s.report("prepare a rollout", err)
 		fail("The rollout can't be loaded.")
@@ -450,5 +456,5 @@ func (s *Service) runStep(run model.JobRun) {
 		summary = Summary(job.Name, *job.Playbook)
 	}
 	entry := audit.StartJob(s.work, s.database, user, "rollout.step", summary, payload)
-	s.execute(run, user, job, entry, true, s.signInAs(user))
+	s.execute(run, user, job, entry, Unattended, s.signInAs(user))
 }

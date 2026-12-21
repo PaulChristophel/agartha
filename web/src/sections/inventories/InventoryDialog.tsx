@@ -4,19 +4,19 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
+import type { Sharing } from 'src/hooks/teams/useTeams.ts';
 import { type Inventory, useSaveInventory } from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import TargetFields from './TargetFields.tsx';
+import SharingFields from '../teams/SharingFields.tsx';
 
 interface InventoryDialogProps {
   /** An existing inventory to change. */
@@ -33,7 +33,10 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
     tgt: inventory?.tgt ?? '',
     tgtType: inventory?.tgtType ?? 'glob',
   });
-  const [shared, setShared] = useState((!copy && inventory?.shared) ?? false);
+  const [sharing, setSharing] = useState<Sharing>({
+    shared: (!copy && inventory?.shared) ?? false,
+    teams: (!copy && inventory?.teams) || [],
+  });
   const save = useSaveInventory();
   const changes = !copy && inventory && inventory.used_by > 0;
 
@@ -42,7 +45,7 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
     save.mutate(
       {
         id: copy ? undefined : inventory?.id,
-        input: { name, description, ...target, shared },
+        input: { name, description, ...target, ...sharing },
       },
       { onSuccess: onClose }
     );
@@ -73,16 +76,21 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
               onChange={(event) => setDescription(event.target.value)}
             />
             <TargetFields {...target} inventories={false} onChange={setTarget} />
-            <FormControlLabel
-              control={
-                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              }
-              label="Share with everyone"
+            <SharingFields
+              value={sharing}
+              disabled={!copy && inventory?.manageable === false}
+              onChange={setSharing}
             />
-            {shared && (
+            {sharing.shared && (
               <Alert severity="info">
-                Everyone with Salt access can use it, with their own Salt permissions. Only you and
-                superusers can change it.
+                Everyone with Salt access can use it, with their own Salt permissions. Only you,
+                superusers and teams with that role can change it.
+              </Alert>
+            )}
+            {!copy && inventory?.edited_by && (
+              <Alert severity="warning">
+                {inventory.edited_by} changed the target. Schedules, webhooks and API tokens can use
+                it again once the owner has checked and saved it.
               </Alert>
             )}
             {changes && (

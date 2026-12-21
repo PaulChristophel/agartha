@@ -5,12 +5,10 @@ import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
@@ -33,6 +31,7 @@ import RunPlaybook from './RunPlaybook.tsx';
 import ImportDialog from './ImportDialog.tsx';
 import ProjectFiles from './ProjectFiles.tsx';
 import { fromBase64 } from './projectFiles.ts';
+import SharingFields from '../teams/SharingFields.tsx';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
@@ -52,12 +51,13 @@ const toBase64 = async (file: Blob) =>
     reader.readAsDataURL(file);
   });
 
-const FIELDS = ['name', 'description', 'shared', 'content', 'archive', 'entry'] as const;
+const FIELDS = ['name', 'description', 'shared', 'teams', 'content', 'archive', 'entry'] as const;
 
 const inputOf = ({ archive, ...playbook }: PlaybookDetail): PlaybookInput => ({
   name: playbook.name,
   description: playbook.description,
   shared: playbook.shared,
+  teams: playbook.teams,
   content: playbook.content,
   archive: archive ?? '',
   entry: playbook.entry,
@@ -294,15 +294,11 @@ const PlaybookEditor: React.FC<{
           </Box>
         )}
       </Box>
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={draft.shared}
-            disabled={!editable}
-            onChange={(event) => update({ shared: event.target.checked })}
-          />
-        }
-        label="Share with everyone: others can see and run it, but only you and superusers can change it"
+      <SharingFields
+        value={draft}
+        disabled={playbook?.manageable === false}
+        label="Share with everyone: others can see and run it, but not change it"
+        onChange={({ shared, teams }) => update({ shared, teams })}
       />
       {fileError && <Alert severity="error">{fileError}</Alert>}
       {savePlaybook.error && <Alert severity="error">{errorMessage(savePlaybook.error)}</Alert>}
@@ -333,7 +329,7 @@ const PlaybookEditor: React.FC<{
             Make a copy
           </Button>
         )}
-        {playbook && editable && (
+        {playbook?.manageable && (
           <Button color="error" onClick={() => setDeleting(true)}>
             Delete
           </Button>
@@ -357,7 +353,9 @@ const PlaybookEditor: React.FC<{
           }
         >
           <Typography>
-            This removes all versions{playbook.shared ? ' for everyone' : ''} and can’t be undone.
+            This removes all versions
+            {playbook.shared || playbook.teams.length > 0 ? ' for everyone' : ''} and can’t be
+            undone.
           </Typography>
           {deletePlaybook.error && (
             <Alert severity="error">{errorMessage(deletePlaybook.error)}</Alert>
@@ -390,6 +388,7 @@ const PlaybookView: React.FC = () => {
         name: state?.name ?? '',
         description: state?.description ?? '',
         shared: false,
+        teams: [],
         content: state?.content ?? EXAMPLE,
         archive: state?.archive ?? '',
         entry: state?.entry ?? '',

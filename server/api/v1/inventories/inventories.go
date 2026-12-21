@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -24,9 +25,16 @@ const maxBodySize = 1 << 20
 // Inventory is a named target as the API returns it.
 type Inventory struct {
 	Input
-	ID       uint   `json:"id"`
-	Owner    string `json:"owner"`
-	Editable bool   `json:"editable"`
+	ID uint `json:"id"`
+	// Teams that may use or edit it.
+	Teams    []teams.Share `json:"teams"`
+	Owner    string        `json:"owner"`
+	Editable bool          `json:"editable"`
+	// Manageable tells whether the caller may delete and share it.
+	Manageable bool `json:"manageable"`
+	// EditedBy is who changed the target, if that wasn't the owner. Until the owner saves the
+	// inventory, schedules, webhooks and API tokens can't use it.
+	EditedBy string `json:"edited_by"`
 	// UsedBy is how many saved jobs of all users run on it.
 	UsedBy    int       `json:"used_by"`
 	CreatedAt time.Time `json:"created_at"`
@@ -40,6 +48,8 @@ type Input struct {
 	Tgt         string `json:"tgt" example:"web*"`
 	TgtType     string `json:"tgtType" example:"glob"`
 	Shared      bool   `json:"shared"`
+	// Teams that may use or edit it. Without this list, they stay as they are.
+	Teams *[]teams.Share `json:"teams"`
 }
 
 type handler struct {
@@ -58,7 +68,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 // list retrieves the caller's inventories and the shared ones.
 //
 //	@Summary		List inventories.
-//	@Description	Returns the caller's own named targets and those that other users share, ordered by name. Commands, playbooks and steps use one with the target type "inventory" and its ID as the target.
+//	@Description	Returns the caller's own named targets and those that are shared with everyone or the caller's teams, ordered by name. Commands, playbooks and steps use one with the target type "inventory" and its ID as the target.
 //	@Tags			Inventories
 //	@Produce		json
 //	@Success		200	{array}		Inventory
@@ -73,8 +83,8 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	var stored []model.Inventory
-	err := h.database.WithContext(c.Request.Context()).Preload("User").
-		Where("user_id = ? OR shared", user.ID).Order("lower(name), id").Find(&stored).Error
+	err := h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").
+		Where(teams.Visible(model.SharedInventory, user.ID)).Order("lower(name), id").Find(&stored).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
@@ -86,10 +96,19 @@ func (h handler) list(c *gin.Context) {
 			return
 		}
 	}
+	ids := make([]uint, len(stored))
+	for i, inventory := range stored {
+		ids[i] = inventory.ID
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedInventory, ids...)
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
 	used := uses(jobs)
 	shown := make([]Inventory, len(stored))
 	for i, inventory := range stored {
-		shown[i] = toInventory(inventory, user)
+		shown[i] = toInventory(inventory, access)
 		shown[i].UsedBy = used[strconv.FormatUint(uint64(inventory.ID), 10)]
 	}
 	c.JSON(http.StatusOK, shown)
@@ -140,21 +159,33 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	inventory := model.Inventory{UserID: user.ID}
-	if !bind(c, &inventory) {
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedInventory)
+	if err != nil {
+		fail(c, "create", err)
 		return
 	}
-	if err := h.database.WithContext(c.Request.Context()).Omit("User").Create(&inventory).Error; err != nil {
+	sharing, ok := bind(c, access, &inventory)
+	if !ok {
+		return
+	}
+	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("User", "EditedBy").Create(&inventory).Error; err != nil {
+			return err
+		}
+		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
+	})
+	if err != nil {
 		fail(c, "create", err)
 		return
 	}
 	inventory.User = user
-	c.JSON(http.StatusCreated, toInventory(inventory, user))
+	h.answer(c, http.StatusCreated, user, inventory)
 }
 
 // update replaces an inventory.
 //
 //	@Summary		Replace an inventory.
-//	@Description	The jobs that use it run on the new target from then on. Only the owner can change an inventory. Superusers can also change shared ones.
+//	@Description	The jobs that use it run on the new target from then on. The owner can change an inventory, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. If someone other than the owner changes the target, schedules, webhooks and API tokens can't use it until the owner saves it.
 //	@Tags			Inventories
 //	@Accept			json
 //	@Produce		json
@@ -169,23 +200,49 @@ func (h handler) create(c *gin.Context) {
 //	@Router			/api/v1/inventories/{id} [put]
 //	@Security		Bearer
 func (h handler) update(c *gin.Context) {
-	user, inventory, ok := h.findEditable(c)
-	if !ok || !bind(c, &inventory) {
+	user, inventory, access, ok := h.findEditable(c)
+	if !ok {
 		return
 	}
-	err := h.database.WithContext(c.Request.Context()).
-		Select("Name", "Description", "Tgt", "TgtType", "Shared", "UpdatedAt").Updates(&inventory).Error
+	tgt, tgtType := inventory.Tgt, inventory.TgtType
+	sharing, ok := bind(c, access, &inventory)
+	if !ok {
+		return
+	}
+	switch {
+	case inventory.UserID == user.ID:
+		inventory.EditedByID, inventory.EditedBy = nil, nil
+	case inventory.Tgt != tgt || inventory.TgtType != tgtType:
+		inventory.EditedByID, inventory.EditedBy = &user.ID, &user
+	}
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		err := tx.Omit("User", "EditedBy").
+			Select("Name", "Description", "Tgt", "TgtType", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+		if err != nil || sharing.Note == "" {
+			return err
+		}
+		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
+	})
 	if err != nil {
 		fail(c, "update", err)
 		return
 	}
-	c.JSON(http.StatusOK, toInventory(inventory, user))
+	h.answer(c, http.StatusOK, user, inventory)
+}
+
+func (h handler) answer(c *gin.Context, status int, user model.AuthUser, inventory model.Inventory) {
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedInventory, inventory.ID)
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(status, toInventory(inventory, access))
 }
 
 // remove deletes an inventory.
 //
 //	@Summary		Delete an inventory.
-//	@Description	Jobs that use it don't run until they get another target. Only the owner can delete an inventory. Superusers can also delete shared ones.
+//	@Description	Jobs that use it don't run until they get another target. Only the owner can delete an inventory, not teams with the edit role. Superusers can also delete shared ones.
 //	@Tags			Inventories
 //	@Param			id	path	int	true	"Inventory ID"
 //	@Success		204
@@ -196,11 +253,21 @@ func (h handler) update(c *gin.Context) {
 //	@Router			/api/v1/inventories/{id} [delete]
 //	@Security		Bearer
 func (h handler) remove(c *gin.Context) {
-	_, inventory, ok := h.findEditable(c)
+	_, inventory, access, ok := h.findEditable(c)
 	if !ok {
 		return
 	}
-	if err := h.database.WithContext(c.Request.Context()).Delete(&model.Inventory{}, inventory.ID).Error; err != nil {
+	if !access.CanManage(inventory.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner can delete this inventory.")
+		return
+	}
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := teams.Remove(tx, model.SharedInventory, inventory.ID); err != nil {
+			return err
+		}
+		return tx.Delete(&model.Inventory{}, inventory.ID).Error
+	})
+	if err != nil {
 		fail(c, "delete", err)
 		return
 	}
@@ -208,37 +275,35 @@ func (h handler) remove(c *gin.Context) {
 }
 
 // findEditable loads the requested inventory. One that the caller can't see looks like a missing one.
-func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Inventory, bool) {
+func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Inventory, teams.Access, bool) {
 	var inventory model.Inventory
+	var access teams.Access
 	user, ok := currentUser(c)
 	if !ok {
-		return user, inventory, false
+		return user, inventory, access, false
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
-		err = h.database.WithContext(c.Request.Context()).Preload("User").
-			Where("user_id = ? OR shared", user.ID).First(&inventory, id).Error
+		err = h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").
+			Where(teams.Visible(model.SharedInventory, user.ID)).First(&inventory, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
 	}
 	if err == nil {
 		audit.From(c).Describe("%s", inventory.Name)
+		access, err = teams.Load(c.Request.Context(), h.database, user, model.SharedInventory, inventory.ID)
 	}
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		httputil.NewError(c, http.StatusNotFound, "Inventory not found.")
 	case err != nil:
 		fail(c, "load", err)
-	case !canEdit(inventory, user):
-		httputil.NewError(c, http.StatusForbidden, "Only the owner can change this inventory.")
+	case !access.CanEdit(inventory.ID, inventory.UserID):
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this inventory.")
 	default:
-		return user, inventory, true
+		return user, inventory, access, true
 	}
-	return user, inventory, false
-}
-
-func canEdit(inventory model.Inventory, user model.AuthUser) bool {
-	return inventory.UserID == user.ID || (inventory.Shared && user.IsSuperuser)
+	return user, inventory, access, false
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {
@@ -250,12 +315,13 @@ func currentUser(c *gin.Context) (model.AuthUser, bool) {
 }
 
 // bind reads an inventory from the request into the stored one.
-func bind(c *gin.Context, inventory *model.Inventory) bool {
+func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (teams.Sharing, bool) {
 	var input Input
+	var sharing teams.Sharing
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
 	if err := c.ShouldBindJSON(&input); err != nil {
 		httputil.NewError(c, http.StatusBadRequest, "The inventory is not valid JSON or is larger than 1 MB.")
-		return false
+		return sharing, false
 	}
 	input.Name, input.Tgt = strings.TrimSpace(input.Name), strings.TrimSpace(input.Tgt)
 	message := ""
@@ -269,20 +335,28 @@ func bind(c *gin.Context, inventory *model.Inventory) bool {
 	}
 	if message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)
-		return false
+		return sharing, false
 	}
-	audit.From(c).Describe("%s: %s %s", input.Name, input.TgtType, input.Tgt)
+	sharing, ok := access.ShareFrom(c, inventory.ID, inventory.UserID, inventory.Shared, input.Shared, input.Teams)
+	if !ok {
+		return sharing, false
+	}
+	audit.From(c).Describe("%s: %s %s%s", input.Name, input.TgtType, input.Tgt, sharing.Note)
 	inventory.Name, inventory.Description = input.Name, strings.TrimSpace(input.Description)
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
-	return true
+	return sharing, true
 }
 
-func toInventory(inventory model.Inventory, user model.AuthUser) Inventory {
+func toInventory(inventory model.Inventory, access teams.Access) Inventory {
+	editedBy := ""
+	if inventory.EditedBy != nil {
+		editedBy = inventory.EditedBy.Username
+	}
 	return Inventory{
-		ID:   inventory.ID,
 		Name: inventory.Name, Description: inventory.Description,
 		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared,
-		Owner: inventory.User.Username, Editable: canEdit(inventory, user),
+		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,
+		Editable: access.CanEdit(inventory.ID, inventory.UserID), Manageable: access.CanManage(inventory.UserID),
 		CreatedAt: inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
 	}
 }

@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
+import type { Sharing } from '../teams/useTeams.ts';
+
 export type CredentialKind = 'secret_variables' | 'vault_password' | 'ssh_key' | 'git_token';
 
 export const KINDS: [CredentialKind, string][] = [
@@ -15,7 +17,7 @@ export const KINDS: [CredentialKind, string][] = [
 export const kindLabel = (kind: string) => KINDS.find(([value]) => value === kind)?.[1] ?? kind;
 
 /** A stored credential. Its secret never leaves the server. */
-export interface Credential {
+export interface Credential extends Sharing {
   id: number;
   name: string;
   kind: CredentialKind;
@@ -24,7 +26,6 @@ export interface Credential {
   /** The variables that it sets. */
   variables: string[];
   owner: string;
-  shared: boolean;
   editable: boolean;
   created_at: string;
   updated_at: string;
@@ -37,13 +38,12 @@ export interface CredentialSecret {
   token?: string;
 }
 
-export interface CredentialInput {
+export interface CredentialInput extends Sharing {
   name: string;
   kind: CredentialKind;
   description: string;
   username: string;
   variable: string;
-  shared: boolean;
   /** Left out to keep the stored secret. */
   secret?: CredentialSecret;
 }

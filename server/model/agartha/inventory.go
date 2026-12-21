@@ -13,12 +13,16 @@ type Inventory struct {
 	Description string `gorm:"type:text;not null;default:''"`
 	Tgt         string `gorm:"type:text;not null"`
 	// TgtType is one of Salt's target types.
-	TgtType   string    `gorm:"type:varchar(32);not null"`
-	UserID    uint      `gorm:"not null;index"`
-	User      AuthUser  `gorm:"foreignKey:UserID;references:ID"`
-	Shared    bool      `gorm:"not null;index"`
-	CreatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	TgtType string   `gorm:"type:varchar(32);not null"`
+	UserID  uint     `gorm:"not null;index"`
+	User    AuthUser `gorm:"foreignKey:UserID;references:ID"`
+	Shared  bool     `gorm:"not null;index"`
+	// EditedByID is set if someone other than the owner changed the target, until the owner saves it.
+	// Such an inventory is never used unattended with the rights of the owner.
+	EditedByID *uint     `gorm:"column:edited_by_id"`
+	EditedBy   *AuthUser `gorm:"foreignKey:EditedByID;references:ID;constraint:OnDelete:SET NULL"`
+	CreatedAt  time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt  time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (Inventory) TableName() string {

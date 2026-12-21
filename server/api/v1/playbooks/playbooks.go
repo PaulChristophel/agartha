@@ -18,6 +18,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -27,20 +28,27 @@ var errConflict = errors.New("the playbook changed in the meantime")
 
 // Playbook describes a stored playbook without its contents.
 type Playbook struct {
-	ID          uint      `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Shared      bool      `json:"shared"`
-	Owner       string    `json:"owner"`
-	Editable    bool      `json:"editable"`
-	Version     int       `json:"version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uint   `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Shared      bool   `json:"shared"`
+	// Teams that may use or edit it.
+	Teams    []teams.Share `json:"teams"`
+	Owner    string        `json:"owner"`
+	Editable bool          `json:"editable"`
+	// Manageable tells whether the caller may delete and share it.
+	Manageable bool      `json:"manageable"`
+	Version    int       `json:"version"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // Detail is a playbook with one version of its contents.
 type Detail struct {
 	Playbook
+	// AuthorID is who saved these contents, which can be someone else than the owner.
+	AuthorID       uint   `json:"-"`
+	OwnerID        uint   `json:"-"`
 	ContentVersion int    `json:"content_version"`
 	Content        string `json:"content"`
 	// Archive is a zip file with the whole project, or empty for a single-file playbook.
@@ -69,6 +77,8 @@ type Input struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Shared      bool   `json:"shared"`
+	// Teams that may use or edit it. Without this list, they stay as they are.
+	Teams *[]teams.Share `json:"teams"`
 	// Content holds a single-file playbook. A project takes it from its archive.
 	Content string `json:"content"`
 	// Archive is a zip file with a whole project.
@@ -124,16 +134,25 @@ func (h handler) list(c *gin.Context) {
 	var stored []model.Playbook
 	err := h.database.WithContext(c.Request.Context()).
 		Preload("User").
-		Where("user_id = ? OR shared", user.ID).
+		Where(teams.Visible(model.SharedPlaybook, user.ID)).
 		Order("lower(name), id").
 		Find(&stored).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
 	}
+	ids := make([]uint, len(stored))
+	for i, playbook := range stored {
+		ids[i] = playbook.ID
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedPlaybook, ids...)
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
 	playbooks := make([]Playbook, len(stored))
 	for i, playbook := range stored {
-		playbooks[i] = toPlaybook(playbook, user)
+		playbooks[i] = toPlaybook(playbook, access)
 	}
 	c.JSON(http.StatusOK, playbooks)
 }
@@ -154,7 +173,7 @@ func (h handler) list(c *gin.Context) {
 //	@Router			/api/v1/playbooks/{id} [get]
 //	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
-	user, playbook, ok := h.find(c)
+	_, playbook, access, ok := h.find(c)
 	if !ok {
 		return
 	}
@@ -178,7 +197,7 @@ func (h handler) detail(c *gin.Context) {
 		fail(c, "load", err)
 		return
 	}
-	c.JSON(http.StatusOK, toDetail(playbook, version, user))
+	c.JSON(http.StatusOK, toDetail(playbook, version, access))
 }
 
 // versions lists the versions of a playbook.
@@ -196,7 +215,7 @@ func (h handler) detail(c *gin.Context) {
 //	@Router			/api/v1/playbooks/{id}/versions [get]
 //	@Security		Bearer
 func (h handler) versions(c *gin.Context) {
-	_, playbook, ok := h.find(c)
+	_, playbook, _, ok := h.find(c)
 	if !ok {
 		return
 	}
@@ -242,15 +261,27 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	audit.From(c).Describe("%s, version 1", input.Name)
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedPlaybook)
+	if err != nil {
+		fail(c, "create", err)
+		return
+	}
+	sharing, ok := access.ShareFrom(c, 0, user.ID, false, input.Shared, input.Teams)
+	if !ok {
+		return
+	}
+	audit.From(c).Describe("%s, version 1%s", input.Name, sharing.Note)
 	playbook := model.Playbook{
 		Name: input.Name, Description: input.Description, Shared: input.Shared, UserID: user.ID, Version: 1,
 	}
 	version := model.PlaybookVersion{
 		Version: 1, Content: input.Content, Archive: input.Archive, Entry: input.Entry, UserID: user.ID,
 	}
-	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("User").Create(&playbook).Error; err != nil {
+			return err
+		}
+		if err := teams.Save(tx, model.SharedPlaybook, playbook.ID, sharing.Teams); err != nil {
 			return err
 		}
 		version.PlaybookID = playbook.ID
@@ -261,13 +292,17 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	playbook.User = user
-	c.JSON(http.StatusCreated, toDetail(playbook, version, user))
+	if access, err = teams.Load(c.Request.Context(), h.database, user, model.SharedPlaybook, playbook.ID); err != nil {
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(http.StatusCreated, toDetail(playbook, version, access))
 }
 
 // update changes a playbook.
 //
 //	@Summary		Change a playbook.
-//	@Description	Stores changed contents as a new version. Only the owner can change a playbook. Superusers can also change shared ones. The request fails when the playbook has a newer version than the one given.
+//	@Description	Stores changed contents as a new version. The owner can change a playbook, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. The request fails when the playbook has a newer version than the one given.
 //	@Tags			Playbooks
 //	@Accept			json
 //	@Produce		json
@@ -283,11 +318,19 @@ func (h handler) create(c *gin.Context) {
 //	@Router			/api/v1/playbooks/{id} [put]
 //	@Security		Bearer
 func (h handler) update(c *gin.Context) {
-	user, playbook, ok := h.findEditable(c)
+	user, playbook, access, ok := h.find(c)
 	if !ok {
 		return
 	}
+	if !access.CanEdit(playbook.ID, playbook.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this playbook.")
+		return
+	}
 	input, ok := bindInput(c)
+	if !ok {
+		return
+	}
+	sharing, ok := access.ShareFrom(c, playbook.ID, playbook.UserID, playbook.Shared, input.Shared, input.Teams)
 	if !ok {
 		return
 	}
@@ -311,6 +354,11 @@ func (h handler) update(c *gin.Context) {
 		if result.RowsAffected == 0 {
 			return errConflict
 		}
+		if sharing.Note != "" {
+			if err := teams.Save(tx, model.SharedPlaybook, playbook.ID, sharing.Teams); err != nil {
+				return err
+			}
+		}
 		if !changed {
 			return nil
 		}
@@ -328,8 +376,12 @@ func (h handler) update(c *gin.Context) {
 		fail(c, "update", err)
 		return
 	}
-	audit.From(c).Describe("%s, version %d", playbook.Name, playbook.Version)
-	c.JSON(http.StatusOK, toDetail(playbook, version, user))
+	audit.From(c).Describe("%s, version %d%s", playbook.Name, playbook.Version, sharing.Note)
+	if access, err = teams.Load(c.Request.Context(), h.database, user, model.SharedPlaybook, playbook.ID); err != nil {
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(http.StatusOK, toDetail(playbook, version, access))
 }
 
 // remove deletes a playbook.
@@ -346,11 +398,21 @@ func (h handler) update(c *gin.Context) {
 //	@Router			/api/v1/playbooks/{id} [delete]
 //	@Security		Bearer
 func (h handler) remove(c *gin.Context) {
-	_, playbook, ok := h.findEditable(c)
+	_, playbook, access, ok := h.find(c)
 	if !ok {
 		return
 	}
-	if err := h.database.WithContext(c.Request.Context()).Delete(&model.Playbook{}, playbook.ID).Error; err != nil {
+	if !access.CanManage(playbook.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner can delete this playbook.")
+		return
+	}
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := teams.Remove(tx, model.SharedPlaybook, playbook.ID); err != nil {
+			return err
+		}
+		return tx.Delete(&model.Playbook{}, playbook.ID).Error
+	})
+	if err != nil {
 		fail(c, "delete", err)
 		return
 	}
@@ -400,44 +462,35 @@ func (h handler) importURL(c *gin.Context) {
 }
 
 // find loads the requested playbook. One that the caller can't see looks like a missing one.
-func (h handler) find(c *gin.Context) (model.AuthUser, model.Playbook, bool) {
+func (h handler) find(c *gin.Context) (model.AuthUser, model.Playbook, teams.Access, bool) {
 	var playbook model.Playbook
+	var access teams.Access
 	user, ok := currentUser(c)
 	if !ok {
-		return user, playbook, false
+		return user, playbook, access, false
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
 		err = h.database.WithContext(c.Request.Context()).
 			Preload("User").
-			Where("user_id = ? OR shared", user.ID).
+			Where(teams.Visible(model.SharedPlaybook, user.ID)).
 			First(&playbook, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		httputil.NewError(c, http.StatusNotFound, "Playbook not found.")
-		return user, playbook, false
+		return user, playbook, access, false
+	}
+	if err == nil {
+		access, err = teams.Load(c.Request.Context(), h.database, user, model.SharedPlaybook, playbook.ID)
 	}
 	if err != nil {
 		fail(c, "load", err)
-		return user, playbook, false
+		return user, playbook, access, false
 	}
 	audit.From(c).Describe("%s, version %d", playbook.Name, playbook.Version)
-	return user, playbook, true
-}
-
-func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Playbook, bool) {
-	user, playbook, ok := h.find(c)
-	if ok && !canEdit(playbook, user) {
-		httputil.NewError(c, http.StatusForbidden, "Only the owner can change this playbook.")
-		return user, playbook, false
-	}
-	return user, playbook, ok
-}
-
-func canEdit(playbook model.Playbook, user model.AuthUser) bool {
-	return playbook.UserID == user.ID || (playbook.Shared && user.IsSuperuser)
+	return user, playbook, access, true
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {
@@ -494,23 +547,27 @@ func (input *Input) normalize() error {
 	return err
 }
 
-func toPlaybook(playbook model.Playbook, user model.AuthUser) Playbook {
+func toPlaybook(playbook model.Playbook, access teams.Access) Playbook {
 	return Playbook{
 		ID:          playbook.ID,
 		Name:        playbook.Name,
 		Description: playbook.Description,
 		Shared:      playbook.Shared,
+		Teams:       access.Shares(playbook.ID),
 		Owner:       playbook.User.Username,
-		Editable:    canEdit(playbook, user),
+		Editable:    access.CanEdit(playbook.ID, playbook.UserID),
+		Manageable:  access.CanManage(playbook.UserID),
 		Version:     playbook.Version,
 		CreatedAt:   playbook.CreatedAt,
 		UpdatedAt:   playbook.UpdatedAt,
 	}
 }
 
-func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model.AuthUser) Detail {
+func toDetail(playbook model.Playbook, version model.PlaybookVersion, access teams.Access) Detail {
 	detail := Detail{
-		Playbook:       toPlaybook(playbook, user),
+		Playbook:       toPlaybook(playbook, access),
+		AuthorID:       version.UserID,
+		OwnerID:        playbook.UserID,
 		ContentVersion: version.Version,
 		Content:        version.Content,
 		Archive:        version.Archive,
@@ -538,7 +595,7 @@ func toDetail(playbook model.Playbook, version model.PlaybookVersion, user model
 // Load returns a version of a playbook that the user can see, or its latest one for version 0.
 func Load(ctx context.Context, database *gorm.DB, user model.AuthUser, id uint, number int) (Detail, error) {
 	var playbook model.Playbook
-	err := database.WithContext(ctx).Preload("User").Where("user_id = ? OR shared", user.ID).First(&playbook, id).Error
+	err := database.WithContext(ctx).Preload("User").Where(teams.Visible(model.SharedPlaybook, user.ID)).First(&playbook, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Detail{}, errors.New("the playbook was deleted or isn't shared any more")
 	}
@@ -556,7 +613,11 @@ func Load(ctx context.Context, database *gorm.DB, user model.AuthUser, id uint, 
 	if err != nil {
 		return Detail{}, fmt.Errorf("load the playbook: %w", err)
 	}
-	return toDetail(playbook, version, user), nil
+	access, err := teams.Load(ctx, database, user, model.SharedPlaybook, playbook.ID)
+	if err != nil {
+		return Detail{}, fmt.Errorf("load the playbook: %w", err)
+	}
+	return toDetail(playbook, version, access), nil
 }
 
 func sentence(err error) string {

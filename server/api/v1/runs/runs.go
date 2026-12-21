@@ -18,6 +18,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/survey"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -293,7 +294,7 @@ func (h handler) find(c *gin.Context) (model.AuthUser, model.JobRun, bool) {
 // create runs a saved job or a playbook.
 //
 //	@Summary		Run a saved job or a playbook.
-//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
@@ -312,11 +313,12 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	// API tokens have no Salt session. The service signs in as their owner instead.
-	token := ""
+	token, start := "", runs.ByToken
 	if _, viaToken := middleware.APITokenName(c); !viaToken {
 		if token, ok = saltToken(c); !ok {
 			return
 		}
+		start = runs.ByHand
 	}
 	var input Input
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
@@ -326,7 +328,7 @@ func (h handler) create(c *gin.Context) {
 	}
 	if input.SavedJobID != 0 {
 		var job model.JobTemplate
-		err := h.database.WithContext(c.Request.Context()).Where("user_id = ? OR shared", user.ID).First(&job, input.SavedJobID).Error
+		err := h.database.WithContext(c.Request.Context()).Where(teams.Visible(model.SharedJob, user.ID)).First(&job, input.SavedJobID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			httputil.NewError(c, http.StatusNotFound, "Saved job not found.")
 			return
@@ -335,8 +337,12 @@ func (h handler) create(c *gin.Context) {
 			fail(c, "start", err)
 			return
 		}
+		if problem := start.CheckJob(user, job); problem != "" {
+			httputil.NewError(c, http.StatusForbidden, problem)
+			return
+		}
 		if len(job.Steps) > 0 {
-			h.startRollout(c, user, job, input.Answers)
+			h.startRollout(c, user, job, input.Answers, start)
 			return
 		}
 		command, playbook, problem := survey.Apply(job, input.Answers)
@@ -375,7 +381,7 @@ func (h handler) create(c *gin.Context) {
 		}
 		return
 	}
-	if problem, err := runs.ResolveTarget(c.Request.Context(), h.database, user, &command, input.Playbook, false); err != nil || problem != "" {
+	if problem, err := runs.ResolveTarget(c.Request.Context(), h.database, user, &command, input.Playbook, start); err != nil || problem != "" {
 		if err != nil {
 			fail(c, "start", err)
 		} else {
@@ -406,11 +412,11 @@ func (h handler) create(c *gin.Context) {
 	c.JSON(http.StatusAccepted, ToRun(run))
 }
 
-func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any) {
+func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any, start runs.Start) {
 	record := audit.From(c)
 	record.SetAction("rollout.run")
 	record.Describe("%s, %d steps", job.Name, len(job.Steps))
-	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, answers, false)
+	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, answers, start)
 	if err != nil {
 		fail(c, "start", err)
 		return

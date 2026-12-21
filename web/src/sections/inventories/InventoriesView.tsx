@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import React, { useState } from 'react';
 
-import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -31,6 +30,7 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import { runPath } from '../run/form.ts';
 import { command } from '../playbooks/salt.ts';
 import InventoryDialog from './InventoryDialog.tsx';
+import SharingChips from '../teams/SharingChips.tsx';
 
 const InventoriesView: React.FC = () => {
   const { data: inventories = [], error, isPending } = useInventories();
@@ -103,7 +103,11 @@ const InventoriesView: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {inventory.owner}
-                    {inventory.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    <SharingChips
+                      shared={inventory.shared}
+                      teams={inventory.teams}
+                      editedBy={inventory.edited_by}
+                    />
                   </TableCell>
                   <TableCell>
                     <Button
@@ -125,14 +129,14 @@ const InventoriesView: React.FC = () => {
                       </Button>
                     )}
                     {inventory.editable && (
-                      <>
-                        <Button size="small" onClick={() => setEditing({ inventory })}>
-                          Edit
-                        </Button>
-                        <Button size="small" color="error" onClick={() => setDeleting(inventory)}>
-                          Delete
-                        </Button>
-                      </>
+                      <Button size="small" onClick={() => setEditing({ inventory })}>
+                        Edit
+                      </Button>
+                    )}
+                    {inventory.manageable && (
+                      <Button size="small" color="error" onClick={() => setDeleting(inventory)}>
+                        Delete
+                      </Button>
                     )}
                   </TableCell>
                 </TableRow>

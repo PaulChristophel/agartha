@@ -98,7 +98,7 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 
 - Jobs that use an inventory follow its changes. A rollout that already started keeps the targets it started with.
 - Inventories grant no access. Salt's permissions still decide who can run what where.
-- Shared inventories can be used by everyone and changed by their owner. Scheduled jobs may only use the owner's own ones, because someone else could otherwise choose where they run.
+- Inventories can be shared with everyone or with [teams](#teams). Scheduled jobs may only use the owner's own ones, because someone else could otherwise choose where they run.
 - Jobs whose inventory was deleted don't run.
 
 ### Rollouts
@@ -125,6 +125,24 @@ A saved job can ask questions each time it runs. Edit the job and choose **Ask f
 ### Retrying failed minions
 
 When a job didn't succeed everywhere, **Retry on N unsuccessful minions** on its job page starts the exact same command again, targeting only those minions as a list. The Run and Saved jobs pages show the same button under results that came back with failures, such as state runs with a failed state. Playbooks that Agartha started run again with the same version and options. For playbooks on the Salt master, the retry targets the hosts that failed or that Ansible couldn't reach.
+
+### Teams
+
+Saved jobs, rollouts, playbooks, inventories and credentials can be shared with a team instead of everyone. Superusers create teams on the Teams page. The admins of a team can change it and its members.
+
+People become members in two ways:
+
+- **By hand.** They can be added once they signed in to Agartha.
+- **Through an LDAP group,** named by its common name or its distinguished name. Agartha reads the groups that a user is directly in (`memberOf`) at each sign-in, so changes in the directory count from the next one. Users of CAS and OpenID Connect are looked up in the directory by their username if `ldap` is configured.
+
+Each team gets a role for what is shared with it:
+
+- **Can use** lets its members see and run it.
+- **Can use and edit** also lets them change it. Only the owner and superusers can delete it or change with whom it is shared. Teams can only use credentials, not edit them.
+
+Teams grant no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
+
+Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
 
 ### API tokens
 

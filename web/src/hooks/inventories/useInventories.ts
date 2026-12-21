@@ -3,12 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
-export interface InventoryInput {
+import type { Sharing } from '../teams/useTeams.ts';
+
+export interface InventoryInput extends Sharing {
   name: string;
   description: string;
   tgt: string;
   tgtType: string;
-  shared: boolean;
 }
 
 /** A named target. */
@@ -16,6 +17,10 @@ export interface Inventory extends InventoryInput {
   id: number;
   owner: string;
   editable: boolean;
+  /** Whether the user may delete and share it. */
+  manageable: boolean;
+  /** Who changed the target, if that wasn’t the owner. */
+  edited_by: string;
   /** How many saved jobs of all users run on it. */
   used_by: number;
 }

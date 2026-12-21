@@ -57,7 +57,7 @@ type RolloutStep struct {
 	TimeLimit int `json:"time_limit" example:"60"`
 }
 
-// JobTemplate is a saved job. Only its owner can see it unless it is shared.
+// JobTemplate is a saved job. Only its owner can see it unless it is shared with everyone or a team.
 type JobTemplate struct {
 	ID          uint       `gorm:"primaryKey;autoIncrement:true"`
 	Name        string     `gorm:"type:varchar(255);not null;index"`
@@ -68,12 +68,16 @@ type JobTemplate struct {
 	// Steps are set if the job is a rollout. Then Job and Playbook are empty.
 	Steps []RolloutStep `gorm:"type:jsonb;serializer:json"`
 	// Survey asks for values when the job runs.
-	Survey    []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
-	UserID    uint             `gorm:"not null;index"`
-	User      AuthUser         `gorm:"foreignKey:UserID;references:ID"`
-	Shared    bool             `gorm:"index"`
-	CreatedAt time.Time        `gorm:"type:timestamp with time zone;not null;default:now()"`
-	UpdatedAt time.Time        `gorm:"type:timestamp with time zone;not null;default:now()"`
+	Survey []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
+	UserID uint             `gorm:"not null;index"`
+	User   AuthUser         `gorm:"foreignKey:UserID;references:ID"`
+	Shared bool             `gorm:"index"`
+	// EditedByID is set if someone other than the owner changed what the job runs, until the owner
+	// saves it. Such a job never runs unattended with the rights of the owner.
+	EditedByID *uint     `gorm:"column:edited_by_id"`
+	EditedBy   *AuthUser `gorm:"foreignKey:EditedByID;references:ID;constraint:OnDelete:SET NULL"`
+	CreatedAt  time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
+	UpdatedAt  time.Time `gorm:"type:timestamp with time zone;not null;default:now()"`
 }
 
 func (JobTemplate) TableName() string {

@@ -17,8 +17,11 @@ const web = {
   tgt: 'web*',
   tgtType: 'glob',
   shared: false,
+  teams: [{ team_id: 4, team: 'Web team', role: 'edit' }],
   owner: 'me',
   editable: true,
+  manageable: true,
+  edited_by: 'other',
   used_by: 2,
 };
 
@@ -36,9 +39,22 @@ const show = async () => {
 describe('InventoriesView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.get.mockResolvedValue({
-      data: [web, { ...web, id: 4, name: 'Foreign', owner: 'other', editable: false }],
-    });
+    mocks.get.mockImplementation(async (url: string) => ({
+      data:
+        url === '/api/v1/teams'
+          ? []
+          : [
+              web,
+              {
+                ...web,
+                id: 4,
+                name: 'Foreign',
+                owner: 'other',
+                editable: false,
+                manageable: false,
+              },
+            ],
+    }));
     mocks.put.mockResolvedValue({});
   });
 
@@ -46,6 +62,8 @@ describe('InventoriesView', () => {
     const user = userEvent.setup();
     await show();
     expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
+    expect(screen.getAllByText('Changed by other')[0]).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Open in Run' })[0]).toHaveAttribute(
       'href',
@@ -59,7 +77,12 @@ describe('InventoriesView', () => {
     await waitFor(() =>
       expect(mocks.put).toHaveBeenCalledWith(
         '/api/v1/inventories/3',
-        expect.objectContaining({ tgt: 'web*.example', tgtType: 'glob', shared: false })
+        expect.objectContaining({
+          tgt: 'web*.example',
+          tgtType: 'glob',
+          shared: false,
+          teams: web.teams,
+        })
       )
     );
   });

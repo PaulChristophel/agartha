@@ -42,6 +42,7 @@ const CATEGORIES: [string, string][] = [
   ['notification', 'Notifications'],
   ['token', 'API tokens'],
   ['credential', 'Credentials'],
+  ['team', 'Teams'],
   ['cache', 'Salt cache'],
   ['other', 'Other'],
 ];

@@ -81,6 +81,12 @@ var actions = map[string]string{
 	"PUT /api/v1/credentials/:id":    "credential.update",
 	"DELETE /api/v1/credentials/:id": "credential.delete",
 
+	"POST /api/v1/teams":                     "team.create",
+	"PUT /api/v1/teams/:id":                  "team.update",
+	"DELETE /api/v1/teams/:id":               "team.delete",
+	"POST /api/v1/teams/:id/members":         "team.add_member",
+	"DELETE /api/v1/teams/:id/members/:user": "team.remove_member",
+
 	"POST /api/v1/salt_cache/":             "cache.create",
 	"DELETE /api/v1/salt_cache/uuid/:uuid": "cache.delete",
 	"DELETE /api/v1/salt_cache/bank/:bank": "cache.delete",

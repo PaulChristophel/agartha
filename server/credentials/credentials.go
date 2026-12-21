@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 )
@@ -181,7 +182,7 @@ func checkName(name string) string {
 	return ""
 }
 
-// Usable loads the credentials that the user may use: their own and shared ones. It fails if any
+// Usable loads the credentials that the user may use: their own and those shared with them. It fails if any
 // of the IDs is missing, without telling whether it exists.
 func Usable(ctx context.Context, database *gorm.DB, user model.AuthUser, ids []uint) ([]model.Credential, error) {
 	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
@@ -189,7 +190,7 @@ func Usable(ctx context.Context, database *gorm.DB, user model.AuthUser, ids []u
 		return nil, nil
 	}
 	var found []model.Credential
-	if err := database.WithContext(ctx).Where("id IN ? AND (user_id = ? OR shared)", ids, user.ID).Order("id").Find(&found).Error; err != nil {
+	if err := database.WithContext(ctx).Where("id IN ?", ids).Where(teams.Visible(model.SharedCredential, user.ID)).Order("id").Find(&found).Error; err != nil {
 		return nil, err
 	}
 	for _, id := range ids {

@@ -16,6 +16,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -57,18 +58,24 @@ func TestUpdatePlaybook(t *testing.T) {
 			mock.ExpectQuery(`SELECT \* FROM "auth_user"`).WillReturnRows(
 				sqlmock.NewRows([]string{"id", "username", "is_active", "is_superuser"}).AddRow(callerID, "caller", true, test.superuser))
 			now := time.Now()
-			mock.ExpectQuery(`SELECT \* FROM "playbooks" WHERE \(user_id = \$1 OR shared\) AND "playbooks"."id" = \$2`).
-				WithArgs(callerID, 3, 1).
+			mock.ExpectQuery(`SELECT \* FROM "playbooks" WHERE \(+user_id = \$1 OR shared OR id IN .*\) AND "playbooks"."id" = \$5`).
+				WithArgs(callerID, model.SharedPlaybook, callerID, callerID, 3, 1).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "user_id", "shared", "version", "created_at", "updated_at"}).
 					AddRow(3, "Old", test.owner, test.shared, 2, now, now))
 			mock.ExpectQuery(`SELECT \* FROM "auth_user"`).WillReturnRows(
 				sqlmock.NewRows([]string{"id", "username"}).AddRow(test.owner, "owner"))
+			shares := func() *sqlmock.Rows { return sqlmock.NewRows([]string{"object_id", "team_id", "team", "role", "mine"}) }
+			mock.ExpectQuery(`FROM team_shares`).WillReturnRows(shares())
 			if test.wantStatus == 200 || test.wantStatus == 409 {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`SELECT \* FROM "playbook_versions" WHERE playbook_id = \$1 AND version = \$2`).
 					WillReturnRows(sqlmock.NewRows([]string{"playbook_id", "version", "content"}).AddRow(3, 2, oldYAML))
 				mock.ExpectExec(`UPDATE "playbooks" SET .* WHERE version = \$6 AND "id" = \$7`).
 					WillReturnResult(sqlmock.NewResult(0, test.matched))
+				if test.shared && test.matched > 0 {
+					// The request doesn't share it any more.
+					mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedPlaybook, 3).WillReturnResult(sqlmock.NewResult(0, 0))
+				}
 				if test.wantStatus == 409 {
 					mock.ExpectRollback()
 				} else {
@@ -78,6 +85,7 @@ func TestUpdatePlaybook(t *testing.T) {
 							WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 					}
 					mock.ExpectCommit()
+					mock.ExpectQuery(`FROM team_shares`).WillReturnRows(shares())
 				}
 			}
 

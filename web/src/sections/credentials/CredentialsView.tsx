@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 
-import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -31,6 +30,7 @@ import { useSession } from 'src/api/session.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import SharingChips from '../teams/SharingChips.tsx';
 import CredentialDialog from './CredentialDialog.tsx';
 
 const CredentialsView: React.FC = () => {
@@ -104,7 +104,8 @@ const CredentialsView: React.FC = () => {
                         (credential.username ? `user ${credential.username}` : '')}
                     </TableCell>
                     <TableCell>
-                      {credential.owner} {credential.shared && <Chip size="small" label="Shared" />}
+                      {credential.owner}
+                      <SharingChips shared={credential.shared} teams={credential.teams} />
                     </TableCell>
                     <TableCell>{formatTime(credential.updated_at)}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>

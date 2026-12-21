@@ -27,6 +27,9 @@ type userData struct {
 	Email             string
 	SamAccountName    string
 	UserPrincipalName string
+	// Groups are the distinguished names of the LDAP groups, if GroupsKnown is set.
+	Groups      []string
+	GroupsKnown bool
 }
 
 func auth(creds credentials, c *gin.Context) (userData, error) {
@@ -138,7 +141,6 @@ func authCAS(username string, c *gin.Context) (userData, error) {
 func authLDAP(username, password string) (userData, error) {
 	var log = logger.GetLogger()
 	var userData userData
-	var ldap_server = ldapOptions.Server
 	accountName, userPrincipalName, err := normalizeLDAPUsername(username, ldapOptions.LDAPDomainDefault)
 	if err != nil {
 		return userData, err
@@ -149,67 +151,28 @@ func authLDAP(username, password string) (userData, error) {
 	userData.SamAccountName = accountName
 	userData.UserPrincipalName = userPrincipalName
 
-	l, err := ldapDialURL(ldap_server)
+	l, err := connectLDAP()
 	if err != nil {
-		return userData, fmt.Errorf("failed to connect: %w", err)
+		return userData, err
 	}
-
-	defer func() {
-		if lerr := l.Close(); lerr != nil {
-			// Optionally log the error
-			log.Error("failed to close ldap connection", zap.Error(lerr))
-		}
-	}()
-
-	if ldapOptions.StartTLS {
-		tlsConfig := &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		}
-		if ldapURL, parseErr := url.Parse(ldap_server); parseErr == nil {
-			if ldapURL.Scheme == "ldaps" {
-				return userData, errors.New("ldap start_tls requires an ldap:// server URL, not ldaps://")
-			}
-			tlsConfig.ServerName = ldapURL.Hostname()
-		}
-
-		if err := l.StartTLS(tlsConfig); err != nil {
-			return userData, fmt.Errorf("failed to start TLS: %w", err)
-		}
-	}
+	defer closeLDAP(l)
 
 	// First bind with the user credentials to authenticate
-	log.Debug("binding to ldap server", zap.String("server", ldap_server), zap.String("user", userData.UserPrincipalName))
+	log.Debug("binding to ldap server", zap.String("server", ldapOptions.Server), zap.String("user", userData.UserPrincipalName))
 	err = l.Bind(userData.UserPrincipalName, password)
 	if err != nil {
 		return userData, fmt.Errorf("failed to bind: %w", err)
 	}
 
-	// Rebind as a service account with permissions to search
-	serviceUser := ldapOptions.User
-	servicePassword := ldapOptions.Password
-	err = l.Bind(serviceUser, servicePassword)
+	entries, err := searchLDAP(l, userData.SamAccountName)
 	if err != nil {
-		return userData, fmt.Errorf("failed to bind as service user: %w", err)
+		return userData, err
 	}
-
-	// Authorization: check that the user satisfies the LDAP filter
-	filter := fmt.Sprintf(ldapOptions.Filter, ldap.EscapeFilter(userData.SamAccountName))
-	searchRequest := ldap.NewSearchRequest(
-		ldapOptions.BaseDN,
-		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false,
-		filter,
-		[]string{"dn", "sAMAccountName", "givenName", "sn", "mail"},
-		nil,
-	)
-	sr, err := l.Search(searchRequest)
-	if err != nil {
-		return userData, fmt.Errorf("failed to execute search: %w", err)
-	}
-	if len(sr.Entries) != 1 {
+	if len(entries) != 1 {
 		return userData, fmt.Errorf("user does not exist or too many entries returned")
 	}
 
-	entry := sr.Entries[0]
+	entry := entries[0]
 	authenticatedUsername := strings.TrimSpace(entry.GetAttributeValue("sAMAccountName"))
 	if authenticatedUsername == "" {
 		return userData, errors.New("LDAP entry did not include sAMAccountName")
@@ -219,7 +182,82 @@ func authLDAP(username, password string) (userData, error) {
 	userData.FirstName = entry.GetAttributeValue("givenName")
 	userData.LastName = entry.GetAttributeValue("sn")
 	userData.Email = entry.GetAttributeValue("mail")
+	userData.Groups, userData.GroupsKnown = entry.GetAttributeValues("memberOf"), true
 	return userData, nil
+}
+
+func connectLDAP() (ldapConnection, error) {
+	l, err := ldapDialURL(ldapOptions.Server)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect: %w", err)
+	}
+	if ldapOptions.StartTLS {
+		tlsConfig := &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		}
+		if ldapURL, parseErr := url.Parse(ldapOptions.Server); parseErr == nil {
+			if ldapURL.Scheme == "ldaps" {
+				closeLDAP(l)
+				return nil, errors.New("ldap start_tls requires an ldap:// server URL, not ldaps://")
+			}
+			tlsConfig.ServerName = ldapURL.Hostname()
+		}
+
+		if err := l.StartTLS(tlsConfig); err != nil {
+			closeLDAP(l)
+			return nil, fmt.Errorf("failed to start TLS: %w", err)
+		}
+	}
+	return l, nil
+}
+
+func closeLDAP(l ldapConnection) {
+	if err := l.Close(); err != nil {
+		logger.GetLogger().Error("failed to close ldap connection", zap.Error(err))
+	}
+}
+
+// searchLDAP looks up a user with the service account, which has permissions to search.
+func searchLDAP(l ldapConnection, username string) ([]*ldap.Entry, error) {
+	if err := l.Bind(ldapOptions.User, ldapOptions.Password); err != nil {
+		return nil, fmt.Errorf("failed to bind as service user: %w", err)
+	}
+	// Authorization: check that the user satisfies the LDAP filter
+	filter := fmt.Sprintf(ldapOptions.Filter, ldap.EscapeFilter(username))
+	searchRequest := ldap.NewSearchRequest(
+		ldapOptions.BaseDN,
+		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false,
+		filter,
+		[]string{"dn", "sAMAccountName", "givenName", "sn", "mail", "memberOf"},
+		nil,
+	)
+	sr, err := l.Search(searchRequest)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute search: %w", err)
+	}
+	return sr.Entries, nil
+}
+
+// ldapGroups looks up the groups of a user whom a sign-in service sent. A user who isn't in the
+// directory has none.
+func ldapGroups(username string) ([]string, error) {
+	l, err := connectLDAP()
+	if err != nil {
+		return nil, err
+	}
+	defer closeLDAP(l)
+	entries, err := searchLDAP(l, username)
+	switch {
+	case err != nil:
+		return nil, err
+	case len(entries) == 0:
+		return nil, nil
+	case len(entries) > 1:
+		return nil, errors.New("too many entries returned")
+	case !strings.EqualFold(entries[0].GetAttributeValue("sAMAccountName"), username):
+		return nil, errors.New("the directory returned someone else")
+	}
+	return entries[0].GetAttributeValues("memberOf"), nil
 }
 
 func normalizeLDAPUsername(username, defaultDomain string) (string, string, error) {

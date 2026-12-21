@@ -5,17 +5,16 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
 import type { PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
+import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
 import { useSaveJob, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   INVENTORY,
@@ -30,6 +29,7 @@ import { useSession } from 'src/api/session.ts';
 
 import type { RunCommand } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
+import SharingFields from '../teams/SharingFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import { parseCommandLine, formatCommandLine } from '../run/cli.ts';
 import { newQuestion, type SurveyQuestion } from '../survey/survey.ts';
@@ -61,7 +61,10 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   const [description, setDescription] = useState(job?.description ?? '');
   const [changedLine, setLine] = useState<string | null>(null);
   const line = changedLine ?? originalLine;
-  const [shared, setShared] = useState((!copy && job?.shared) ?? false);
+  const [sharing, setSharing] = useState<Sharing>({
+    shared: (!copy && job?.shared) ?? false,
+    teams: (!copy && job?.teams) || [],
+  });
   const [latest, setLatest] = useState(
     job?.playbook ? job.playbook.version === 0 : playbook?.version === 0
   );
@@ -70,8 +73,8 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const saveJob = useSaveJob();
   const target = playbook ?? original;
-  const hidden =
-    target?.tgtType === INVENTORY && findInventory(inventories, target.tgt)?.shared === false;
+  const inventory =
+    target?.tgtType === INVENTORY ? findInventory(inventories, target.tgt) : undefined;
   const fixed = playbook?.version || stored?.version || 0;
 
   const submit = (event: React.SyntheticEvent) => {
@@ -107,7 +110,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
-          shared,
+          ...sharing,
         },
       },
       { onSuccess: onClose }
@@ -204,18 +207,22 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 Ask for values when it runs…
               </Button>
             )}
-            <FormControlLabel
-              control={
-                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              }
-              label="Share with everyone"
+            <SharingFields
+              value={sharing}
+              disabled={!copy && job?.manageable === false}
+              onChange={setSharing}
             />
-            {shared && (
+            {(sharing.shared || sharing.teams.length > 0) && (
               <Alert severity="info">
-                Everyone with Salt access will see the whole job, so leave out passwords. Only you
-                and superusers can change it.
-                {stored && !stored.shared && ' To run it, others also need to see the playbook.'}
-                {hidden && ' To run it, others also need the inventory to be shared.'}
+                Whoever it is shared with will see the whole job, so leave out passwords.
+                {!reachesAll(stored, sharing) && ' To run it, they also need to see the playbook.'}
+                {!reachesAll(inventory, sharing) && ' To run it, they also need the inventory.'}
+              </Alert>
+            )}
+            {!copy && job?.edited_by && (
+              <Alert severity="warning">
+                {job.edited_by} changed what this job runs. Schedules, webhooks and API tokens can
+                use it again once the owner has checked and saved it.
               </Alert>
             )}
             {saveJob.error && <Alert severity="error">{errorMessage(saveJob.error)}</Alert>}

@@ -45,6 +45,7 @@ import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
 import type { Answers } from '../survey/survey.ts';
+import SharingChips from '../teams/SharingChips.tsx';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
 import RolloutDialog from '../rollouts/RolloutDialog.tsx';
 import HistoryDialog from '../schedules/HistoryDialog.tsx';
@@ -179,7 +180,7 @@ const SavedJobsView: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {job.owner}
-                    {job.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    <SharingChips shared={job.shared} teams={job.teams} editedBy={job.edited_by} />
                     {isRollout(job) && <Chip size="small" label="Rollout" sx={{ ml: 1 }} />}
                     {isScheduled(job) && <Chip size="small" label="Scheduled" sx={{ ml: 1 }} />}
                   </TableCell>
@@ -219,17 +220,17 @@ const SavedJobsView: React.FC = () => {
                       </Button>
                     )}
                     {job.editable && (
-                      <>
-                        <Button
-                          size="small"
-                          onClick={() => (isRollout(job) ? setRollout({ job }) : setEditing(job))}
-                        >
-                          Edit
-                        </Button>
-                        <Button size="small" color="error" onClick={() => setDeleting(job)}>
-                          Delete
-                        </Button>
-                      </>
+                      <Button
+                        size="small"
+                        onClick={() => (isRollout(job) ? setRollout({ job }) : setEditing(job))}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    {job.manageable && (
+                      <Button size="small" color="error" onClick={() => setDeleting(job)}>
+                        Delete
+                      </Button>
                     )}
                   </TableCell>
                 </TableRow>
@@ -295,7 +296,7 @@ const SavedJobsView: React.FC = () => {
           onConfirm={() => deleteJob.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
         >
           <Typography>
-            {deleting.shared
+            {deleting.shared || deleting.teams.length > 0
               ? 'This removes it for everyone and can’t be undone.'
               : 'This can’t be undone.'}
             {isScheduled(deleting) && ' Its schedules are deleted too.'}
