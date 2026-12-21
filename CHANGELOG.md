@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.37.0](https://github.com/PaulChristophel/agartha/compare/v0.36.0...v0.37.0) (2026-12-21)
+
+
+### Features
+
+* add a credential store for playbooks ([2eb08cf](https://github.com/PaulChristophel/agartha/commit/2eb08cf0d924e60c2fd154944a5f2daac349e9c5))
+* add a credential store for playbooks ([b2cf347](https://github.com/PaulChristophel/agartha/commit/b2cf3471ccd2fbc685ec3f7a036c441273723cd4))
+
+
+### Bug Fixes
+
+* parse secret variables without an undeclared package ([3afe7b9](https://github.com/PaulChristophel/agartha/commit/3afe7b994e98e8637740d1c143ccd03e11b3f05b))
+* render the API docs again ([09bfb4f](https://github.com/PaulChristophel/agartha/commit/09bfb4f1d9e1aa92b36f678ef104b2ae662d3432))
+
 ## [0.36.0](https://github.com/PaulChristophel/agartha/compare/v0.35.0...v0.36.0) (2026-12-20)
 
 
