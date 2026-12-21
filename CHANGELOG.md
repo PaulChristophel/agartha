@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://github.com/PaulChristophel/agartha/compare/v0.51.0...v0.52.0) (2026-12-21)
+
+
+### Features
+
+* explain scheduling on the help page ([a43f978](https://github.com/PaulChristophel/agartha/commit/a43f97893b5aef087ef79c349b7419c33e6f6ec4))
+
 ## [0.51.0](https://github.com/PaulChristophel/agartha/compare/v0.50.0...v0.51.0) (2026-12-21)
 
 
