@@ -152,7 +152,7 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	action := i.action(same(inventoryOf(stored), inventoryOf(next)))
 	if action == updated {
 		if err := inventories.CheckFollowed(i.tx, next); errors.Is(err, inventories.ErrFollows) {
-			return 0, "", problem("Yours follows a Git repository, so change the devices there or stop following it first.")
+			return 0, "", problem("Yours follows a Git repository or a plugin, so change the devices there or stop following it first.")
 		} else if err != nil {
 			return 0, "", err
 		}

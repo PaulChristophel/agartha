@@ -86,7 +86,8 @@ playbooks:
     - codeload.github.com
     - gitlab.com
   # How often to look for new commits in the Git repositories that playbooks and device lists follow
-  # automatically, at least 1m. Set to 0 to only do so by hand.
+  # automatically, at least 1m. Set to 0 to only do so by hand. Device lists that an inventory plugin
+  # fills have an interval of their own, but never a shorter one.
   sync_interval: 15m
 api_tokens:
   # The longest that an API token lasts, in days. Tokens older than that stop working, even if they

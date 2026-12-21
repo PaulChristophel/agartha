@@ -63,7 +63,7 @@ func TestStore(t *testing.T) {
 			} else {
 				mock.ExpectRollback()
 			}
-			syncer := &Syncer{&gitsource.Follower{Database: database, Log: zap.NewNop()}}
+			syncer := &Syncer{Follower: &gitsource.Follower{Database: database, Log: zap.NewNop()}}
 			changed, err := syncer.store(t.Context(), model.InventorySource{InventoryID: 3, UserID: 1}, contents{list: *test.found, commit: "c"})
 			require.ErrorIs(t, err, test.problem)
 			require.Equal(t, test.changed, changed)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/audit"
@@ -14,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -28,10 +30,13 @@ const (
 	// maxListed is how many files the page offers, and maxTried how many the server tries to read.
 	maxListed = 200
 	maxTried  = 20
+	// maxSource leaves room for the devices that a plugin found.
+	maxSource = 4 << 20
 )
 
-// SourceInput chooses an Ansible inventory in a Git repository.
+// SourceInput chooses an Ansible inventory in a Git repository, or an inventory plugin of Ansible.
 type SourceInput struct {
+	PluginInput
 	// URL starts with https:// or ssh://, or looks like git@host:path.
 	URL string `json:"url" example:"https://github.com/owner/repository"`
 	// Ref is a branch or a tag. Empty means the default branch.
@@ -44,18 +49,19 @@ type SourceInput struct {
 	CredentialID *uint `json:"credential_id"`
 	// KeepKeyFiles keeps the paths of SSH keys on the runner. Otherwise runs use keys from credentials.
 	KeepKeyFiles bool `json:"keep_key_files"`
-	// Automatic makes the server look for new commits on its own.
+	// Automatic makes the server look for changes on its own.
 	Automatic bool `json:"automatic"`
 }
 
-// Source is the Git repository that a list of devices follows.
+// Source is what a list of devices follows. Plugin is empty for a Git repository.
 type Source struct {
 	SourceInput
+	Plugin string `json:"plugin"`
 	Commit string `json:"commit"`
-	// Error is why the last look at the repository failed, or empty.
+	// Error is why the last look failed, or empty.
 	Error     string    `json:"error"`
 	CheckedAt time.Time `json:"checked_at"`
-	// User is who chose the repository.
+	// User is who chose the source.
 	User string `json:"user"`
 }
 
@@ -87,16 +93,29 @@ func toSource(source *model.InventorySource) *Source {
 	return &Source{
 		URL: source.URL, Ref: source.Ref, File: source.File, HostKey: source.HostKey,
 		CredentialID: source.CredentialID, KeepKeyFiles: source.KeepKeyFiles, Automatic: source.Automatic,
-		Commit: source.Commit, Error: source.Error, CheckedAt: source.CheckedAt, User: source.User.Username,
+		Config: source.Config, Runner: source.Runner, Credentials: source.Credentials, Keep: source.Keep, Minutes: source.Minutes,
+		Plugin: source.Plugin, Commit: source.Commit, Error: source.Error, CheckedAt: source.CheckedAt, User: source.User.Username,
 	}
 }
 
-// Syncer keeps lists of devices up to date with their Git repositories.
-type Syncer struct{ *gitsource.Follower }
+// Syncer keeps lists of devices up to date with what they follow.
+type Syncer struct {
+	*gitsource.Follower
+	Runs *runs.Service
+}
 
-// Run updates the lists that follow their repository automatically, until the context ends.
+// Run updates the lists that follow something automatically, until the context ends.
 func (s *Syncer) Run(ctx context.Context) {
-	gitsource.Run(ctx, s.Follower, "inventory_id", func(source model.InventorySource) uint { return source.InventoryID }, s.follow)
+	id := func(source model.InventorySource) uint { return source.InventoryID }
+	var following sync.WaitGroup
+	if len(s.Client.Hosts) > 0 {
+		following.Go(func() { gitsource.Run(ctx, s.Follower, "inventory_id", "plugin = ''", id, s.follow) })
+	}
+	// Plugins can take minutes, which must not hold up the repositories.
+	following.Go(func() {
+		gitsource.Run(ctx, s.Follower, "inventory_id", "plugin <> '' AND checked_at <= now() - minutes * interval '1 minute'", id, s.follow)
+	})
+	following.Wait()
 }
 
 func sentence(err error) string {
@@ -107,6 +126,11 @@ func sentence(err error) string {
 // follow updates a list. The audit log only shows changes and new problems.
 func (s *Syncer) follow(ctx context.Context, source model.InventorySource) {
 	changed, err := s.update(ctx, source)
+	s.record(ctx, source, changed, err)
+}
+
+// record writes the result of a sync to the audit log.
+func (s *Syncer) record(ctx context.Context, source model.InventorySource, changed *contents, err error) {
 	if ctx.Err() != nil || (err == nil && changed == nil) || (err != nil && sentence(err) == source.Error) {
 		return
 	}
@@ -116,11 +140,11 @@ func (s *Syncer) follow(ctx context.Context, source model.InventorySource) {
 	if database.First(&inventory, source.InventoryID).Error != nil || database.First(&user, source.UserID).Error != nil {
 		return
 	}
-	summary, status, reason := inventory.Name+" from "+source.URL, http.StatusOK, ""
+	summary, status, reason := inventory.Name+" from "+origin(source), http.StatusOK, ""
 	if err != nil {
 		status, reason = http.StatusBadGateway, sentence(err)
 	} else {
-		summary = describe(inventory.Name, source.URL, *changed)
+		summary = describe(inventory.Name, origin(source), *changed)
 	}
 	entry := audit.StartJob(ctx, s.Database, user, "inventory.sync", summary, nil)
 	audit.FinishJob(context.WithoutCancel(ctx), s.Database, entry, status, reason, "")
@@ -132,7 +156,18 @@ type contents struct {
 	commit string
 }
 
+// origin names what a list follows.
+func origin(source model.InventorySource) string {
+	if source.Plugin != "" {
+		return source.Plugin + " on " + source.Runner
+	}
+	return source.URL
+}
+
 func describe(name, address string, found contents) string {
+	if found.commit == "" {
+		return fmt.Sprintf("%s: %d devices from %s", name, len(found.list.Devices), address)
+	}
 	return fmt.Sprintf("%s: %d devices from %s, commit %.12s", name, len(found.list.Devices), address, found.commit)
 }
 
@@ -175,7 +210,10 @@ func (s *Syncer) load(ctx context.Context, source model.InventorySource) (*conte
 		return nil, fmt.Errorf("load the inventory: %w", err)
 	}
 	if !user.IsActive || !access.CanEdit(inventory.ID, inventory.UserID) {
-		return nil, fmt.Errorf("%s, who chose the repository, may not change this inventory any more", user.Username)
+		return nil, fmt.Errorf("%s, who chose what the list follows, may not change this inventory any more", user.Username)
+	}
+	if source.Plugin != "" {
+		return s.lookUp(ctx, user, source)
 	}
 	where := gitsource.Repository{URL: source.URL, Ref: source.Ref, HostKey: source.HostKey}
 	if err := s.SignIn(ctx, user, source.CredentialID, &where); err != nil {
@@ -197,7 +235,7 @@ func (s *Syncer) load(ctx context.Context, source model.InventorySource) (*conte
 	return &contents{list: list, commit: snapshot.Commit}, nil
 }
 
-var errSourceChanged = errors.New("someone changed the repository of the inventory in the meantime")
+var errSourceChanged = errors.New("someone changed what the inventory follows in the meantime")
 
 // update stores the devices of a new commit if they differ, and returns them then. The source
 // remembers the result.
@@ -226,11 +264,11 @@ func (s *Syncer) update(ctx context.Context, source model.InventorySource) (*con
 	return found, nil
 }
 
-// sameSource finds the source only if it still names the same repository.
+// sameSource finds the source only if it is still the same.
 func sameSource(tx *gorm.DB, source model.InventorySource) *gorm.DB {
 	return tx.Model(&model.InventorySource{}).Where(
-		"inventory_id = ? AND url = ? AND ref = ? AND file = ? AND keep_key_files = ? AND user_id = ?",
-		source.InventoryID, source.URL, source.Ref, source.File, source.KeepKeyFiles, source.UserID,
+		"inventory_id = ? AND url = ? AND ref = ? AND file = ? AND keep_key_files = ? AND config = ? AND runner = ? AND user_id = ?",
+		source.InventoryID, source.URL, source.Ref, source.File, source.KeepKeyFiles, source.Config, source.Runner, source.UserID,
 	)
 }
 
@@ -265,10 +303,13 @@ func (s *Syncer) store(ctx context.Context, source model.InventorySource, found 
 
 func bindSource(c *gin.Context) (SourceInput, bool) {
 	var input SourceInput
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSource)
 	if err := c.ShouldBindJSON(&input); err != nil {
 		httputil.NewError(c, http.StatusBadRequest, "The request is not valid JSON.")
 		return input, false
+	}
+	if input.Config != "" {
+		return input, true
 	}
 	address, ref, _, err := gitsource.SplitAddress(input.URL, input.Ref)
 	input.URL, input.Ref, input.File = address, ref, strings.Trim(strings.TrimSpace(input.File), "/")
@@ -362,13 +403,13 @@ func (r *Repository) read(snapshot gitsource.Snapshot) error {
 
 // setSource makes a list follow a repository.
 //
-//	@Summary		Follow a Git repository.
-//	@Description	Reads the devices from the repository right away, and keeps following it. While a list follows a repository, only its runner, its name, with whom it is shared and the trusted SSH keys can be changed here. Changes from the repository count as those of the caller, and the credential must stay usable for the caller.
+//	@Summary		Follow a Git repository or an inventory plugin.
+//	@Description	Reads the devices from the repository right away, and keeps following it. With config, the list follows an inventory plugin of Ansible instead, and takes the devices that a lookup found before from the request. While a list follows something, only its runner, its name, with whom it is shared and the trusted SSH keys can be changed here. Changes from the repository count as those of the caller, and the credential must stay usable for the caller.
 //	@Tags			Inventories
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		int			true	"Inventory ID"
-//	@Param			source	body		SourceInput	true	"Repository"
+//	@Param			source	body		SourceInput	true	"What to follow"
 //	@Success		200		{object}	Inventory
 //	@Failure		400		{object}	httputil.HTTPError400
 //	@Failure		401		{object}	httputil.HTTPError401
@@ -384,6 +425,10 @@ func (h handler) setSource(c *gin.Context) {
 	}
 	input, ok := bindSource(c)
 	if !ok {
+		return
+	}
+	if input.Config != "" {
+		h.setPlugin(c, user, inventory, input)
 		return
 	}
 	audit.From(c).Describe("%s follows %s", inventory.Name, input.URL)
@@ -422,14 +467,15 @@ func (h handler) setSource(c *gin.Context) {
 	audit.From(c).Describe("%s", describe(inventory.Name, input.URL, *found))
 }
 
-// syncSource looks for new commits.
+// syncSource looks for changes.
 //
-//	@Summary		Update a device list from its Git repository.
-//	@Description	Reads the devices again if there is a new commit. Devices with the same address keep their trusted SSH keys.
+//	@Summary		Update a device list from what it follows.
+//	@Description	Reads the devices again if there is a new commit, or runs the inventory plugin again. If the plugin takes long, the answer has the status 202, and the result arrives later. Devices with the same address keep their trusted SSH keys.
 //	@Tags			Inventories
 //	@Produce		json
 //	@Param			id	path		int	true	"Inventory ID"
 //	@Success		200	{object}	Inventory
+//	@Success		202	{object}	Inventory
 //	@Failure		400	{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
@@ -443,7 +489,11 @@ func (h handler) syncSource(c *gin.Context) {
 		return
 	}
 	if inventory.Source == nil {
-		httputil.NewError(c, http.StatusBadRequest, "The inventory follows no repository.")
+		httputil.NewError(c, http.StatusBadRequest, "The inventory follows nothing.")
+		return
+	}
+	if inventory.Source.Plugin != "" {
+		h.syncPlugin(c, inventory)
 		return
 	}
 	gitsource.MoreTime(c)
@@ -458,9 +508,9 @@ func (h handler) syncSource(c *gin.Context) {
 	}
 }
 
-// removeSource stops following a repository.
+// removeSource stops following anything.
 //
-//	@Summary		Stop following a Git repository.
+//	@Summary		Stop following a Git repository or an inventory plugin.
 //	@Description	The list keeps its devices, and can be edited again.
 //	@Tags			Inventories
 //	@Produce		json
@@ -484,10 +534,10 @@ func (h handler) removeSource(c *gin.Context) {
 	h.get(c)
 }
 
-// ErrFollows tells that the devices of an inventory can only be changed in its repository.
-var ErrFollows = errors.New("the inventory follows a repository")
+// ErrFollows tells that the devices of an inventory can only be changed where they come from.
+var ErrFollows = errors.New("the inventory follows a repository or a plugin")
 
-// CheckFollowed refuses other devices for a list that follows a repository. It locks the list, so that
+// CheckFollowed refuses other devices for a list that follows something. It locks the list, so that
 // a sync can't store new devices at the same time.
 func CheckFollowed(tx *gorm.DB, next model.Inventory) error {
 	var stored model.Inventory

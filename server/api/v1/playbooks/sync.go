@@ -75,7 +75,10 @@ func NewSyncer(follower *gitsource.Follower) *Syncer {
 
 // Run updates the playbooks that follow their repository automatically, until the context ends.
 func (s *Syncer) Run(ctx context.Context) {
-	gitsource.Run(ctx, s.Follower, "playbook_id", func(source model.PlaybookSource) uint { return source.PlaybookID }, s.follow)
+	if len(s.Client.Hosts) == 0 {
+		return
+	}
+	gitsource.Run(ctx, s.Follower, "playbook_id", "", func(source model.PlaybookSource) uint { return source.PlaybookID }, s.follow)
 }
 
 // follow updates a playbook. The audit log only shows new versions and new problems.

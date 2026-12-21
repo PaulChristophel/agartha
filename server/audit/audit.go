@@ -62,6 +62,7 @@ var actions = map[string]string{
 	"PUT /api/v1/inventories/:id":           "inventory.update",
 	"DELETE /api/v1/inventories/:id":        "inventory.delete",
 	"POST /api/v1/inventories/git":          "inventory.import",
+	"POST /api/v1/inventories/lookup":       "inventory.lookup",
 	"PUT /api/v1/inventories/:id/source":    "inventory.follow",
 	"DELETE /api/v1/inventories/:id/source": "inventory.unfollow",
 	"POST /api/v1/inventories/:id/sync":     "inventory.sync",
