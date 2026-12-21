@@ -233,6 +233,16 @@ Runs on the Salt master read their delivery straight from the database, decrypt 
 
 Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
 
+Instead of storing a secret, a credential can refer to one in HashiCorp Vault or 1Password. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
+
+1. List the hosts of the stores in `credentials.store_hosts`, with the port if the address has one. Agartha has to reach them over HTTPS and trust their certificates.
+2. Create a credential of the kind **Sign-in to HashiCorp Vault** or **Sign-in to 1Password**. Agartha tries it out before saving it.
+   - HashiCorp Vault (or OpenBao) takes an AppRole or a token. Prefer an AppRole: Agartha signs in for each use and revokes the token afterwards, while a token expires at some point, because Agartha doesn't renew it. Its policy needs `read` on the secrets.
+   - 1Password takes a service account, whose sign-in address such as `example.1password.com` goes in `store_hosts`, or a Connect server with its address.
+3. In another credential, choose it under **Secret** and enter where the secret is: `path#field` in the key/value engines of HashiCorp Vault, such as `secret/web/db#password`, or `op://vault/item/field` in 1Password.
+
+Whoever may use such a credential needs no access to the store; its owner does. Whoever may use the sign-in itself can refer to everything that it may read, so share it carefully and give each group its own. Runs fail if the store can't be reached. 1Password limits how often a service account may read, and each automatic look at a private Git repository counts.
+
 To turn the store on:
 
 - Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable.

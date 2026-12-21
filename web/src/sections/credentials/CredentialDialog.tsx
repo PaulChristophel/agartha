@@ -14,8 +14,12 @@ import DialogContent from '@mui/material/DialogContent';
 import type { Sharing } from 'src/hooks/teams/useTeams.ts';
 import {
   KINDS,
+  isSecretStore,
+  useStoreHosts,
+  useCredentials,
   type Credential,
   useSaveCredential,
+  type StoreSettings,
   type CredentialKind,
   type CredentialSecret,
 } from 'src/hooks/credentials/useCredentials.ts';
@@ -23,8 +27,11 @@ import {
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import StoreFields from './StoreFields.tsx';
 import { parsePillar } from '../run/command.ts';
+import ReferenceFields from './ReferenceFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import { partsOf, readReferences, referencesText } from './references.ts';
 
 interface CredentialDialogProps {
   credential?: Credential;
@@ -60,16 +67,46 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
   });
   const [secretText, setSecretText] = useState('');
   const [becomeText, setBecomeText] = useState('');
+  const [settings, setSettings] = useState<StoreSettings>(
+    credential?.settings ?? { address: '', namespace: '', auth: 'approle', role_id: '', mount: '' }
+  );
+  const [storeId, setStoreId] = useState(credential?.store_id ?? null);
+  const [references, setReferences] = useState(credential?.references ?? {});
+  const [variablesText, setVariablesText] = useState(
+    credential?.kind === 'secret_variables' ? referencesText(credential.references) : ''
+  );
+  const { data: hosts = [] } = useStoreHosts();
+  const { data: credentials = [] } = useCredentials();
+  const stores = credentials.filter(isSecretStore);
   const save = useSaveCredential();
 
   // A new kind needs a new secret; otherwise an empty field keeps the stored one.
-  const needsSecret = !editing || kind !== credential.kind;
+  const signsIn = isSecretStore({ kind });
+  const linked = !signsIn && storeId !== null;
+  const needsSecret =
+    !editing ||
+    kind !== credential.kind ||
+    Boolean(credential.store_id) ||
+    (signsIn && JSON.stringify(settings) !== JSON.stringify(credential.settings));
   const parsed = kind === 'secret_variables' && secretText ? readVariables(secretText) : null;
   const secretProblem = parsed?.error ?? '';
+  const chosen =
+    kind === 'secret_variables'
+      ? readReferences(variablesText)
+      : {
+          references: Object.fromEntries(
+            partsOf(kind)
+              .map(({ part }) => [part, references[part]?.trim() ?? ''])
+              .filter(([, reference]) => reference)
+          ) as Record<string, string>,
+          error: '',
+        };
   const ready =
     name.trim() !== '' &&
-    (secretText !== '' || (kind === 'device_login' && becomeText !== '') || !needsSecret) &&
-    secretProblem === '' &&
+    (linked
+      ? !chosen.error && Object.keys(chosen.references).length > 0
+      : secretText !== '' || (kind === 'device_login' && becomeText !== '') || !needsSecret) &&
+    (linked || secretProblem === '') &&
     !save.isPending;
 
   const secret = (): CredentialSecret | undefined => {
@@ -94,7 +131,17 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     save.mutate(
       {
         id: credential?.id,
-        input: { name, kind, description, username, variable, ...sharing, secret: secret() },
+        input: {
+          name,
+          kind,
+          description,
+          username,
+          variable,
+          ...sharing,
+          ...(linked
+            ? { store_id: storeId, references: chosen.references }
+            : { secret: secret(), settings: signsIn ? settings : undefined }),
+        },
       },
       { onSuccess: onClose }
     );
@@ -106,6 +153,8 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     ssh_key: 'Private key',
     git_token: 'Token',
     device_login: 'Password',
+    hashicorp_vault: settings.auth === 'token' ? 'Token' : 'Secret ID',
+    onepassword: 'Token',
   }[kind];
 
   return (
@@ -127,7 +176,10 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
               value={kind}
               onChange={(event) => setKind(event.target.value as CredentialKind)}
             >
-              {KINDS.map(([value, label]) => (
+              {KINDS.filter(
+                ([value]) =>
+                  hosts.length > 0 || !isSecretStore({ kind: value }) || value === credential?.kind
+              ).map(([value, label]) => (
                 <MenuItem key={value} value={value}>
                   {label}
                 </MenuItem>
@@ -146,6 +198,10 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                     'Signs in to devices with a password, in runs from a runner. Without a password for sudo, the same one is used. Devices with a user of their own in the inventory keep it. For devices with an SSH key, add that as another credential and fill in only the sudo password here.',
                   git_token:
                     'Reaches the playbook as a variable, for tasks that fetch from your Git server.',
+                  hashicorp_vault:
+                    'Lets other credentials refer to key/value secrets in HashiCorp Vault. Use an AppRole or token that may only read what your playbooks need: whoever may use this credential can use all of that.',
+                  onepassword:
+                    'Lets other credentials refer to secrets in 1Password, with a service account or a Connect server. Give it only the vaults that your playbooks need: whoever may use this credential can use all of them.',
                 }[kind]
               }
             </Typography>
@@ -178,27 +234,61 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                 slotProps={{ htmlInput: { maxLength: 100, ...mono } }}
               />
             )}
-            <TextField
-              required={needsSecret && kind !== 'device_login'}
-              label={secretLabel}
-              type={
-                ['vault_password', 'git_token', 'device_login'].includes(kind) ? 'password' : 'text'
-              }
-              multiline={kind === 'secret_variables' || kind === 'ssh_key'}
-              minRows={kind === 'ssh_key' ? 6 : 3}
-              autoComplete="off"
-              value={secretText}
-              error={secretProblem !== ''}
-              helperText={
-                secretProblem ||
-                (needsSecret
-                  ? 'Stored encrypted. It can’t be shown again.'
-                  : 'Leave empty to keep the stored one, which can’t be shown.')
-              }
-              onChange={(event) => setSecretText(event.target.value)}
-              slotProps={{ htmlInput: { spellCheck: false, ...mono } }}
-            />
-            {kind === 'device_login' && (
+            {signsIn && (
+              <StoreFields kind={kind} value={settings} hosts={hosts} onChange={setSettings} />
+            )}
+            {!signsIn && (stores.length > 0 || storeId !== null) && (
+              <TextField
+                select
+                label="Secret"
+                value={storeId ?? ''}
+                onChange={(event) =>
+                  setStoreId(event.target.value ? Number(event.target.value) : null)
+                }
+              >
+                <MenuItem value="">Stored in Agartha</MenuItem>
+                {stores.map((store) => (
+                  <MenuItem key={store.id} value={store.id}>
+                    From {store.name}
+                  </MenuItem>
+                ))}
+                {storeId !== null && !stores.some(({ id }) => id === storeId) && (
+                  <MenuItem value={storeId}>From a store of someone else</MenuItem>
+                )}
+              </TextField>
+            )}
+            {linked && (
+              <ReferenceFields
+                kind={kind}
+                store={stores.find(({ id }) => id === storeId)?.kind}
+                references={references}
+                text={variablesText}
+                problem={variablesText ? chosen.error : ''}
+                onReferences={setReferences}
+                onText={setVariablesText}
+              />
+            )}
+            {!linked && (
+              <TextField
+                required={needsSecret && kind !== 'device_login'}
+                label={secretLabel}
+                type={kind === 'secret_variables' || kind === 'ssh_key' ? 'text' : 'password'}
+                multiline={kind === 'secret_variables' || kind === 'ssh_key'}
+                minRows={kind === 'ssh_key' ? 6 : 3}
+                autoComplete="off"
+                value={secretText}
+                error={secretProblem !== ''}
+                helperText={
+                  secretProblem ||
+                  (needsSecret
+                    ? 'Stored encrypted. It can’t be shown again.'
+                    : 'Leave empty to keep the stored one, which can’t be shown.')
+                }
+                onChange={(event) => setSecretText(event.target.value)}
+                slotProps={{ htmlInput: { spellCheck: false, ...mono } }}
+              />
+            )}
+            {!linked && kind === 'device_login' && (
               <TextField
                 label="Password for sudo (if different)"
                 type="password"

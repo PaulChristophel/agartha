@@ -112,7 +112,7 @@ func (f *Follower) SignIn(ctx context.Context, user model.AuthUser, credential *
 	if usable[0].Kind != model.CredentialGitToken && usable[0].Kind != model.CredentialSSHKey {
 		return errors.New("the credential is neither a Git access token nor an SSH key")
 	}
-	secret, err := f.Box.Open(usable[0].Kind, usable[0].Secret)
+	secret, err := f.Box.Secret(ctx, f.Database, usable[0])
 	if err != nil {
 		return fmt.Errorf("%s: %w", usable[0].Name, err)
 	}

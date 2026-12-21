@@ -3,7 +3,7 @@ import React from 'react';
 import TextField from '@mui/material/TextField';
 import Autocomplete from '@mui/material/Autocomplete';
 
-import { kindLabel, type Credential } from 'src/hooks/credentials/useCredentials.ts';
+import { kindLabel, isSecretStore, type Credential } from 'src/hooks/credentials/useCredentials.ts';
 
 interface CredentialPickerProps {
   credentials: Credential[];
@@ -31,7 +31,7 @@ const CredentialPicker: React.FC<CredentialPickerProps> = ({ credentials, value,
   return (
     <Autocomplete
       multiple
-      options={credentials}
+      options={credentials.filter((credential) => !isSecretStore(credential))}
       value={chosen}
       getOptionLabel={(credential) => credential.name}
       isOptionEqualToValue={(option, selected) => option.id === selected.id}

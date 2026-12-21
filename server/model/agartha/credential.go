@@ -10,7 +10,23 @@ const (
 	CredentialGitToken      = "git_token"
 	// CredentialDeviceLogin is a user with passwords for devices.
 	CredentialDeviceLogin = "device_login"
+	// These sign in to a store that holds the secrets of other credentials.
+	CredentialHashiCorpVault = "hashicorp_vault"
+	CredentialOnePassword    = "onepassword"
 )
+
+// StoreSettings say how to reach a store. None of them is secret.
+type StoreSettings struct {
+	// Address starts with https://. 1Password needs one only for a Connect server.
+	Address string `json:"address" example:"https://vault.example.com:8200"`
+	// Namespace is for HashiCorp Vault Enterprise.
+	Namespace string `json:"namespace"`
+	// Auth is token or approle, for HashiCorp Vault.
+	Auth string `json:"auth" enums:"token,approle"`
+	// RoleID and Mount are for AppRole. Mount is approle by default.
+	RoleID string `json:"role_id"`
+	Mount  string `json:"mount"`
+}
 
 // Credential is a secret for playbooks. Only its owner can see it unless it is shared, and even
 // then nobody can read the secret back: Agartha only hands it to Ansible.
@@ -23,6 +39,12 @@ type Credential struct {
 	Username string `gorm:"type:varchar(255);not null;default:''"`
 	// Names are the variables that the credential sets, so that users see them without the values.
 	Names []string `gorm:"type:jsonb;not null;serializer:json"`
+	// Settings say how to reach a secret store, for the kinds that sign in to one.
+	Settings *StoreSettings `gorm:"type:jsonb;serializer:json"`
+	// StoreID is the credential of the secret store that holds the secret. Secret is empty then.
+	StoreID *uint `gorm:"index"`
+	// References tell where each part of the secret is in the store.
+	References map[string]string `gorm:"type:jsonb;serializer:json"`
 	// Secret is encrypted with the key from the configuration.
 	Secret    []byte    `gorm:"type:bytea;not null"`
 	UserID    uint      `gorm:"not null;index"`

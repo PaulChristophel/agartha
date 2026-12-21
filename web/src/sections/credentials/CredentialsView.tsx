@@ -54,7 +54,8 @@ const CredentialsView: React.FC = () => {
         Secrets for playbooks: variables, Ansible Vault passwords, SSH keys and Git tokens. Agartha
         stores them encrypted and never shows them again. Runs hand them to Ansible through the Salt
         pillar, so they stay out of Salt’s jobs, returns and events, and are removed when the run
-        ends.
+        ends. Credentials can also refer to secrets in HashiCorp Vault or 1Password, which Agartha
+        then reads for each run.
       </Typography>
       {enabled === false && (
         <Alert severity="info">
@@ -98,9 +99,13 @@ const CredentialsView: React.FC = () => {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>{kindLabel(credential.kind)}</TableCell>
+                    <TableCell>
+                      {kindLabel(credential.kind)}
+                      {credential.store_id && ' (from a secret store)'}
+                    </TableCell>
                     <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>
-                      {credential.variables.join(', ') ||
+                      {credential.settings?.address ||
+                        credential.variables.join(', ') ||
                         (credential.username ? `user ${credential.username}` : '')}
                     </TableCell>
                     <TableCell>

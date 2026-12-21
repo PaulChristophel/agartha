@@ -108,6 +108,7 @@ func NewConfig() *Config {
 			Scopes:        []string{"openid", "profile", "email"},
 			UsernameClaim: "preferred_username",
 		},
+		Credentials: CredentialOptions{StoreHosts: []string{}},
 		Playbooks: PlaybookOptions{
 			ImportHosts:  []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
 			SyncInterval: 15 * time.Minute,
