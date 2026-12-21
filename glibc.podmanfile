@@ -1,6 +1,6 @@
 # Tools for building. The compose files use this stage as well. Keep the versions the same in both
 # podmanfiles, and close to those in .github/workflows/quality.yaml.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG NODE_VERSION=26.15.1
 ARG GOLANGCI_LINT_VERSION=2.16.0
 
@@ -40,7 +40,7 @@ COPY . .
 RUN ENV=${ENV} make build && go test ./...
 
 # Export it to debian
-FROM debian:bookworm-slim AS debian
+FROM debian:trixie-slim AS debian
 ARG ENV=debug
 ARG USER_ID=1000
 ENV DEBIAN_FRONTEND=noninteractive
