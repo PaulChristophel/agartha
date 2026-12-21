@@ -3,7 +3,6 @@ package playbooks
 import (
 	"context"
 	"net/http"
-	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -13,6 +12,27 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// serveGit answers as "git http-backend" does, which some distributions package on its own.
+func serveGit(w http.ResponseWriter, r *http.Request, git, folder string) {
+	name, service, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	repository := filepath.Join(folder, filepath.Base(name))
+	if _, err := os.Stat(repository); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	arguments := []string{"upload-pack", "--stateless-rpc"}
+	if service == "info/refs" {
+		arguments = append(arguments, "--advertise-refs")
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		_, _ = w.Write([]byte("001e# service=git-upload-pack\n0000"))
+	} else {
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+	}
+	command := exec.Command(git, append(arguments, repository)...)
+	command.Stdin, command.Stdout = r.Body, w
+	_ = command.Run()
+}
 
 // gitServer serves repositories over HTTPS with Git itself. The private one wants a token.
 func gitServer(t *testing.T) (importer, string, func(...string) string) {
@@ -50,7 +70,6 @@ func gitServer(t *testing.T) (importer, string, func(...string) string) {
 	run("clone", "-q", "--bare", ".", filepath.Join(folder, "private.git"))
 	run("remote", "add", "open", filepath.Join(folder, "open.git"))
 
-	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + folder, "GIT_HTTP_EXPORT_ALL=1"}}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name, token, _ := r.BasicAuth(); strings.HasPrefix(r.URL.Path, "/private") && (name != "deploy" || token != "right") {
 			w.Header().Set("WWW-Authenticate", "Basic")
@@ -61,7 +80,7 @@ func gitServer(t *testing.T) (importer, string, func(...string) string) {
 			http.Redirect(w, r, "https://elsewhere.example"+r.URL.Path, http.StatusFound)
 			return
 		}
-		backend.ServeHTTP(w, r)
+		serveGit(w, r, git, folder)
 	}))
 	t.Cleanup(server.Close)
 	i := newImporter([]string{strings.TrimPrefix(server.URL, "https://")})
