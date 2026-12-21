@@ -31,6 +31,9 @@ type SavedJob struct {
 	Command     model.JobCommand `json:"command"`
 	// Playbook is set if the job runs a playbook. Then the command is empty.
 	Playbook *model.PlaybookJob `json:"playbook"`
+	// Steps are set if the job is a rollout, which runs other saved jobs one after another. Each step
+	// needs the one before to succeed on all minions. Then the command is empty.
+	Steps []model.RolloutStep `json:"steps"`
 	// Survey asks for values when the job runs.
 	Survey    []model.SurveyQuestion `json:"survey"`
 	Shared    bool                   `json:"shared"`
@@ -46,9 +49,11 @@ type Input struct {
 	Description string           `json:"description"`
 	Command     model.JobCommand `json:"command"`
 	// Playbook replaces the command.
-	Playbook *model.PlaybookJob     `json:"playbook"`
-	Survey   []model.SurveyQuestion `json:"survey"`
-	Shared   bool                   `json:"shared"`
+	Playbook *model.PlaybookJob `json:"playbook"`
+	// Steps make the job a rollout instead.
+	Steps  []model.RolloutStep    `json:"steps"`
+	Survey []model.SurveyQuestion `json:"survey"`
+	Shared bool                   `json:"shared"`
 }
 
 // Answers answer the survey of a saved job.
@@ -103,7 +108,7 @@ func (h handler) list(c *gin.Context) {
 // create saves a job.
 //
 //	@Summary		Save a job.
-//	@Description	Stores a Salt command, or a playbook with its options, under a name. It does not run anything.
+//	@Description	Stores a Salt command, a playbook with its options, or a rollout under a name. A rollout runs other saved jobs one after another, each only if the one before succeeded. It does not run anything.
 //	@Tags			SavedJobs
 //	@Accept			json
 //	@Produce		json
@@ -130,6 +135,9 @@ func (h handler) create(c *gin.Context) {
 		} else {
 			httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
 		}
+		return
+	}
+	if !h.checkSteps(c, user, input) {
 		return
 	}
 	template := model.JobTemplate{UserID: user.ID}
@@ -179,16 +187,34 @@ func (h handler) update(c *gin.Context) {
 			}
 			return
 		}
+		if !h.checkSteps(c, user, input) {
+			return
+		}
 	}
 	input.apply(&template)
 	err := h.database.WithContext(c.Request.Context()).
-		Select("Name", "Description", "Job", "Playbook", "Survey", "Shared", "UpdatedAt").
+		Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Shared", "UpdatedAt").
 		Updates(&template).Error
 	if err != nil {
 		fail(c, "update", err)
 		return
 	}
 	c.JSON(http.StatusOK, toSavedJob(template, user))
+}
+
+// checkSteps answers the request if a rollout names jobs that it can't run. What only shows with the
+// answers to the survey is checked when it starts.
+func (h handler) checkSteps(c *gin.Context, user model.AuthUser, input Input) bool {
+	problem, err := runs.CheckSteps(c.Request.Context(), h.database, user, input.Steps)
+	if err != nil {
+		fail(c, "check the steps of", err)
+		return false
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	return true
 }
 
 // remove deletes a saved job.
@@ -256,6 +282,10 @@ func (h handler) resolve(c *gin.Context) {
 		return
 	case err != nil:
 		fail(c, "load", err)
+		return
+	}
+	if len(template.Steps) > 0 {
+		httputil.NewError(c, http.StatusBadRequest, "A rollout has no single command. Start it through /api/v1/runs.")
 		return
 	}
 	command, playbook, problem := survey.Apply(template, input.Answers)
@@ -336,6 +366,10 @@ func (input Input) validate() string {
 		return "The name can't be longer than 255 characters."
 	case survey.Validate(input.Survey) != "":
 		return survey.Validate(input.Survey)
+	case len(input.Steps) > 0 && input.Playbook != nil:
+		return "A saved job is either a playbook or a rollout."
+	case len(input.Steps) > 0:
+		return runs.ValidateSteps(input.Steps)
 	case input.Playbook != nil:
 		return runs.ValidatePlaybook(*input.Playbook)
 	case !slices.Contains([]string{"local", "runner", "ssh", "wheel"}, command.Client):
@@ -353,7 +387,8 @@ func (input Input) apply(template *model.JobTemplate) {
 	template.Description = input.Description
 	template.Shared = input.Shared
 	template.Job, template.Playbook, template.Survey = input.Command, input.Playbook, input.Survey
-	if input.Playbook != nil {
+	template.Steps = input.Steps
+	if input.Playbook != nil || len(input.Steps) > 0 {
 		template.Job = model.JobCommand{}
 	}
 }
@@ -368,12 +403,16 @@ func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
 	if template.Survey == nil {
 		template.Survey = []model.SurveyQuestion{}
 	}
+	if template.Steps == nil {
+		template.Steps = []model.RolloutStep{}
+	}
 	return SavedJob{
 		ID:          template.ID,
 		Name:        template.Name,
 		Description: template.Description,
 		Command:     template.Job,
 		Playbook:    template.Playbook,
+		Steps:       template.Steps,
 		Survey:      template.Survey,
 		Shared:      template.Shared,
 		Owner:       template.User.Username,

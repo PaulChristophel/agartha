@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -18,9 +18,9 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import { startRun } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSchedules } from 'src/hooks/schedules/useSchedules.ts';
+import { startRun, useRolloutRuns } from 'src/hooks/runs/useRuns.ts';
 import {
   useSavedJobs,
   type SavedJob,
@@ -41,12 +41,26 @@ import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
 import type { Answers } from '../survey/survey.ts';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
+import RolloutDialog from '../rollouts/RolloutDialog.tsx';
+import HistoryDialog from '../schedules/HistoryDialog.tsx';
 import ScheduleDialog from '../schedules/ScheduleDialog.tsx';
 
 const code = { fontFamily: 'monospace', fontSize: 14, overflowWrap: 'anywhere' } as const;
 
-/** Describes a job in one line: a command, or a playbook with where it runs. */
-function describeJob({ command, playbook }: SavedJob, names: Map<number, string>): string {
+/** Describes a job in one line: a command, a playbook with where it runs, or the steps of a rollout. */
+function describeJob(
+  { command, playbook, steps }: SavedJob,
+  names: Map<number, string>,
+  jobs: SavedJob[]
+): string {
+  if (steps?.length) {
+    return steps
+      .map(({ job_id, tgt }) => {
+        const name = jobs.find(({ id }) => id === job_id)?.name ?? `Job ${job_id}`;
+        return tgt ? `${name} on ${tgt}` : name;
+      })
+      .join(' → ');
+  }
   if (!playbook) return formatCommandLine(command);
   return [
     `${names.get(playbook.playbook_id) ?? `Playbook ${playbook.playbook_id}`},`,
@@ -57,7 +71,15 @@ function describeJob({ command, playbook }: SavedJob, names: Map<number, string>
   ].join(' ');
 }
 
+const isRollout = ({ steps }: SavedJob) => Boolean(steps?.length);
+
+const RolloutHistory: React.FC<{ job: SavedJob; onClose: () => void }> = ({ job, onClose }) => {
+  const { data, error } = useRolloutRuns(job.id);
+  return <HistoryDialog name={job.name} runs={data} error={error} onClose={onClose} />;
+};
+
 const SavedJobsView: React.FC = () => {
+  const navigate = useNavigate();
   const { data: jobs = [], error, isPending } = useSavedJobs();
   const deleteJob = useDeleteSavedJob();
   const { results, run, clear } = useRunner();
@@ -67,9 +89,14 @@ const SavedJobsView: React.FC = () => {
   const playbookRun = useMutation({
     mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
       startRun({ saved_job_id: id, answers }),
+    onSuccess: (run) => {
+      if (run.steps?.length) navigate(`/rollout/${run.id}`);
+    },
   });
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<SavedJob | 'new' | null>(null);
+  const [rollout, setRollout] = useState<{ job?: SavedJob; copy?: boolean } | null>(null);
+  const [history, setHistory] = useState<SavedJob | null>(null);
   const [running, setRunning] = useState<SavedJob | null>(null);
   const [copying, setCopying] = useState<SavedJob | null>(null);
   const [scheduling, setScheduling] = useState<SavedJob | null>(null);
@@ -79,7 +106,7 @@ const SavedJobsView: React.FC = () => {
   const names = new Map(playbooks.map(({ id, name }) => [id, name]));
   const isScheduled = (job: SavedJob) => schedules.some(({ job_id }) => job_id === job.id);
   const rows = jobs
-    .map((job) => ({ job, line: describeJob(job, names) }))
+    .map((job) => ({ job, line: describeJob(job, names, jobs) }))
     .filter(({ job, line }) =>
       [job.name, job.description, job.owner, line].some((text) =>
         text.toLowerCase().includes(wanted)
@@ -90,9 +117,12 @@ const SavedJobsView: React.FC = () => {
     <Stack spacing={2}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Saved jobs</Typography>
-        <Button variant="contained" onClick={() => setEditing('new')}>
-          New job
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button onClick={() => setRollout({})}>New rollout</Button>
+          <Button variant="contained" onClick={() => setEditing('new')}>
+            New job
+          </Button>
+        </Stack>
       </Stack>
       <TextField
         size="small"
@@ -134,41 +164,58 @@ const SavedJobsView: React.FC = () => {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={job.playbook ? { overflowWrap: 'anywhere' } : code}>
+                  <TableCell
+                    sx={job.playbook || isRollout(job) ? { overflowWrap: 'anywhere' } : code}
+                  >
                     {line}
                   </TableCell>
                   <TableCell>
                     {job.owner}
                     {job.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    {isRollout(job) && <Chip size="small" label="Rollout" sx={{ ml: 1 }} />}
                     {isScheduled(job) && <Chip size="small" label="Scheduled" sx={{ ml: 1 }} />}
                   </TableCell>
                   <TableCell>
                     <Button size="small" onClick={() => setRunning(job)}>
                       Run
                     </Button>
-                    <Button
-                      size="small"
-                      component={Link}
-                      to={
-                        job.playbook
-                          ? `/playbook/${job.playbook.playbook_id}?${job.playbook.version ? `version=${job.playbook.version}&` : ''}job=${job.id}`
-                          : runPath(job.command)
-                      }
-                    >
-                      {job.playbook ? 'Open' : 'Open in Run'}
-                    </Button>
+                    {isRollout(job) ? (
+                      <Button size="small" onClick={() => setHistory(job)}>
+                        Runs
+                      </Button>
+                    ) : (
+                      <Button
+                        size="small"
+                        component={Link}
+                        to={
+                          job.playbook
+                            ? `/playbook/${job.playbook.playbook_id}?${job.playbook.version ? `version=${job.playbook.version}&` : ''}job=${job.id}`
+                            : runPath(job.command)
+                        }
+                      >
+                        {job.playbook ? 'Open' : 'Open in Run'}
+                      </Button>
+                    )}
                     {job.owner === username ? (
                       <Button size="small" onClick={() => setScheduling(job)}>
                         Schedule…
                       </Button>
                     ) : (
-                      <Button size="small" onClick={() => setCopying(job)}>
+                      <Button
+                        size="small"
+                        onClick={() =>
+                          isRollout(job) ? setRollout({ job, copy: true }) : setCopying(job)
+                        }
+                      >
                         Copy
                       </Button>
                     )}
                     {job.editable && (
                       <>
-                        <Button size="small" onClick={() => setEditing(job)}>
+                        <Button
+                          size="small"
+                          onClick={() => (isRollout(job) ? setRollout({ job }) : setEditing(job))}
+                        >
                           Edit
                         </Button>
                         <Button size="small" color="error" onClick={() => setDeleting(job)}>
@@ -184,11 +231,14 @@ const SavedJobsView: React.FC = () => {
         </TableContainer>
       )}
       <OutputView results={results} onClear={clear} onRun={(command) => void run(command)} />
-      <RunOutcome
-        isPending={playbookRun.isPending}
-        error={playbookRun.error}
-        run={playbookRun.data}
-      />
+      {/* A rollout has a page of its own. */}
+      {!playbookRun.data?.steps?.length && (
+        <RunOutcome
+          isPending={playbookRun.isPending}
+          error={playbookRun.error}
+          run={playbookRun.data}
+        />
+      )}
 
       {editing && (
         <SaveJobDialog
@@ -196,6 +246,8 @@ const SavedJobsView: React.FC = () => {
           onClose={() => setEditing(null)}
         />
       )}
+      {rollout && <RolloutDialog {...rollout} onClose={() => setRollout(null)} />}
+      {history && <RolloutHistory job={history} onClose={() => setHistory(null)} />}
       {copying && <SaveJobDialog copy job={copying} onClose={() => setCopying(null)} />}
       {scheduling && <ScheduleDialog jobId={scheduling.id} onClose={() => setScheduling(null)} />}
       {running && (
@@ -203,10 +255,12 @@ const SavedJobsView: React.FC = () => {
           job={running}
           onClose={() => setRunning(null)}
           onRunCommand={(command) => void run(command)}
-          onRunPlaybook={(answers) => playbookRun.mutate({ id: running.id, answers })}
+          onStart={(answers) => playbookRun.mutate({ id: running.id, answers })}
         >
-          {running.playbook ? (
-            <Typography sx={{ overflowWrap: 'anywhere' }}>{describeJob(running, names)}</Typography>
+          {running.playbook || isRollout(running) ? (
+            <Typography sx={{ overflowWrap: 'anywhere' }}>
+              {describeJob(running, names, jobs)}
+            </Typography>
           ) : (
             <Box component="code" sx={code}>
               {formatCommandLine(running.command)}

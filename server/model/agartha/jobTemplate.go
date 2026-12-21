@@ -41,6 +41,20 @@ type PlaybookJob struct {
 	Credentials []uint `json:"credentials"`
 }
 
+// RolloutStep runs another saved job once the step before it succeeded on all minions.
+type RolloutStep struct {
+	JobID uint `json:"job_id" example:"3"`
+	// Answers answer the survey of the job. The survey of the rollout wins for the same variables.
+	Answers map[string]any `json:"answers" swaggertype:"object"`
+	// Tgt replaces the target of the job, if it is set.
+	Tgt     string `json:"tgt" example:"web1"`
+	TgtType string `json:"tgtType" example:"glob"`
+	// Wait is how many minutes pass between the end of the step before and this one.
+	Wait int `json:"wait" example:"30"`
+	// TimeLimit is how many minutes the step may take before it counts as failed.
+	TimeLimit int `json:"time_limit" example:"60"`
+}
+
 // JobTemplate is a saved job. Only its owner can see it unless it is shared.
 type JobTemplate struct {
 	ID          uint       `gorm:"primaryKey;autoIncrement:true"`
@@ -49,6 +63,8 @@ type JobTemplate struct {
 	Job         JobCommand `gorm:"type:jsonb;not null;serializer:json"`
 	// Playbook is set if the job runs a playbook. Then Job is empty.
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	// Steps are set if the job is a rollout. Then Job and Playbook are empty.
+	Steps []RolloutStep `gorm:"type:jsonb;serializer:json"`
 	// Survey asks for values when the job runs.
 	Survey    []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
 	UserID    uint             `gorm:"not null;index"`

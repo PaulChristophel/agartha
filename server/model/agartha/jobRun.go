@@ -30,6 +30,16 @@ type JobRun struct {
 	OnMaster bool `gorm:"not null;default:false"`
 	// Playbook is what ran, with the survey answered, so that it can run again.
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	// Command is set for the steps of a rollout that run a command.
+	Command *JobCommand `gorm:"type:jsonb;serializer:json"`
+	// SavedJobID is the saved job that a rollout came from. The job may be gone.
+	SavedJobID *uint `gorm:"index"`
+	// Steps are set for a rollout. Each of them becomes a run of its own, which has the rollout as
+	// its parent.
+	Steps    []RunStep `gorm:"type:jsonb;serializer:json"`
+	ParentID *uint     `gorm:"uniqueIndex:idx_job_runs_step"`
+	Parent   *JobRun   `gorm:"foreignKey:ParentID;references:ID;constraint:OnDelete:CASCADE"`
+	Step     int       `gorm:"not null;default:0;uniqueIndex:idx_job_runs_step"`
 	// Secrets is the folder of the run's credentials on its minions, which is removed at the end.
 	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
@@ -49,6 +59,17 @@ type JobRun struct {
 
 func (JobRun) TableName() string {
 	return "job_runs"
+}
+
+// RunStep is a step of a rollout as it runs, with the surveys answered.
+type RunStep struct {
+	Name     string       `json:"name" example:"Update web servers"`
+	Command  JobCommand   `json:"command"`
+	Playbook *PlaybookJob `json:"playbook"`
+	// Wait is how many minutes pass after the step before.
+	Wait int `json:"wait" example:"30"`
+	// TimeLimit is how many minutes the step may take.
+	TimeLimit int `json:"time_limit" example:"60"`
 }
 
 // RunProblem is what went wrong on a minion.

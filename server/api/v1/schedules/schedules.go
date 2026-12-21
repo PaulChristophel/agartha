@@ -464,6 +464,18 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 			return false
 		}
 	}
+	if len(job.Steps) > 0 {
+		// The run checks this again, because the jobs can change later.
+		_, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, input.Answers, true)
+		if err != nil {
+			fail(c, "check the rollout of", err)
+			return false
+		}
+		if problem != "" {
+			httputil.NewError(c, http.StatusBadRequest, "The rollout can't run: "+problem)
+			return false
+		}
+	}
 	if _, problem := survey.Resolve(job.Survey, input.Answers); problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, "The survey of the job: "+problem)
 		return false

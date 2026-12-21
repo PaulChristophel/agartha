@@ -21,7 +21,8 @@ interface RunJobDialogProps {
   /** Describes what runs. */
   children: React.ReactNode;
   onRunCommand: (command: RunCommand) => void;
-  onRunPlaybook: (answers: Answers) => void;
+  /** Runs a playbook or a rollout, which the server starts itself. */
+  onStart: (answers: Answers) => void;
   onClose: () => void;
 }
 
@@ -30,7 +31,7 @@ const RunJobDialog: React.FC<RunJobDialogProps> = ({
   job,
   children,
   onRunCommand,
-  onRunPlaybook,
+  onStart,
   onClose,
 }) => {
   const questions = job.survey ?? [];
@@ -48,8 +49,8 @@ const RunJobDialog: React.FC<RunJobDialogProps> = ({
 
   const confirm = () => {
     const given = answered(answers);
-    if (job.playbook) {
-      onRunPlaybook(given);
+    if (job.playbook || job.steps?.length) {
+      onStart(given);
       onClose();
     } else if (questions.length === 0) {
       onRunCommand(job.command);
