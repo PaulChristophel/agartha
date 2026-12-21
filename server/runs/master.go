@@ -111,7 +111,8 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		requirements = []playbooks.Requirement{}
 	}
 	input := map[string]any{
-		"check": job.Check, "tags": job.Tags, "skip-tags": job.SkipTags, "variables": variables,
+		"check": job.Check, "diff": job.Check || job.Diff, "forks": job.Forks, "verbosity": job.Verbosity,
+		"tags": job.Tags, "skip-tags": job.SkipTags, "variables": variables,
 		"inventory":    masterInventory(minions, sortedGroups(job.Groups)),
 		"requirements": requirements,
 		"entry":        "playbook.yml", "content": playbook.Content, "archive": nil,

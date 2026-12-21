@@ -4,6 +4,7 @@ package runs
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +52,13 @@ type Run struct {
 	WaitingSince *time.Time       `json:"waiting_since"`
 	Approvals    []model.Approval `json:"approvals"`
 	// Trigger is what a webhook told, if one started the run: commit, repository, and branch or tag.
-	Trigger    map[string]string `json:"trigger"`
-	CreatedAt  time.Time         `json:"created_at"`
-	FinishedAt *time.Time        `json:"finished_at"`
+	Trigger map[string]string `json:"trigger"`
+	// StartedBy is the user whose rights the run has.
+	StartedBy string `json:"started_by"`
+	// Manageable tells whether the caller may approve the steps of a rollout and stop it.
+	Manageable bool       `json:"manageable"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at"`
 }
 
 // Step is a step of a rollout.
@@ -102,11 +107,12 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 // list retrieves the latest runs.
 //
 //	@Summary		List runs.
-//	@Description	Returns the latest 50 jobs that Agartha started for the caller. Superusers see the runs of any schedule or job.
+//	@Description	Returns the latest 50 jobs that Agartha started for the caller. With a saved job, it returns the runs of everyone if the caller owns the job or has it through a team. Superusers see the runs of any schedule or job. The names of minions that the caller can't read are left out of the runs of others.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
-//	@Param			saved_job_id	query		int		false	"Only the runs of this rollout"
+//	@Param			saved_job_id	query		int		false	"Only the runs of this saved job"
+//	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give"
 //	@Param			jid				query		string	false	"Only the run of this Salt job"
 //	@Success		200				{array}		Run
 //	@Failure		400				{object}	httputil.HTTPError400
@@ -120,7 +126,7 @@ func (h handler) list(c *gin.Context) {
 	if !ok {
 		return
 	}
-	query := h.database.WithContext(c.Request.Context()).Order("id DESC").Limit(maxListed)
+	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC").Limit(maxListed)
 	schedule := c.Query("schedule_id")
 	if schedule != "" {
 		id, err := strconv.ParseUint(schedule, 10, 63)
@@ -146,7 +152,17 @@ func (h handler) list(c *gin.Context) {
 		// The steps of a rollout show with it.
 		query = query.Where("parent_id IS NULL")
 	}
-	if (schedule == "" && jid == "") || !user.IsSuperuser {
+	waiting := c.Query("waiting") == "true"
+	if waiting {
+		query = query.Where("state = ? AND waiting_since IS NOT NULL", model.RunRunning)
+	}
+	switch {
+	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting):
+	case waiting:
+		query = query.Where(h.reachable(user, model.RoleEdit))
+	case job != "":
+		query = query.Where(h.reachable(user, model.RoleUse, model.RoleEdit))
+	default:
 		query = query.Where("user_id = ?", user.ID)
 	}
 	var stored []model.JobRun
@@ -154,17 +170,58 @@ func (h handler) list(c *gin.Context) {
 		fail(c, "list", err)
 		return
 	}
-	listed := make([]Run, len(stored))
-	for i, run := range stored {
-		listed[i] = ToRun(run)
+	listed, err := h.show(c, user, stored)
+	if err != nil {
+		fail(c, "list", err)
+		return
 	}
 	c.JSON(http.StatusOK, listed)
+}
+
+// reachable is the condition for the runs of a user, and those of saved jobs that the user owns or
+// has through a team with one of the roles.
+func (h handler) reachable(user model.AuthUser, roles ...string) *gorm.DB {
+	jobs := h.database.Model(&model.JobTemplate{}).Select("id").Where(teams.Held(model.SharedJob, user.ID, roles...))
+	return h.database.Where("user_id = ?", user.ID).Or("saved_job_id IN (?)", jobs)
+}
+
+// show returns runs as the user may see them.
+func (h handler) show(c *gin.Context, user model.AuthUser, stored []model.JobRun) ([]Run, error) {
+	ids := []uint{}
+	for _, run := range stored {
+		if run.UserID != user.ID && run.SavedJobID != nil && !user.IsSuperuser {
+			ids = append(ids, *run.SavedJobID)
+		}
+	}
+	var held []uint
+	if len(ids) > 0 {
+		err := h.database.WithContext(c.Request.Context()).Model(&model.JobTemplate{}).
+			Where("id IN ?", ids).Where(teams.Held(model.SharedJob, user.ID, model.RoleEdit)).Pluck("id", &held).Error
+		if err != nil {
+			return nil, err
+		}
+	}
+	shown := make([]Run, len(stored))
+	for i, run := range stored {
+		shown[i] = ToRun(run)
+		shown[i].Manageable = user.IsSuperuser || run.UserID == user.ID || (run.SavedJobID != nil && slices.Contains(held, *run.SavedJobID))
+		if run.UserID != user.ID {
+			shown[i].hideMinions(saltaccess.From(c))
+		}
+	}
+	return shown, nil
+}
+
+// hideMinions leaves out the minions whose jobs the user can't read.
+func (r *Run) hideMinions(scope saltaccess.Scope) {
+	r.Minions = slices.DeleteFunc(slices.Clone(r.Minions), func(id string) bool { return !scope.SeesJobsOf(id) })
+	r.Problems = slices.DeleteFunc(slices.Clone(r.Problems), func(problem model.RunProblem) bool { return !scope.SeesJobsOf(problem.Minion) })
 }
 
 // detail retrieves a run.
 //
 //	@Summary		Get a run.
-//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead.
+//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead. Besides whoever started it, the owner of its saved job and the teams that the job is shared with can see it.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
@@ -176,11 +233,16 @@ func (h handler) list(c *gin.Context) {
 //	@Router			/api/v1/runs/{id} [get]
 //	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
-	_, run, ok := h.find(c)
+	user, run, ok := h.find(c, model.RoleUse, model.RoleEdit)
 	if !ok {
 		return
 	}
-	shown := ToRun(run)
+	found, err := h.show(c, user, []model.JobRun{run})
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	shown := found[0]
 	if len(run.Steps) > 0 {
 		var steps []model.JobRun
 		if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
@@ -190,6 +252,9 @@ func (h handler) detail(c *gin.Context) {
 		for _, step := range steps {
 			if step.Step < len(shown.Steps) {
 				started := ToRun(step)
+				if step.UserID != user.ID {
+					started.hideMinions(saltaccess.From(c))
+				}
 				shown.Steps[step.Step].Run = &started
 			}
 		}
@@ -200,7 +265,7 @@ func (h handler) detail(c *gin.Context) {
 // stopRollout ends a rollout before its next step.
 //
 //	@Summary		Stop a rollout.
-//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on.
+//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. Whoever may approve its steps can do that.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
@@ -212,7 +277,7 @@ func (h handler) detail(c *gin.Context) {
 //	@Router			/api/v1/runs/{id}/stop [post]
 //	@Security		Bearer
 func (h handler) stopRollout(c *gin.Context) {
-	user, run, ok := h.find(c)
+	user, run, ok := h.find(c, model.RoleEdit)
 	if !ok {
 		return
 	}
@@ -227,7 +292,7 @@ func (h handler) stopRollout(c *gin.Context) {
 // approve lets a rollout go on.
 //
 //	@Summary		Approve a step of a rollout.
-//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, and superusers.
+//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers. The step runs with the rights of whoever started the rollout.
 //	@Tags			Runs
 //	@Accept			json
 //	@Param			id			path	int			true	"Run ID"
@@ -242,7 +307,7 @@ func (h handler) stopRollout(c *gin.Context) {
 //	@Router			/api/v1/runs/{id}/approve [post]
 //	@Security		Bearer
 func (h handler) approve(c *gin.Context) {
-	user, run, ok := h.find(c)
+	user, run, ok := h.find(c, model.RoleEdit)
 	if !ok {
 		return
 	}
@@ -263,8 +328,9 @@ func (h handler) approve(c *gin.Context) {
 	}
 }
 
-// find loads the requested run. Superusers find those of others too, as in the lists.
-func (h handler) find(c *gin.Context) (model.AuthUser, model.JobRun, bool) {
+// find loads the requested run. Superusers find those of others too, and so does who has the saved
+// job of the run through a team with one of the roles.
+func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.JobRun, bool) {
 	var run model.JobRun
 	user, ok := currentUser(c)
 	if !ok {
@@ -272,9 +338,9 @@ func (h handler) find(c *gin.Context) (model.AuthUser, model.JobRun, bool) {
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
-		query := h.database.WithContext(c.Request.Context())
+		query := h.database.WithContext(c.Request.Context()).Preload("User")
 		if !user.IsSuperuser {
-			query = query.Where("user_id = ?", user.ID)
+			query = query.Where(h.reachable(user, roles...))
 		}
 		err = query.First(&run, id).Error
 	} else {
@@ -391,6 +457,9 @@ func (h handler) create(c *gin.Context) {
 	}
 	record := audit.From(c)
 	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
+	if input.SavedJobID != 0 {
+		job.SavedJobID = &input.SavedJobID
+	}
 	if input.Playbook != nil {
 		record.Describe("%s", runs.Summary(input.Name, *input.Playbook))
 	} else {
@@ -409,7 +478,10 @@ func (h handler) create(c *gin.Context) {
 		fail(c, "start", err)
 		return
 	}
-	c.JSON(http.StatusAccepted, ToRun(run))
+	run.User = user
+	shown := ToRun(run)
+	shown.Manageable = true
+	c.JSON(http.StatusAccepted, shown)
 }
 
 func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any, start runs.Start) {
@@ -435,7 +507,10 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 		fail(c, "start", err)
 		return
 	}
-	c.JSON(http.StatusAccepted, ToRun(run))
+	run.User = user
+	shown := ToRun(run)
+	shown.Manageable = true
+	c.JSON(http.StatusAccepted, shown)
 }
 
 // stop ends a playbook that runs on the Salt master.
@@ -489,7 +564,7 @@ func ToRun(run model.JobRun) Run {
 	shown := Run{
 		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook,
 		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
-		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt,
+		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt, StartedBy: run.User.Username,
 	}
 	if shown.Minions == nil {
 		shown.Minions = []string{}

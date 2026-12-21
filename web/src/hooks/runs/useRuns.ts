@@ -19,6 +19,12 @@ export interface PlaybookJob {
   tags: string;
   skipTags: string;
   check: boolean;
+  /** Shows what changed in files. Checks always do that. */
+  diff?: boolean;
+  /** How many minions a run from the master works on at once. 0 is Ansible’s default. */
+  forks?: number;
+  /** How many times a run from the master gets the option -v. */
+  verbosity?: number;
   /** IDs of the credentials that Ansible gets. */
   credentials?: number[];
 }
@@ -47,6 +53,10 @@ export interface Run {
   approvals?: { step: number; by: string; at: string }[];
   /** What a webhook told, if one started the run. */
   trigger?: Record<string, string> | null;
+  /** The user whose rights the run has. */
+  started_by?: string;
+  /** Whether the caller may approve the steps of a rollout and stop it. */
+  manageable?: boolean;
 }
 
 export interface RunStep {
@@ -135,8 +145,17 @@ export function useApproveStep() {
   });
 }
 
-/** The latest runs of a rollout. */
-export const useRolloutRuns = (job: number) =>
+/** Rollouts of anyone that wait for an approval that the user can give. */
+export const useWaitingRuns = () =>
+  useQuery({
+    queryKey: queryKeys.runs.waiting(),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Run[]>(URL, { params: { waiting: true }, signal })).data,
+    refetchInterval: 30_000,
+  });
+
+/** The latest runs of a saved job, of everyone who shares it. */
+export const useSavedJobRuns = (job: number) =>
   useQuery({
     queryKey: queryKeys.runs.ofJob(job),
     queryFn: async ({ signal }) =>

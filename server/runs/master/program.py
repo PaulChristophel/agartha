@@ -213,7 +213,15 @@ try:
         arguments += ["--private-key", secrets["key"]]
     arguments += ["--" + name + "=" + job[name] for name in ("tags", "skip-tags") if job[name]]
     if job["check"]:
-        arguments += ["--check", "--diff"]
+        arguments += ["--check"]
+    if job["diff"]:
+        arguments += ["--diff"]
+    if job["forks"]:
+        arguments += ["--forks", str(job["forks"])]
+    if job["verbosity"]:
+        # The standard output must stay JSON.
+        os.environ["ANSIBLE_VERBOSE_TO_STDERR"] = "1"
+        arguments += ["-" + "v" * job["verbosity"]]
     status, _ = run(["ansible-playbook", *arguments, job["entry"]])
 except Stopped:
     end_current()

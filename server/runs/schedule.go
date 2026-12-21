@@ -121,7 +121,7 @@ func (s *Service) claim(tx *gorm.DB, schedule model.JobSchedule) (model.JobRun, 
 
 func newRun(schedule model.JobSchedule, name string) model.JobRun {
 	return model.JobRun{
-		UserID: schedule.UserID, ScheduleID: &schedule.ID, Name: name, State: model.RunStarting,
+		UserID: schedule.UserID, ScheduleID: &schedule.ID, SavedJobID: &schedule.JobID, Name: name, State: model.RunStarting,
 		Minions: []string{}, Problems: []model.RunProblem{},
 		Deadline: time.Now().Add(time.Duration(schedule.TimeLimit) * time.Minute),
 	}

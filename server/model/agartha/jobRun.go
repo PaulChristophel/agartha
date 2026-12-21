@@ -32,7 +32,8 @@ type JobRun struct {
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
 	// Command is set for the steps of a rollout that run a command.
 	Command *JobCommand `gorm:"type:jsonb;serializer:json"`
-	// SavedJobID is the saved job that a rollout came from. The job may be gone.
+	// SavedJobID is the saved job that the run came from, if any. Who has the job through a team can
+	// see the run. The job may be gone.
 	SavedJobID *uint `gorm:"index"`
 	// Steps are set for a rollout. Each of them becomes a run of its own, which has the rollout as
 	// its parent.

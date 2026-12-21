@@ -163,7 +163,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s%s", input.Name, sharing.Note)
-	input.apply(&template)
+	input.Apply(&template)
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("User", "EditedBy").Create(&template).Error; err != nil {
 			return err
@@ -217,7 +217,7 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	old := contents(template)
-	input.apply(&template)
+	input.Apply(&template)
 	switch {
 	case template.UserID == user.ID:
 		template.EditedByID, template.EditedBy = nil, nil
@@ -449,14 +449,15 @@ func bindInput(c *gin.Context) (Input, bool) {
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	input.Description = strings.TrimSpace(input.Description)
-	if message := input.validate(); message != "" {
+	if message := input.Validate(); message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return input, false
 	}
 	return input, true
 }
 
-func (input Input) validate() string {
+// Validate returns what is wrong with a saved job, or an empty text. It doesn't look at what it names.
+func (input Input) Validate() string {
 	command := input.Command
 	targeted := command.Client == "local" || command.Client == "ssh"
 	switch {
@@ -482,7 +483,8 @@ func (input Input) validate() string {
 	return ""
 }
 
-func (input Input) apply(template *model.JobTemplate) {
+// Apply puts everything but the teams into a stored job.
+func (input Input) Apply(template *model.JobTemplate) {
 	template.Name = input.Name
 	template.Description = input.Description
 	template.Shared = input.Shared

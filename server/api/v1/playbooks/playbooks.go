@@ -509,21 +509,28 @@ func bindInput(c *gin.Context) (Input, bool) {
 		httputil.NewError(c, http.StatusBadRequest, "The playbook is too large or the request is not valid JSON.")
 		return input, false
 	}
-	input.Name = strings.TrimSpace(input.Name)
-	input.Description = strings.TrimSpace(input.Description)
-	if input.Name == "" {
-		httputil.NewError(c, http.StatusBadRequest, "A name is required.")
-		return input, false
-	}
-	if utf8.RuneCountInString(input.Name) > 255 {
-		httputil.NewError(c, http.StatusBadRequest, "The name can't be longer than 255 characters.")
-		return input, false
-	}
-	if err := input.normalize(); err != nil {
-		httputil.NewError(c, http.StatusBadRequest, sentence(err))
+	if problem := input.Validate(); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
 		return input, false
 	}
 	return input, true
+}
+
+// Validate returns what is wrong with the playbook, or an empty text. It trims the texts and brings
+// the archive of a project into the form in which it is stored.
+func (input *Input) Validate() string {
+	input.Name = strings.TrimSpace(input.Name)
+	input.Description = strings.TrimSpace(input.Description)
+	if input.Name == "" {
+		return "A name is required."
+	}
+	if utf8.RuneCountInString(input.Name) > 255 {
+		return "The name can't be longer than 255 characters."
+	}
+	if err := input.normalize(); err != nil {
+		return sentence(err)
+	}
+	return ""
 }
 
 // normalize checks the playbook and, for a project, stores its archive in a uniform way.

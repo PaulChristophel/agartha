@@ -94,7 +94,12 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
           Approved by {approval.by}, {formatTime(approval.at)}
         </Typography>
       )}
-      {asks && (
+      {asks && !rollout.manageable && (
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          {rollout.started_by} can approve it, and so can teams that may edit the saved job.
+        </Typography>
+      )}
+      {asks && rollout.manageable && (
         <Button
           variant="contained"
           sx={{ mt: 1 }}
@@ -147,7 +152,7 @@ const RolloutView: React.FC = () => {
           <Typography variant="h4" sx={{ overflowWrap: 'anywhere' }}>
             {rollout.name}
           </Typography>
-          {isActive(rollout) && (
+          {isActive(rollout) && rollout.manageable && (
             <Button color="error" onClick={() => setStopping(true)}>
               Stop
             </Button>
@@ -157,6 +162,7 @@ const RolloutView: React.FC = () => {
           <RunState state={rollout.state} />
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             Started {formatTime(rollout.created_at)}
+            {rollout.started_by && ` by ${rollout.started_by}`}
             {rollout.finished_at && `, ended ${formatTime(rollout.finished_at)}`}
             {rollout.trigger && `, after ${describeTrigger(rollout.trigger)}`}
           </Typography>

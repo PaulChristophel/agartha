@@ -225,7 +225,10 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		options["skip_tags"] = job.SkipTags
 	}
 	if job.Check {
-		options["check"], options["diff"] = true, true
+		options["check"] = true
+	}
+	if job.Check || job.Diff {
+		options["diff"] = true
 	}
 	started, err := salt.Start(ctx, onMinions(ready, "ansible.playbooks", []any{file}, options))
 	if err == nil && started.JID == "" {

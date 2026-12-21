@@ -27,10 +27,12 @@ interface HistoryDialogProps {
   name: string;
   runs?: Run[];
   error: unknown;
+  /** Tells which runs are missing here. */
+  note?: string;
   onClose: () => void;
 }
 
-const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, onClose }) => (
+const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, note, onClose }) => (
   <Dialog open fullWidth maxWidth="lg" onClose={onClose}>
     <DialogTitle>Runs of {name}</DialogTitle>
     <DialogContent>
@@ -42,6 +44,7 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, onClos
           <TableHead>
             <TableRow>
               <TableCell>Started</TableCell>
+              <TableCell>By</TableCell>
               <TableCell>Result</TableCell>
               <TableCell>Job</TableCell>
               <TableCell>Details</TableCell>
@@ -51,6 +54,7 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, onClos
             {runs.map((run) => (
               <TableRow key={run.id}>
                 <TableCell>{formatTime(run.created_at)}</TableCell>
+                <TableCell>{run.started_by}</TableCell>
                 <TableCell>
                   <RunState state={run.state} />
                 </TableCell>
@@ -81,7 +85,7 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, onClos
         </Table>
       )}
       <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
-        The latest 50 runs. They are kept for 90 days.
+        The latest 50 runs. They are kept for 90 days. {note}
       </Typography>
     </DialogContent>
     <DialogActions>

@@ -57,6 +57,8 @@ var actions = map[string]string{
 	"PUT /api/v1/inventories/:id":    "inventory.update",
 	"DELETE /api/v1/inventories/:id": "inventory.delete",
 
+	"POST /api/v1/import": "import.run",
+
 	// Filling in a survey runs nothing.
 	"POST /api/v1/saved_jobs/:id/resolve": "",
 

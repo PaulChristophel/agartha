@@ -31,6 +31,7 @@ import { runPath } from '../run/form.ts';
 import { command } from '../playbooks/salt.ts';
 import InventoryDialog from './InventoryDialog.tsx';
 import SharingChips from '../teams/SharingChips.tsx';
+import TransferButtons from '../transfer/TransferButtons.tsx';
 
 const InventoriesView: React.FC = () => {
   const { data: inventories = [], error, isPending } = useInventories();
@@ -48,9 +49,12 @@ const InventoriesView: React.FC = () => {
     <Stack spacing={2}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Inventories</Typography>
-        <Button variant="contained" onClick={() => setEditing({})}>
-          New inventory
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <TransferButtons />
+          <Button variant="contained" onClick={() => setEditing({})}>
+            New inventory
+          </Button>
+        </Stack>
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Named groups of minions for commands, playbooks and rollouts. Jobs that use an inventory

@@ -314,6 +314,21 @@ func currentUser(c *gin.Context) (model.AuthUser, bool) {
 	return user, ok
 }
 
+// Validate trims the texts and returns what is wrong with the inventory, or an empty text.
+func (input *Input) Validate() string {
+	input.Name, input.Tgt = strings.TrimSpace(input.Name), strings.TrimSpace(input.Tgt)
+	input.Description = strings.TrimSpace(input.Description)
+	switch {
+	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
+		return "A name with at most 255 characters is required."
+	case input.Tgt == "":
+		return "A target is required."
+	case !runs.SaltTarget(input.TgtType):
+		return "The target type is not known."
+	}
+	return ""
+}
+
 // bind reads an inventory from the request into the stored one.
 func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (teams.Sharing, bool) {
 	var input Input
@@ -323,17 +338,7 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 		httputil.NewError(c, http.StatusBadRequest, "The inventory is not valid JSON or is larger than 1 MB.")
 		return sharing, false
 	}
-	input.Name, input.Tgt = strings.TrimSpace(input.Name), strings.TrimSpace(input.Tgt)
-	message := ""
-	switch {
-	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
-		message = "A name with at most 255 characters is required."
-	case input.Tgt == "":
-		message = "A target is required."
-	case !runs.SaltTarget(input.TgtType):
-		message = "The target type is not known."
-	}
-	if message != "" {
+	if message := input.Validate(); message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return sharing, false
 	}
@@ -342,7 +347,7 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 		return sharing, false
 	}
 	audit.From(c).Describe("%s: %s %s%s", input.Name, input.TgtType, input.Tgt, sharing.Note)
-	inventory.Name, inventory.Description = input.Name, strings.TrimSpace(input.Description)
+	inventory.Name, inventory.Description = input.Name, input.Description
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
 	return sharing, true
 }

@@ -21,6 +21,7 @@ import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SharingChips from '../teams/SharingChips.tsx';
+import TransferButtons from '../transfer/TransferButtons.tsx';
 
 const PlaybooksView: React.FC = () => {
   const { data: playbooks = [], error, isPending } = usePlaybooks();
@@ -35,9 +36,12 @@ const PlaybooksView: React.FC = () => {
     <Stack spacing={2}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Ansible playbooks</Typography>
-        <Button variant="contained" component={Link} to="/playbook/new">
-          New playbook
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <TransferButtons />
+          <Button variant="contained" component={Link} to="/playbook/new">
+            New playbook
+          </Button>
+        </Stack>
       </Stack>
       <TextField
         size="small"
