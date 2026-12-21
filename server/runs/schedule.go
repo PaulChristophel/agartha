@@ -39,7 +39,7 @@ func Next(expression, zone string, after time.Time) (time.Time, error) {
 	if strings.Contains(expression, "=") {
 		return time.Time{}, errors.New("the cron expression is not valid")
 	}
-	schedule, err := cronParser.Parse(expression)
+	schedule, err := cronParser.Parse(sundays(expression))
 	if err != nil {
 		return time.Time{}, errors.New("the cron expression is not valid")
 	}
@@ -48,6 +48,24 @@ func Next(expression, zone string, after time.Time) (time.Time, error) {
 		return next, errors.New("the cron expression never comes up")
 	}
 	return next, nil
+}
+
+// sundays writes the weekday 7 as 0, because cron takes both for Sunday and the parser only 0.
+func sundays(expression string) string {
+	fields := strings.Fields(expression)
+	if len(fields) != 5 {
+		return expression
+	}
+	days := strings.Split(fields[4], ",")
+	for i, day := range days {
+		if from, ok := strings.CutSuffix(day, "-7"); ok && from != "7" {
+			days[i] = from + "-6,0"
+		} else if day == "7" {
+			days[i] = "0"
+		}
+	}
+	fields[4] = strings.Join(days, ",")
+	return strings.Join(fields, " ")
 }
 
 // startDue starts the jobs whose time has come.

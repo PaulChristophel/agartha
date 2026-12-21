@@ -2,6 +2,7 @@ package inventories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -267,9 +268,25 @@ func (s *Syncer) update(ctx context.Context, source model.InventorySource) (*con
 // sameSource finds the source only if it is still the same.
 func sameSource(tx *gorm.DB, source model.InventorySource) *gorm.DB {
 	return tx.Model(&model.InventorySource{}).Where(
+		"host_key = ? AND credential_id IS NOT DISTINCT FROM ? AND "+sameList("credentials")+" AND "+sameList("keep"),
+		source.HostKey, source.CredentialID, listOf(source.Credentials), listOf(source.Keep),
+	).Where(
 		"inventory_id = ? AND url = ? AND ref = ? AND file = ? AND keep_key_files = ? AND config = ? AND runner = ? AND user_id = ?",
 		source.InventoryID, source.URL, source.Ref, source.File, source.KeepKeyFiles, source.Config, source.Runner, source.UserID,
 	)
+}
+
+// sameList compares a column with a list. Nothing is the same as an empty list.
+func sameList(column string) string {
+	return "COALESCE(NULLIF(" + column + ", 'null'), '[]') = CAST(? AS jsonb)"
+}
+
+func listOf[T any](values []T) string {
+	encoded, err := json.Marshal(values)
+	if err != nil || len(values) == 0 {
+		return "[]"
+	}
+	return string(encoded)
 }
 
 // store keeps the trusted SSH keys of the devices, and reports whether anything else changed.
