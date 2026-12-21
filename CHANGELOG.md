@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.45.0](https://github.com/PaulChristophel/agartha/compare/v0.44.0...v0.45.0) (2026-12-21)
+
+
+### Features
+
+* follow Git repositories and keep Ansible groups in inventories ([44639e5](https://github.com/PaulChristophel/agartha/commit/44639e539e561dbc6acd84273fd9bfa30c67009d))
+* follow Git repositories and keep Ansible groups in inventories ([d037311](https://github.com/PaulChristophel/agartha/commit/d0373119af403c150b5ed165a02fb2cbdcbb80bf))
+
 ## [0.44.0](https://github.com/PaulChristophel/agartha/compare/v0.43.1...v0.44.0) (2026-12-21)
 
 
