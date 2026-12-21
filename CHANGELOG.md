@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.41.0](https://github.com/PaulChristophel/agartha/compare/v0.40.0...v0.41.0) (2026-12-21)
+
+
+### Features
+
+* add saved inventories ([26e4e78](https://github.com/PaulChristophel/agartha/commit/26e4e7890de1b7a01e1cde6f3248266b82bbdd9d))
+* add saved inventories, teams and roles ([08fd6c5](https://github.com/PaulChristophel/agartha/commit/08fd6c5184d800117abe7d827793cd0d7322864f))
+* add teams and roles ([871b0e6](https://github.com/PaulChristophel/agartha/commit/871b0e6a47050d91c7fc479f8a852a8961223349))
+
 ## [0.40.0](https://github.com/PaulChristophel/agartha/compare/v0.39.0...v0.40.0) (2026-12-21)
 
 
