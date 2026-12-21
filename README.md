@@ -288,6 +288,8 @@ Authenticated, active users can request a Salt eauth token. Salt authorizes comm
 
 Local authentication validates passwords stored in `auth_user`; the former demonstration credentials are not accepted. LDAP identities are taken from the authenticated directory entry, and CAS identities are taken from a successful CAS service-validation assertion.
 
+After `auth.max_failed_sign_ins` wrong passwords (5 by default) for a local or LDAP name, further attempts have to wait: one more is allowed each minute, and the count fades. Nobody is locked out for good, sessions and API tokens keep working, and the attempts are in the audit log. Set `http.trusted_proxies` if a proxy is in front of Agartha. Then someone who guesses passwords from one address doesn't keep the owner of the name from signing in from another, and addresses that try many names have to wait too. Each server counts on its own and forgets at a restart.
+
 ### What users can read
 
 Agartha shows users the minions that their Salt permissions let them run something on:

@@ -54,6 +54,11 @@ type HTTPError406 struct {
 	Message string `json:"message" example:"Not Acceptable"`
 }
 
+type HTTPError429 struct {
+	Code    int    `json:"code" example:"429"`
+	Message string `json:"message" example:"Too Many Requests"`
+}
+
 type HTTPError413 struct {
 	Code    int    `json:"code" example:"413"`
 	Message string `json:"message" example:"Request Entity Too Large"`

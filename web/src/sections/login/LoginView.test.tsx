@@ -1,9 +1,11 @@
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { ApiError } from 'src/api/client.ts';
 import { sessionStore } from 'src/api/session.ts';
 
 import LoginView from './LoginView.tsx';
@@ -57,6 +59,24 @@ describe('LoginView', () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
+
+  it('explains that there were too many failed sign-ins', async () => {
+    const message = 'Too many failed sign-ins. Wait a minute, then try again.';
+    mocks.login.mockRejectedValue(
+      new ApiError(
+        new AxiosError('failed', undefined, undefined, undefined, {
+          status: 429,
+          data: { message },
+        } as AxiosResponse)
+      )
+    );
+    const user = userEvent.setup();
+    renderLogin();
+    await user.type(screen.getByLabelText('Username'), 'alice');
+    await user.type(screen.getByLabelText('Password'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Login' }));
+    expect(await screen.findByText(message)).toBeVisible();
+  });
 
   it('creates the session and redirects after a successful login', async () => {
     const user = userEvent.setup();

@@ -63,8 +63,11 @@ func authLocal(username, password string) (userData, error) {
 		  AND password = crypt(?, password)
 		LIMIT 1
 	`, username, password).Scan(&user)
-	if result.Error != nil || result.RowsAffected != 1 {
-		return userData{}, errors.New("invalid local credentials")
+	if result.Error != nil {
+		return userData{}, fmt.Errorf("failed to check the local credentials: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return userData{}, fmt.Errorf("invalid local credentials: %w", errWrongPassword)
 	}
 
 	return userData{
@@ -160,6 +163,9 @@ func authLDAP(username, password string) (userData, error) {
 	// First bind with the user credentials to authenticate
 	log.Debug("binding to ldap server", zap.String("server", ldapOptions.Server), zap.String("user", userData.UserPrincipalName))
 	err = l.Bind(userData.UserPrincipalName, password)
+	if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+		return userData, fmt.Errorf("failed to bind: %w: %w", errWrongPassword, err)
+	}
 	if err != nil {
 		return userData, fmt.Errorf("failed to bind: %w", err)
 	}

@@ -23,6 +23,7 @@ var ldapOptions config.LDAPOptions
 var casOptions config.CASOptions
 var oidcOptions config.OIDCOptions
 var singleLogout bool
+var signInLimit *limiter
 var enabledMethods = map[string]struct{}{}
 var casHTTPClient = &http.Client{Timeout: 10 * time.Second}
 var ldapDialURL = func(server string) (ldapConnection, error) {
@@ -43,6 +44,12 @@ func SetOptions(secret []byte, methods []string, ldap config.LDAPOptions, cas co
 	for _, method := range methods {
 		enabledMethods[method] = struct{}{}
 	}
+}
+
+// SetSignInLimit sets how many wrong passwords are allowed at once. Zero allows any number.
+// The addresses of users are only known for sure behind a trusted proxy.
+func SetSignInLimit(most int, addressesKnown bool) {
+	signInLimit = newLimiter(most, addressesKnown)
 }
 
 // SetSSOOptions configures OpenID Connect and what signing out ends.

@@ -102,6 +102,7 @@ func GetMethod(c *gin.Context) {
 //	@Failure		400			{object}	httputil.HTTPError400
 //	@Failure		401			{object}	httputil.HTTPError401
 //	@Failure		403			{object}	httputil.HTTPError403
+//	@Failure		429			{object}	httputil.HTTPError429
 //	@Failure		500			{object}	httputil.HTTPError500
 //	@router			/auth/token [post]
 func RetrieveToken(c *gin.Context) {
@@ -118,7 +119,15 @@ func RetrieveToken(c *gin.Context) {
 	}
 
 	record.SetSignIn(creds.Username, creds.Method)
+	attempt, wait := signInLimit.begin(creds.Username, creds.Method, c.ClientIP())
+	if wait > 0 {
+		record.Fail("too many failed sign-ins")
+		c.Header("Retry-After", strconv.Itoa(inSeconds(wait)))
+		httputil.NewError(c, http.StatusTooManyRequests, "Too many failed sign-ins. Wait a minute, then try again.")
+		return
+	}
 	userData, err := auth(creds, c)
+	attempt.end(err)
 	if err != nil {
 		record.Fail(failureReason(err))
 		sugar.Errorf("Error authenticating user %s: %+v", creds.Username, err)

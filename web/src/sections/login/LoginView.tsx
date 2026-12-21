@@ -22,7 +22,10 @@ import { useRouter } from 'src/routes/hooks';
 
 import useFetchAndStoreSaltAuth from 'src/hooks/auth/useFetchAndStoreSaltAuth.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 import { bgGradient } from 'src/theme/css';
+import { isApiError } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { sessionStore } from 'src/api/session.ts';
 import { login, getSession, getAuthMethods } from 'src/api/auth.ts';
@@ -108,7 +111,11 @@ const LoginView: React.FC = () => {
       await openSession();
     } catch (err) {
       console.error('Login error:', err);
-      setLoginError('Unable to sign in. Check your credentials and try again.');
+      setLoginError(
+        isApiError(err) && err.status === 429
+          ? errorMessage(err)
+          : 'Unable to sign in. Check your credentials and try again.'
+      );
     }
   };
 
