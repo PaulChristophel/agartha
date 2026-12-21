@@ -82,11 +82,22 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+### Webhooks
+
+A schedule can start its job after a push or a new tag in Git instead of at a time. Choose **After a push or tag in Git** under **Repeat**. After saving, Agartha shows an address and a secret for the Git server. GitHub, GitLab, Gitea and Forgejo work.
+
+- The Git server must be able to send `POST` requests to `/hooks/` on Agartha. Requests without the right secret are refused.
+- A pattern can limit the branches or tags, such as `main` or `release/*`.
+- Answers to the job's survey can use `{{ commit }}`, `{{ branch }}`, `{{ tag }}` and `{{ repository }}`. Webhooks whose names have characters that a shell could act on are refused.
+- The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed.
+- Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
+
 ### Rollouts
 
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.
 
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
+- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and superusers. Time limits pause meanwhile, and a rollout that nobody approves ends after 7 days. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
 - The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.

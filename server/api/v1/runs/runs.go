@@ -45,9 +45,14 @@ type Run struct {
 	Message           string             `json:"message"`
 	NotificationError string             `json:"notification_error"`
 	// Steps are set for a rollout. They have a run once they started.
-	Steps      []Step     `json:"steps"`
-	CreatedAt  time.Time  `json:"created_at"`
-	FinishedAt *time.Time `json:"finished_at"`
+	Steps []Step `json:"steps"`
+	// WaitingSince is set while a rollout needs an approval to go on.
+	WaitingSince *time.Time       `json:"waiting_since"`
+	Approvals    []model.Approval `json:"approvals"`
+	// Trigger is what a webhook told, if one started the run: commit, repository, and branch or tag.
+	Trigger    map[string]string `json:"trigger"`
+	CreatedAt  time.Time         `json:"created_at"`
+	FinishedAt *time.Time        `json:"finished_at"`
 }
 
 // Step is a step of a rollout.
@@ -64,6 +69,12 @@ type Input struct {
 	Playbook   *model.PlaybookJob `json:"playbook"`
 
 	command model.JobCommand
+}
+
+// Approval names the step that may start.
+type Approval struct {
+	// Step is counted from 0.
+	Step int `json:"step" example:"1"`
 }
 
 // Stopped tells whether there was something to stop.
@@ -83,6 +94,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.POST("/runs", h.create)
 	rg.GET("/runs/:id", h.detail)
 	rg.POST("/runs/:id/stop", h.stopRollout)
+	rg.POST("/runs/:id/approve", h.approve)
 	rg.POST("/runs/master/:run/stop", h.stop)
 }
 
@@ -209,6 +221,45 @@ func (h handler) stopRollout(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, Stopped{Stopping: h.service.StopRollout(run, user.Username)})
+}
+
+// approve lets a rollout go on.
+//
+//	@Summary		Approve a step of a rollout.
+//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, and superusers.
+//	@Tags			Runs
+//	@Accept			json
+//	@Param			id			path	int			true	"Run ID"
+//	@Param			approval	body	Approval	true	"The step"
+//	@Success		204
+//	@Failure		400	{object}	httputil.HTTPError400
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		409	{object}	httputil.HTTPError
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/runs/{id}/approve [post]
+//	@Security		Bearer
+func (h handler) approve(c *gin.Context) {
+	user, run, ok := h.find(c)
+	if !ok {
+		return
+	}
+	var input Approval
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The approval is not valid JSON.")
+		return
+	}
+	audit.From(c).Describe("%s, step %d", run.Name, input.Step+1)
+	err := h.service.Approve(c.Request.Context(), run.ID, input.Step, user.Username)
+	switch {
+	case errors.Is(err, runs.ErrNotWaiting):
+		httputil.NewError(c, http.StatusConflict, sentence(err))
+	case err != nil:
+		fail(c, "approve", err)
+	default:
+		c.Status(http.StatusNoContent)
+	}
 }
 
 // find loads the requested run. Superusers find those of others too, as in the lists.
@@ -431,6 +482,13 @@ func ToRun(run model.JobRun) Run {
 	}
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
+	}
+	if run.State == model.RunRunning {
+		shown.WaitingSince = run.WaitingSince
+	}
+	shown.Approvals, shown.Trigger = run.Approvals, run.Trigger
+	if shown.Approvals == nil {
+		shown.Approvals = []model.Approval{}
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {

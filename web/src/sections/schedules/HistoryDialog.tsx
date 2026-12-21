@@ -21,6 +21,7 @@ import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import RunState from './RunState.tsx';
+import { describeTrigger } from './timing.ts';
 
 interface HistoryDialogProps {
   name: string;
@@ -60,6 +61,8 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, onClos
                   )}
                 </TableCell>
                 <TableCell sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
+                  {run.trigger && <div>After {describeTrigger(run.trigger)}</div>}
+                  {run.waiting_since && <div>Waits for an approval</div>}
                   {run.message && <div>{run.message}</div>}
                   {run.problems.map(({ minion, message }) => (
                     <div key={`${minion} ${message}`}>

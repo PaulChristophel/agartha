@@ -40,6 +40,11 @@ type JobRun struct {
 	ParentID *uint     `gorm:"uniqueIndex:idx_job_runs_step"`
 	Parent   *JobRun   `gorm:"foreignKey:ParentID;references:ID;constraint:OnDelete:CASCADE"`
 	Step     int       `gorm:"not null;default:0;uniqueIndex:idx_job_runs_step"`
+	// Trigger holds what a webhook told, if one started the run.
+	Trigger map[string]string `gorm:"type:jsonb;serializer:json"`
+	// WaitingSince is set while a rollout needs an approval to go on.
+	WaitingSince *time.Time `gorm:"type:timestamp with time zone"`
+	Approvals    []Approval `gorm:"type:jsonb;serializer:json"`
 	// Secrets is the folder of the run's credentials on its minions, which is removed at the end.
 	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
@@ -68,8 +73,17 @@ type RunStep struct {
 	Playbook *PlaybookJob `json:"playbook"`
 	// Wait is how many minutes pass after the step before.
 	Wait int `json:"wait" example:"30"`
+	// Approval tells that someone has to let the step start.
+	Approval bool `json:"approval"`
 	// TimeLimit is how many minutes the step may take.
 	TimeLimit int `json:"time_limit" example:"60"`
+}
+
+// Approval tells who let a rollout go on with a step, counted from 0.
+type Approval struct {
+	Step int       `json:"step"`
+	By   string    `json:"by"`
+	At   time.Time `json:"at"`
 }
 
 // RunProblem is what went wrong on a minion.

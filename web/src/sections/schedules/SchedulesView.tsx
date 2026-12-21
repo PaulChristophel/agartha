@@ -30,9 +30,9 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import RunState from './RunState.tsx';
-import { describeTiming } from './timing.ts';
 import HistoryDialog from './HistoryDialog.tsx';
 import ScheduleDialog from './ScheduleDialog.tsx';
+import { describeTiming, describeWebhook } from './timing.ts';
 
 const ScheduleHistory: React.FC<{ schedule: Schedule; onClose: () => void }> = ({
   schedule,
@@ -92,15 +92,23 @@ const SchedulesView: React.FC = () => {
                   <TableRow key={schedule.id}>
                     <TableCell sx={{ overflowWrap: 'anywhere' }}>{schedule.job_name}</TableCell>
                     <TableCell>
-                      {describeTiming(schedule.cron, schedule.run_at, schedule.time_zone)}
+                      {schedule.webhook
+                        ? describeWebhook(schedule.webhook)
+                        : describeTiming(schedule.cron, schedule.run_at, schedule.time_zone)}
                       <Typography variant="caption" component="div" color="textSecondary">
-                        {schedule.time_zone}
+                        {schedule.webhook ? 'Webhook' : schedule.time_zone}
                       </Typography>
                     </TableCell>
                     <TableCell>
                       {schedule.next_run && formatTime(schedule.next_run)}
+                      {schedule.webhook && schedule.enabled && 'With the next webhook'}
                       {!schedule.next_run &&
-                        (schedule.cron || !last ? <Chip size="small" label="Paused" /> : 'Done')}
+                        !(schedule.webhook && schedule.enabled) &&
+                        (schedule.cron || schedule.webhook || !last ? (
+                          <Chip size="small" label="Paused" />
+                        ) : (
+                          'Done'
+                        ))}
                     </TableCell>
                     <TableCell>
                       {last ? (
@@ -145,7 +153,7 @@ const SchedulesView: React.FC = () => {
                           Pause
                         </Button>
                       )}
-                      {!schedule.enabled && schedule.own && schedule.cron && (
+                      {!schedule.enabled && schedule.own && (schedule.cron || schedule.webhook) && (
                         <Button
                           size="small"
                           disabled={enable.isPending}
@@ -185,6 +193,8 @@ const SchedulesView: React.FC = () => {
         >
           <Typography>
             The job starts right away and notifies the same people. The schedule stays as it is.
+            {running.webhook &&
+              ' Without a webhook, answers such as {{ commit }} are empty; to use real ones, let the Git server send the last webhook again.'}
           </Typography>
         </ConfirmDialog>
       )}

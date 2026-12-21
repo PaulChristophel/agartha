@@ -14,8 +14,15 @@ import (
 // Declare the variable for the database
 var DB *gorm.DB
 
+// databaseConfig names the columns in queries instead of using SELECT *. Connection poolers such as
+// PgBouncer keep prepared queries after Agartha restarts, and PostgreSQL refuses those with SELECT *
+// once an update has added a column.
+func databaseConfig() *gorm.Config {
+	return &gorm.Config{QueryFields: true}
+}
+
 var openDatabase = func(dsn string) (*gorm.DB, error) {
-	return gorm.Open(postgres.Open(dsn))
+	return gorm.Open(postgres.Open(dsn), databaseConfig())
 }
 
 var retryDelay = time.Sleep

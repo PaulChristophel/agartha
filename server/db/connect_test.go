@@ -7,6 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/PaulChristophel/agartha/server/config"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -112,4 +113,17 @@ func TestReadyPingsDatabase(t *testing.T) {
 	require.NoError(t, Ready(t.Context()))
 	require.NoError(t, sqlDB.Close())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestQueriesNameTheirColumns(t *testing.T) {
+	sqlDB, _, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	options := databaseConfig()
+	options.DryRun, options.DisableAutomaticPing = true, true
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), options)
+	require.NoError(t, err)
+	query := database.Find(&[]model.JobRun{}).Statement.SQL.String()
+	require.NotContains(t, query, "*")
+	require.Contains(t, query, `"job_runs"."steps"`)
 }

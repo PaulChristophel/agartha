@@ -42,6 +42,11 @@ export interface Run {
   finished_at: string | null;
   /** The steps of a rollout. Other jobs have none. */
   steps?: RunStep[];
+  /** Set while a rollout needs an approval to go on. */
+  waiting_since?: string | null;
+  approvals?: { step: number; by: string; at: string }[];
+  /** What a webhook told, if one started the run. */
+  trigger?: Record<string, string> | null;
 }
 
 export interface RunStep {
@@ -51,6 +56,8 @@ export interface RunStep {
   playbook: PlaybookJob | null;
   /** Minutes to wait after the step before. */
   wait: number;
+  /** Whether someone has to let it start. */
+  approval?: boolean;
   time_limit: number;
   /** Missing until the step starts. */
   run: Run | null;
@@ -114,6 +121,16 @@ export function useStopRollout() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => apiClient.post(`${URL}/${id}/stop`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all() }),
+  });
+}
+
+/** Lets a rollout start a step, counted from 0. */
+export function useApproveStep() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, step }: { id: number; step: number }) =>
+      apiClient.post(`${URL}/${id}/approve`, { step }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all() }),
   });
 }

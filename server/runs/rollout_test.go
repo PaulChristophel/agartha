@@ -39,6 +39,37 @@ func TestDecide(t *testing.T) {
 	require.Equal(t, model.RunSucceeded, decide(rollout, step(1, model.RunSucceeded, ago(0)), now).state)
 }
 
+func TestDecideAsksForApproval(t *testing.T) {
+	now := time.Now()
+	ago := func(age time.Duration) *time.Time {
+		at := now.Add(-age)
+		return &at
+	}
+	rollout := model.JobRun{Deadline: now.Add(time.Hour), Steps: []model.RunStep{{Name: "Canary"}, {Name: "All", Wait: 30, Approval: true}}}
+	first := &model.JobRun{Name: "Canary", State: model.RunSucceeded, FinishedAt: ago(29 * time.Minute)}
+	require.Equal(t, decision{}, decide(rollout, first, now), "the wait comes first")
+	first.FinishedAt = ago(31 * time.Minute)
+	require.Equal(t, decision{step: 1, ask: true}, decide(rollout, first, now))
+
+	rollout.WaitingSince = ago(time.Hour)
+	require.Equal(t, decision{}, decide(rollout, first, now), "asks once")
+	rollout.Deadline = now.Add(-time.Minute)
+	require.Equal(t, decision{}, decide(rollout, first, now), "the time limit pauses")
+	rollout.WaitingSince = ago(8 * 24 * time.Hour)
+	require.Equal(t, "Nobody approved step 2 of 2 within 7 days.", decide(rollout, first, now).message)
+
+	rollout.WaitingSince, rollout.Deadline = nil, now.Add(time.Hour)
+	rollout.Approvals = []model.Approval{{Step: 1, By: "me"}}
+	require.Equal(t, decision{step: 1, start: true}, decide(rollout, first, now))
+}
+
+func TestAnswersOfWebhooks(t *testing.T) {
+	answers := map[string]any{"version": "{{ tag }}", "note": "{{commit}} by {{ author }}", "count": 2}
+	require.Equal(t, map[string]any{"version": "v1", "note": "abc by {{ author }}", "count": 2}, Answers(answers, map[string]string{"tag": "v1", "commit": "abc"}))
+	require.Equal(t, map[string]any{"version": "", "note": " by {{ author }}", "count": 2}, Answers(answers, nil))
+	require.Equal(t, map[string]any{}, Answers(nil, nil))
+}
+
 func TestNewStepEndsWithTheRollout(t *testing.T) {
 	soon := time.Now().Add(time.Minute)
 	rollout := model.JobRun{ID: 5, UserID: 7, Deadline: soon, Steps: []model.RunStep{{Name: "All", TimeLimit: 60, Command: model.JobCommand{Fun: "test.ping"}}}}

@@ -33,6 +33,7 @@ const ACTIONS: Record<string, string> = {
   'rollout.run': 'Start rollout',
   'rollout.step': 'Run rollout step',
   'rollout.stop': 'Stop rollout',
+  'rollout.approve': 'Approve rollout step',
   'schedule.create': 'Create schedule',
   'schedule.update': 'Change schedule',
   'schedule.delete': 'Delete schedule',

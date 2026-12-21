@@ -392,6 +392,7 @@ func (s *Service) tell(run model.JobRun) {
 		}
 		return
 	}
+	// Someone has to act on an approval, so it counts as much as a failure.
 	if schedule.Notify == model.NotifyNever || (schedule.Notify == model.NotifyFailure && run.State == model.RunSucceeded) {
 		return
 	}
@@ -419,6 +420,11 @@ func describe(run model.JobRun) notify.Message {
 	}
 	if run.JID != "" {
 		message.Path = "/job/" + run.JID
+	}
+	if run.State == model.RunRunning && run.WaitingSince != nil {
+		message.Event, message.Title = "approval", run.Name+" waits for your approval"
+		message.Lines = []string{"The rollout goes on with the next step once you approve it."}
+		return message
 	}
 	switch run.State {
 	case model.RunSucceeded:

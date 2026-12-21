@@ -92,6 +92,8 @@ describe('SchedulesView', () => {
     expect(mocks.put).toHaveBeenCalledWith('/api/v1/schedules/3', {
       ...{ job_id, cron, run_at, time_zone, time_limit, notify, channels },
       enabled: false,
+      webhook: null,
+      new_secret: false,
       answers: {},
     });
   });
@@ -110,5 +112,38 @@ describe('SchedulesView', () => {
     expect(await screen.findByText(/wasn’t running at the time/)).toBeInTheDocument();
     expect(screen.getByText(/web1: Down\./)).toBeInTheDocument();
     expect(screen.getByText(/Not everyone was notified\. Ops: status 404/)).toBeInTheDocument();
+  });
+
+  it('shows the address and secret of a new webhook', async () => {
+    const user = userEvent.setup();
+    const webhook = { event: 'push', pattern: 'main', path: '/hooks/abc' };
+    mocks.post.mockResolvedValue({
+      data: { ...schedule, webhook: { ...webhook, secret: 'the-secret' } },
+    });
+    await show([{ ...schedule, id: 4, cron: '', next_run: null, webhook }]);
+    expect(screen.getByText('After a push to main')).toBeVisible();
+    expect(screen.queryByText('Paused')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'New schedule' }));
+    await user.click(await screen.findByRole('combobox', { name: /Saved job/ }));
+    await user.click(await screen.findByRole('option', { name: 'Update' }));
+    await user.click(screen.getByRole('combobox', { name: 'Repeat' }));
+    await user.click(screen.getByRole('option', { name: 'After a push or tag in Git' }));
+    await user.type(screen.getByRole('textbox', { name: /Branches/ }), 'main');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByDisplayValue('the-secret')).toBeVisible();
+    expect(screen.getByDisplayValue(`${window.location.origin}/hooks/abc`)).toBeVisible();
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/schedules',
+      expect.objectContaining({
+        cron: '',
+        run_at: null,
+        enabled: true,
+        webhook: { event: 'push', pattern: 'main' },
+      })
+    );
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

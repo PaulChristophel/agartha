@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	runsapi "github.com/PaulChristophel/agartha/server/api/v1/runs"
@@ -17,6 +18,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/survey"
+	"github.com/PaulChristophel/agartha/server/webhooks"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -47,6 +49,8 @@ type Schedule struct {
 	Answers map[string]any `json:"answers" swaggertype:"object"`
 	// LastRun is empty if the schedule has never run.
 	LastRun *runsapi.Run `json:"last_run"`
+	// Webhook is set if a Git server starts the job.
+	Webhook *Webhook `json:"webhook"`
 }
 
 // Input is what a client sends to create or replace a schedule.
@@ -62,8 +66,21 @@ type Input struct {
 	TimeLimit int      `json:"time_limit" example:"60"`
 	Notify    string   `json:"notify" enums:"never,failure,always"`
 	Channels  []string `json:"channels"`
-	// Answers answer the survey of the job. Unanswered questions get their defaults at each run.
+	// Webhook replaces the times. It starts the job when a Git server tells about a push or tag.
+	Webhook *model.Webhook `json:"webhook"`
+	// NewSecret gives an existing webhook another address and secret. The old ones stop working.
+	NewSecret bool `json:"new_secret"`
+	// Answers answer the survey of the job. Unanswered questions get their defaults at each run. With
+	// a webhook, commit, branch, tag and repository in double braces stand for what it told.
 	Answers map[string]any `json:"answers" swaggertype:"object"`
+}
+
+// Webhook tells where a Git server sends its webhooks.
+type Webhook struct {
+	model.Webhook
+	Path string `json:"path" example:"/hooks/0123456789abcdef0123456789abcdef"`
+	// Secret is only there right after it was made.
+	Secret string `json:"secret,omitempty"`
 }
 
 // Switch turns a schedule on or off.
@@ -77,14 +94,16 @@ type Test struct {
 }
 
 type handler struct {
+	// key is what the secrets of webhooks are made from.
+	key      []byte
 	database *gorm.DB
 	service  *runs.Service
 	notifier *notify.Notifier
 }
 
 // AddRoutes registers the schedules with the caller's Salt authorization middleware.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service, notifier *notify.Notifier) {
-	h := handler{database: database, service: service, notifier: notifier}
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service, notifier *notify.Notifier, key []byte) {
+	h := handler{key: key, database: database, service: service, notifier: notifier}
 	rg.GET("/schedules", h.list)
 	rg.POST("/schedules", h.create)
 	rg.PUT("/schedules/:id", h.update)
@@ -177,7 +196,7 @@ func (h handler) create(c *gin.Context) {
 		fail(c, "create", err)
 		return
 	}
-	c.JSON(http.StatusCreated, toSchedule(schedule, user))
+	c.JSON(http.StatusCreated, h.withSecret(toSchedule(schedule, user), schedule, nil))
 }
 
 // update replaces a schedule.
@@ -199,17 +218,18 @@ func (h handler) create(c *gin.Context) {
 //	@Security		Bearer
 func (h handler) update(c *gin.Context) {
 	user, schedule, ok := h.findOwn(c)
+	before := schedule.WebhookID
 	if !ok || !h.bind(c, user, &schedule) {
 		return
 	}
 	err := h.database.WithContext(c.Request.Context()).Model(&schedule).
-		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "Answers", "UpdatedAt").
+		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "Answers", "Webhook", "WebhookID", "UpdatedAt").
 		Updates(&schedule).Error
 	if err != nil {
 		fail(c, "update", err)
 		return
 	}
-	c.JSON(http.StatusOK, toSchedule(schedule, user))
+	c.JSON(http.StatusOK, h.withSecret(toSchedule(schedule, user), schedule, before))
 }
 
 // enable pauses or resumes a schedule.
@@ -419,8 +439,12 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 	known := append([]string{}, schedule.Channels...)
 	message := ""
 	switch {
-	case (input.Cron == "") == (input.RunAt == nil):
-		message = "Either a cron expression or a time is required."
+	case input.Webhook != nil && (input.Cron != "" || input.RunAt != nil):
+		message = "A schedule with a webhook has no times."
+	case input.Webhook != nil && webhooks.Validate(*input.Webhook) != "":
+		message = webhooks.Validate(*input.Webhook)
+	case input.Webhook == nil && (input.Cron == "") == (input.RunAt == nil):
+		message = "Either a cron expression, a time or a webhook is required."
 	case len(input.Cron) > 255 || len(input.TimeZone) > 64:
 		message = "The cron expression or the time zone is too long."
 	case input.TimeLimit < 1 || input.TimeLimit > maxTimeLimit:
@@ -464,9 +488,16 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 			return false
 		}
 	}
+	tried := input.Answers
+	if input.Webhook != nil {
+		// The values look like those that a webhook will bring.
+		tried = runs.Answers(input.Answers, map[string]string{
+			"commit": strings.Repeat("0", 40), "branch": "main", "tag": "v1.0.0", "repository": "team/project",
+		})
+	}
 	if len(job.Steps) > 0 {
 		// The run checks this again, because the jobs can change later.
-		_, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, input.Answers, true)
+		_, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, tried, true)
 		if err != nil {
 			fail(c, "check the rollout of", err)
 			return false
@@ -476,7 +507,7 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 			return false
 		}
 	}
-	if _, problem := survey.Resolve(job.Survey, input.Answers); problem != "" {
+	if _, problem := survey.Resolve(job.Survey, tried); problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, "The survey of the job: "+problem)
 		return false
 	}
@@ -489,6 +520,17 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		input.Channels = []string{}
 	}
 	schedule.JobID, schedule.Job = job.ID, job
+	schedule.Webhook = input.Webhook
+	if input.Webhook == nil {
+		schedule.WebhookID = nil
+	} else if schedule.WebhookID == nil || input.NewSecret {
+		id, err := webhooks.NewID()
+		if err != nil {
+			fail(c, "create the webhook of", err)
+			return false
+		}
+		schedule.WebhookID = &id
+	}
 	schedule.Cron, schedule.RunAt, schedule.TimeZone = input.Cron, input.RunAt, input.TimeZone
 	schedule.Enabled, schedule.TimeLimit = input.Enabled, input.TimeLimit
 	schedule.Notify, schedule.Channels = input.Notify, input.Channels
@@ -509,11 +551,11 @@ func plan(schedule *model.JobSchedule) string {
 			return "There is no next run: " + err.Error() + "."
 		}
 		next = &due
-	} else if schedule.Enabled && !next.After(now) {
+	} else if schedule.Webhook == nil && schedule.Enabled && !next.After(now) {
 		return "The time to run is in the past."
 	}
 	schedule.NextRun = nil
-	if schedule.Enabled {
+	if schedule.Enabled && schedule.Webhook == nil {
 		schedule.NextRun = next
 	}
 	return ""
@@ -527,11 +569,22 @@ func toSchedule(schedule model.JobSchedule, user model.AuthUser) Schedule {
 		Enabled: schedule.Enabled, NextRun: schedule.NextRun, TimeLimit: schedule.TimeLimit,
 		Notify: schedule.Notify, Channels: schedule.Channels, Answers: schedule.Answers,
 	}
+	if schedule.Webhook != nil && schedule.WebhookID != nil {
+		shown.Webhook = &Webhook{Webhook: *schedule.Webhook, Path: WebhookPath + *schedule.WebhookID}
+	}
 	if shown.Answers == nil {
 		shown.Answers = map[string]any{}
 	}
 	if shown.Channels == nil {
 		shown.Channels = []string{}
+	}
+	return shown
+}
+
+// withSecret adds the secret if the webhook is a new one.
+func (h handler) withSecret(shown Schedule, schedule model.JobSchedule, before *string) Schedule {
+	if id := schedule.WebhookID; shown.Webhook != nil && (before == nil || *before != *id) {
+		shown.Webhook.Secret = webhooks.Secret(h.key, *id)
 	}
 	return shown
 }

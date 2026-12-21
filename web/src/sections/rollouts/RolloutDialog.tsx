@@ -174,6 +174,23 @@ const StepFields: React.FC<StepFieldsProps> = ({
             slotProps={{ htmlInput: { min: 1, max: 10_080 } }}
           />
         </Stack>
+        {index > 0 && (
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={step.approval ?? false}
+                onChange={(event) => onChange({ approval: event.target.checked })}
+              />
+            }
+            label="Wait until someone approves this step"
+          />
+        )}
+        {index > 0 && step.approval && (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            Whoever started the rollout can approve it, and superusers. Without an approval, the
+            rollout ends after 7 days.
+          </Typography>
+        )}
       </Stack>
     </Paper>
   );

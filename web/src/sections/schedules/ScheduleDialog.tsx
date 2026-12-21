@@ -5,6 +5,7 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
+import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -12,6 +13,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
@@ -20,6 +22,7 @@ import {
   type Schedule,
   useTestChannel,
   useSaveSchedule,
+  type WebhookInput,
   type ScheduleInput,
 } from 'src/hooks/schedules/useSchedules.ts';
 
@@ -29,6 +32,7 @@ import { useSession } from 'src/api/session.ts';
 
 import { totalMinutes } from '../rollouts/steps.ts';
 import SurveyFields from '../survey/SurveyFields.tsx';
+import WebhookDetails, { CopyField } from './WebhookDetails.tsx';
 import { answered, type Answers, missingAnswer, initialAnswers } from '../survey/survey.ts';
 import {
   WEEKDAYS,
@@ -37,6 +41,7 @@ import {
   writeTiming,
   type Repeat,
   type Timing,
+  webhookAddress,
   browserTimeZone,
 } from './timing.ts';
 
@@ -78,6 +83,10 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const [timing, setTiming] = useState<Timing>(() =>
     schedule ? readTiming(schedule.cron, schedule.run_at, schedule.time_zone) : newTiming
   );
+  const [webhook, setWebhook] = useState<WebhookInput | null>(
+    schedule?.webhook ? { event: schedule.webhook.event, pattern: schedule.webhook.pattern } : null
+  );
+  const [newSecret, setNewSecret] = useState(false);
   const [chosenLimit, setTimeLimit] = useState(schedule ? String(schedule.time_limit) : null);
   const [notify, setNotify] = useState<ScheduleInput['notify']>(schedule?.notify ?? 'never');
   const [chosen, setChosen] = useState(schedule?.channels ?? []);
@@ -92,7 +101,10 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const missing = missingAnswer(questions, shownAnswers);
 
   const change = (value: Partial<Timing>) => setTiming((current) => ({ ...current, ...value }));
-  const { error, ...times } = writeTiming(timing, timeZone);
+  const { error, ...times } = webhook
+    ? { cron: '', run_at: null, error: '' }
+    : writeTiming(timing, timeZone);
+  const created = save.data?.webhook;
   const minutes = Number(timeLimit);
   const limitValid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 10_080;
   // Channels that the administrator removed still show, so that they can be taken out.
@@ -118,7 +130,11 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
           job_id: job,
           time_zone: timeZone,
           // A job that ran once is over, so a new time turns it on again.
-          enabled: timing.repeat === 'once' || (schedule?.enabled ?? true),
+          enabled:
+            (webhook ? !schedule?.webhook : timing.repeat === 'once') ||
+            (schedule?.enabled ?? true),
+          webhook,
+          new_secret: newSecret,
           time_limit: minutes,
           notify,
           channels: chosen,
@@ -130,9 +146,18 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
           ),
         },
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: (saved) => {
+          // A new secret has to be shown first.
+          if (!saved.webhook?.secret) onClose();
+        },
+      }
     );
   };
+
+  if (created?.secret) {
+    return <WebhookDetails path={created.path} secret={created.secret} onClose={onClose} />;
+  }
 
   return (
     <Dialog open fullWidth maxWidth="sm" onClose={onClose}>
@@ -169,16 +194,73 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
             <TextField
               select
               label="Repeat"
-              value={timing.repeat}
-              onChange={(event) => change({ repeat: event.target.value as Repeat })}
+              value={webhook ? 'webhook' : timing.repeat}
+              onChange={(event) => {
+                if (event.target.value === 'webhook') {
+                  setWebhook({ event: 'push', pattern: '' });
+                } else {
+                  setWebhook(null);
+                  change({ repeat: event.target.value as Repeat });
+                }
+              }}
             >
+              <MenuItem value="webhook">After a push or tag in Git</MenuItem>
               {REPEATS.map(([value, label]) => (
                 <MenuItem key={value} value={value}>
                   {label}
                 </MenuItem>
               ))}
             </TextField>
-            {timing.repeat === 'once' && (
+            {webhook && (
+              <>
+                <TextField
+                  select
+                  label="Run after"
+                  value={webhook.event}
+                  onChange={(event) =>
+                    setWebhook({ ...webhook, event: event.target.value as WebhookInput['event'] })
+                  }
+                >
+                  <MenuItem value="push">A push to a branch</MenuItem>
+                  <MenuItem value="tag">A new tag</MenuItem>
+                </TextField>
+                <TextField
+                  label={webhook.event === 'tag' ? 'Tags (optional)' : 'Branches (optional)'}
+                  placeholder={webhook.event === 'tag' ? 'v*' : 'main'}
+                  value={webhook.pattern}
+                  helperText="Empty means all. A * stands for anything except a slash, as in release/*."
+                  onChange={(event) => setWebhook({ ...webhook, pattern: event.target.value })}
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                    htmlInput: { maxLength: 255, style: { fontFamily: 'monospace' } },
+                  }}
+                />
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {questions.length > 0
+                    ? 'The answers above can use {{ commit }}, {{ branch }}, {{ tag }} and {{ repository }} of the webhook.'
+                    : 'To use the commit or branch, let the saved job ask for a value, and answer it here with {{ commit }} or {{ branch }}.'}
+                </Typography>
+                {schedule?.webhook ? (
+                  <>
+                    <CopyField label="Address" value={webhookAddress(schedule.webhook.path)} />
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={newSecret}
+                          onChange={(event) => setNewSecret(event.target.checked)}
+                        />
+                      }
+                      label="Make a new address and secret; the old ones stop working"
+                    />
+                  </>
+                ) : (
+                  <Alert severity="info">
+                    After saving, you get an address and a secret for your Git server.
+                  </Alert>
+                )}
+              </>
+            )}
+            {!webhook && timing.repeat === 'once' && (
               <TextField
                 required
                 label="Run at"
@@ -188,7 +270,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             )}
-            {timing.repeat === 'hourly' && (
+            {!webhook && timing.repeat === 'hourly' && (
               <TextField
                 required
                 label="Minute"
@@ -200,7 +282,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 slotProps={{ htmlInput: { min: 0, max: 59 } }}
               />
             )}
-            {timing.repeat === 'weekly' && (
+            {!webhook && timing.repeat === 'weekly' && (
               <TextField
                 select
                 label="Days"
@@ -219,7 +301,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 ))}
               </TextField>
             )}
-            {timing.repeat === 'monthly' && (
+            {!webhook && timing.repeat === 'monthly' && (
               <TextField
                 required
                 label="Day of the month"
@@ -230,7 +312,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 slotProps={{ htmlInput: { min: 1, max: 31 } }}
               />
             )}
-            {['daily', 'weekly', 'monthly'].includes(timing.repeat) && (
+            {!webhook && ['daily', 'weekly', 'monthly'].includes(timing.repeat) && (
               <TextField
                 required
                 label="Time"
@@ -240,7 +322,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             )}
-            {timing.repeat === 'cron' && (
+            {!webhook && timing.repeat === 'cron' && (
               <TextField
                 required
                 label="Cron expression"
@@ -251,13 +333,15 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                 slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
               />
             )}
-            <Autocomplete
-              disableClearable
-              options={[...new Set(['UTC', timeZone, ...Intl.supportedValuesOf('timeZone')])]}
-              value={timeZone}
-              onChange={(_event, value) => setTimeZone(value)}
-              renderInput={(params) => <TextField {...params} label="Time zone" />}
-            />
+            {!webhook && (
+              <Autocomplete
+                disableClearable
+                options={[...new Set(['UTC', timeZone, ...Intl.supportedValuesOf('timeZone')])]}
+                value={timeZone}
+                onChange={(_event, value) => setTimeZone(value)}
+                renderInput={(params) => <TextField {...params} label="Time zone" />}
+              />
+            )}
             <TextField
               required
               label="Time limit in minutes"

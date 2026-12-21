@@ -18,6 +18,8 @@ export interface RolloutStep {
   tgtType: string;
   /** Minutes between the end of the step before and this one. */
   wait: number;
+  /** Whether someone has to let the step start. */
+  approval?: boolean;
   /** Minutes that the step may take. */
   time_limit: number;
 }

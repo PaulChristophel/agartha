@@ -59,7 +59,8 @@ var actions = map[string]string{
 	"POST /api/v1/runs":                  "playbook.run",
 	"POST /api/v1/runs/master/:run/stop": "playbook.stop",
 
-	"POST /api/v1/runs/:id/stop": "rollout.stop",
+	"POST /api/v1/runs/:id/stop":    "rollout.stop",
+	"POST /api/v1/runs/:id/approve": "rollout.approve",
 
 	"POST /api/v1/schedules":            "schedule.create",
 	"PUT /api/v1/schedules/:id":         "schedule.update",

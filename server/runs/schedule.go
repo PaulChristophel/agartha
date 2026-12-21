@@ -12,6 +12,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 	"github.com/PaulChristophel/agartha/server/survey"
+	"github.com/PaulChristophel/agartha/server/webhooks"
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -126,6 +127,61 @@ func newRun(schedule model.JobSchedule, name string) model.JobRun {
 	}
 }
 
+// Answers fills what a webhook told into the answers of a schedule. Without a webhook, such as when
+// the owner runs the schedule by hand, the placeholders become empty.
+func Answers(answers map[string]any, trigger map[string]string) map[string]any {
+	questions := make([]model.SurveyQuestion, len(webhooks.Names))
+	values := map[string]any{}
+	for i, name := range webhooks.Names {
+		questions[i].Variable = name
+		values[name] = trigger[name]
+	}
+	filled := survey.Command(model.JobCommand{Kwargs: answers}, questions, values).Kwargs
+	if filled == nil {
+		filled = map[string]any{}
+	}
+	return filled
+}
+
+func triggered(run model.JobRun) string {
+	if len(run.Trigger) == 0 {
+		return ""
+	}
+	return ", after " + webhooks.Describe(run.Trigger)
+}
+
+// Trigger runs the job of a schedule after a webhook. If the previous run hasn't finished, the run
+// only shows as missed.
+func (s *Service) Trigger(ctx context.Context, schedule model.JobSchedule, trigger map[string]string) (model.JobRun, error) {
+	run := newRun(schedule, schedule.Job.Name)
+	run.Trigger = trigger
+	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Two webhooks at the same time must not both find nothing running.
+		var locked model.JobSchedule
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, schedule.ID).Error; err != nil {
+			return err
+		}
+		var unfinished int64
+		if err := tx.Model(&model.JobRun{}).Where("schedule_id = ? AND state IN ?", schedule.ID, active).Count(&unfinished).Error; err != nil {
+			return err
+		}
+		if unfinished > 0 {
+			now := time.Now()
+			run.State, run.FinishedAt, run.Message = model.RunMissed, &now, "The previous run hadn't finished."
+		}
+		return tx.Omit("User", "Schedule", "Parent").Create(&run).Error
+	})
+	if err != nil {
+		return run, fmt.Errorf("store the run: %w", err)
+	}
+	if run.State == model.RunMissed {
+		s.pending.Go(func() { s.tell(run) })
+	} else {
+		s.pending.Go(func() { s.runSchedule(run) })
+	}
+	return run, nil
+}
+
 // StartSchedule runs the job of a schedule now, in the same way as when its time comes.
 func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string) (model.JobRun, error) {
 	run := newRun(schedule, name)
@@ -159,7 +215,7 @@ func (s *Service) runSchedule(run model.JobRun) {
 		s.scheduleRollout(run, schedule)
 		return
 	}
-	command, playbook, problem := survey.Apply(schedule.Job, schedule.Answers)
+	command, playbook, problem := survey.Apply(schedule.Job, Answers(schedule.Answers, run.Trigger))
 	if problem != "" {
 		s.finish(run, model.RunFailed, "The answers of the schedule don't fit the survey of the job any more: "+problem)
 		return
@@ -171,7 +227,7 @@ func (s *Service) runSchedule(run model.JobRun) {
 	} else {
 		summary = Summary(job.Name, *job.Playbook)
 	}
-	entry := audit.StartJob(s.work, s.database, schedule.User, "schedule.run", summary, payload)
+	entry := audit.StartJob(s.work, s.database, schedule.User, "schedule.run", summary+triggered(run), payload)
 	s.execute(run, schedule.User, job, entry, true, s.signInAs(schedule.User))
 }
 

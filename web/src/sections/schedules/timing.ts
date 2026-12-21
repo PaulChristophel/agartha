@@ -110,6 +110,19 @@ export function writeTiming(
     : result('', 'The day must be between 1 and 31.');
 }
 
+/** Where the Git server sends a webhook. */
+export const webhookAddress = (path: string) => `${window.location.origin}${path}`;
+
+/** Names what a webhook told about. */
+export const describeTrigger = ({ branch, tag, repository, commit = '' }: Record<string, string>) =>
+  `${tag ? `tag ${tag}` : `push to ${branch}`}${repository ? ` of ${repository}` : ''}, commit ${commit.slice(0, 8)}`;
+
+/** Describes which webhooks start a job. */
+export const describeWebhook = ({ event, pattern }: { event: string; pattern: string }) =>
+  event === 'tag'
+    ? `After a new tag${pattern && ` ${pattern}`}`
+    : `After a push${pattern && ` to ${pattern}`}`;
+
 /** Describes when a schedule runs. */
 export function describeTiming(cron: string, runAt: string | null, timeZone: string): string {
   const timing = readTiming(cron, runAt, timeZone);

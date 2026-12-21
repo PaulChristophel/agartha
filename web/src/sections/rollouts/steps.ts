@@ -41,12 +41,13 @@ const isMinutes = (text: string, min: number) =>
 export const waitValid = (step: StepDraft) => isMinutes(step.wait, 0);
 export const limitValid = (step: StepDraft) => isMinutes(step.time_limit, 1);
 
-/** Turns the form into what is saved. The first step has nothing to wait for. */
+/** Turns the form into what is saved. The first step has nothing to wait for, and whoever starts it approves it. */
 export const savedSteps = (drafts: StepDraft[]): RolloutStep[] =>
   drafts.map(({ key: _key, wait, time_limit, tgt, ...step }, index) => ({
     ...step,
     tgt: tgt.trim(),
     wait: index === 0 ? 0 : Number(wait),
+    approval: index > 0 && Boolean(step.approval),
     time_limit: Number(time_limit),
   }));
 
