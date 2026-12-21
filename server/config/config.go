@@ -35,6 +35,7 @@ type Config struct {
 	Playbooks     PlaybookOptions     `mapstructure:"playbooks" yaml:"playbooks"`
 	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
 	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
+	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 }
 
 func NewConfig() *Config {
@@ -182,6 +183,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.APITokens.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Credentials.validate(); err != nil {
 		errs = append(errs, err)
 	}
 

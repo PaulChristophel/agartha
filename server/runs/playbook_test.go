@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"github.com/PaulChristophel/agartha/server/credentials"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -101,7 +102,7 @@ func TestStartOnMinionsCopiesThenRuns(t *testing.T) {
 		)
 		got, err := service.startOnMinions(t.Context(), session, single, model.PlaybookJob{
 			Tgt: "web*", TgtType: "glob", Groups: []string{"web", "db", "web"}, Variables: map[string]any{"who": "me"}, Tags: "a,b", Check: true,
-		})
+		}, credentials.Bundle{})
 		require.NoError(t, err)
 		require.Equal(t, launch{jid: "3", minions: []string{"web1"}, problems: []model.RunProblem{
 			{Minion: "web3", Message: "The minion did not answer."},
@@ -132,7 +133,7 @@ func TestStartOnMinionsSendsProjectsOnlyWhereMissing(t *testing.T) {
 			map[string]string{"web1": `["plays/site.yml"]`, "web2": `["plays/site.yml"]`},
 			map[string]string{"web1": `{}`, "web2": `{}`},
 		)
-		got, err := service.startOnMinions(t.Context(), session, project(), model.PlaybookJob{Tgt: "web*", TgtType: "glob"})
+		got, err := service.startOnMinions(t.Context(), session, project(), model.PlaybookJob{Tgt: "web*", TgtType: "glob"}, credentials.Bundle{})
 		require.NoError(t, err)
 		require.Equal(t, []model.RunProblem{{Minion: "web3", Message: "Traceback"}}, got.problems)
 		require.JSONEq(t, `{"name":"12-v3-abcdef012345.zip","type":"f","size":"2b","maxdepth":1}`, asJSON(t, salt.sent[1]["kwarg"]))
@@ -158,7 +159,7 @@ func TestStartOnMinionsInstallsRequirements(t *testing.T) {
 		playbook := project()
 		playbook.Requirements = []playbooks.Requirement{{File: "requirements.yml", Type: "role"}, {File: "requirements.yml", Type: "collection"}}
 		begin := time.Now()
-		got, err := service.startOnMinions(t.Context(), session, playbook, model.PlaybookJob{Tgt: "*", TgtType: "glob"})
+		got, err := service.startOnMinions(t.Context(), session, playbook, model.PlaybookJob{Tgt: "*", TgtType: "glob"}, credentials.Bundle{})
 		require.NoError(t, err)
 		require.Equal(t, []model.RunProblem{
 			{Minion: "b", Message: "The requirements can't be installed: [ERROR]: no route"},
@@ -179,11 +180,11 @@ func TestStartOnMinionsWithoutReadyMinions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, session, _ := newTestService(t, map[string]string{"web1": silent}, map[string]string{})
 		job := model.PlaybookJob{Tgt: "web*", TgtType: "glob"}
-		got, err := service.startOnMinions(t.Context(), session, single, job)
+		got, err := service.startOnMinions(t.Context(), session, single, job, credentials.Bundle{})
 		require.NoError(t, err)
 		require.Empty(t, got.jid)
 		require.Len(t, got.problems, 1)
-		_, err = service.startOnMinions(t.Context(), session, single, job)
+		_, err = service.startOnMinions(t.Context(), session, single, job, credentials.Bundle{})
 		require.ErrorIs(t, err, errNoMatch)
 	})
 }
@@ -193,7 +194,7 @@ func TestStartOnMaster(t *testing.T) {
 		service, session, salt := newTestService(t, map[string]string{"web2": silent, "web1": `true`}, map[string]string{"master": `{}`})
 		got, err := service.startOnMaster(t.Context(), session, single, model.PlaybookJob{
 			Tgt: "web*", TgtType: "glob", Groups: []string{"web", "db", "web"}, Variables: map[string]any{"who": "it's {{ me }}"}, Tags: "a,b", Check: true,
-		})
+		}, credentials.Bundle{})
 		require.NoError(t, err)
 		require.Equal(t, launch{jid: "2", onMaster: true, problems: []model.RunProblem{{Minion: "web2", Message: noAnswer}}}, got)
 
@@ -217,7 +218,7 @@ func TestStartOnMaster(t *testing.T) {
 		require.Contains(t, files["reporter.py"], "fire_event")
 		require.Contains(t, files["agartha_progress.py"], "CallbackModule")
 		delete(job, "files")
-		require.JSONEq(t, `{"check":true,"tags":"a,b","skip-tags":"","variables":{"who":"it's {{ me }}"},
+		require.JSONEq(t, `{"check":true,"credentials":null,"user":"","tags":"a,b","skip-tags":"","variables":{"who":"it's {{ me }}"},
 			"inventory":{"all":{"hosts":{"web1":{}},"vars":{"ansible_connection":"community.general.saltstack"},
 				"children":{"db":{"hosts":{"web1":{}}},"web":{"hosts":{"web1":{}}}}}},
 			"requirements":[],"entry":"playbook.yml","content":"- hosts: all\n","archive":null}`, asJSON(t, job))
@@ -227,7 +228,7 @@ func TestStartOnMaster(t *testing.T) {
 func TestStartOnMasterSendsProjects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, session, salt := newTestService(t, map[string]string{"web1": `true`}, map[string]string{"master": `{}`})
-		_, err := service.startOnMaster(t.Context(), session, project(), model.PlaybookJob{Tgt: "web*", TgtType: "glob"})
+		_, err := service.startOnMaster(t.Context(), session, project(), model.PlaybookJob{Tgt: "web*", TgtType: "glob"}, credentials.Bundle{})
 		require.NoError(t, err)
 		var job map[string]any
 		require.NoError(t, json.Unmarshal([]byte(object(salt.sent[1]["kwarg"])["stdin"].(string)), &job))

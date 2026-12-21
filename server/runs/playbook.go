@@ -5,12 +5,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/credentials"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 )
@@ -35,6 +37,8 @@ type launch struct {
 	minions  []string
 	problems []model.RunProblem
 	onMaster bool
+	// secrets is the folder of the credentials on the minions.
+	secrets string
 }
 
 // pathOf names the files of a version on a minion, so that a job shows exactly what it ran.
@@ -143,7 +147,7 @@ func inventoryFor(groups []string) string {
 
 // startOnMinions copies a playbook to the minions and starts it on those that received it. Each
 // minion runs the playbook on itself, as a member of the chosen groups.
-func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob) (launch, error) {
+func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
 	groups, base := sortedGroups(job.Groups), pathOf(playbook)
 	var inventory strings.Builder
 	inventory.WriteString(folder + "/inventory")
@@ -183,16 +187,33 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 			return launch{}, err
 		}
 	}
+	secrets, playbookOptions := "", map[string]any{}
+	if len(ready) > 0 && !bundle.Empty() {
+		if ready, secrets, playbookOptions, err = copying.deliverToMinions(ctx, bundle, ready); err != nil {
+			return launch{}, err
+		}
+	}
 	if len(ready) == 0 {
-		return launch{problems: copying.problems}, nil
+		return launch{problems: copying.problems, secrets: secrets}, nil
 	}
 
 	options := map[string]any{"inventory": inventory.String()}
+	if len(playbookOptions) > 0 {
+		options["playbook_kwargs"] = playbookOptions
+	}
 	if isProject {
 		options["rundir"] = base
 	}
-	if len(job.Variables) > 0 {
-		options["extra_vars"] = job.Variables
+	variables := maps.Clone(job.Variables)
+	if key, ok := playbookOptions["private_key"]; ok {
+		// For tasks that use the key themselves, such as git, and plays that connect through SSH.
+		variables = withVariable(variables, "agartha_ssh_key_file", key)
+		if bundle.User != "" {
+			variables = withVariable(variables, "agartha_ssh_user", bundle.User)
+		}
+	}
+	if len(variables) > 0 {
+		options["extra_vars"] = variables
 	}
 	if job.Tags != "" {
 		options["tags"] = job.Tags
@@ -204,13 +225,18 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		options["check"], options["diff"] = true, true
 	}
 	started, err := salt.Start(ctx, onMinions(ready, "ansible.playbooks", []any{file}, options))
+	if err == nil && started.JID == "" {
+		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
+	}
 	if err != nil {
+		if secrets != "" {
+			// Nothing will remove them at the end of the run.
+			_, removing := salt.Start(context.WithoutCancel(ctx), onMinions(ready, "file.remove", []any{secrets}, nil))
+			s.report("remove credentials from minions", removing)
+		}
 		return launch{}, err
 	}
-	if started.JID == "" {
-		return launch{}, errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
-	}
-	return launch{jid: started.JID, minions: started.Minions, problems: copying.problems}, nil
+	return launch{jid: started.JID, minions: started.Minions, problems: copying.problems, secrets: secrets}, nil
 }
 
 // requirementsScript installs roles and collections next to the playbook, where Ansible always looks
@@ -270,4 +296,12 @@ func (c *copying) installRequirements(ctx context.Context, playbook playbooks.De
 		}
 	}
 	return ready, nil
+}
+
+func withVariable(variables map[string]any, name string, value any) map[string]any {
+	if variables == nil {
+		variables = map[string]any{}
+	}
+	variables[name] = value
+	return variables
 }

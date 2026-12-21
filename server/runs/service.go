@@ -13,6 +13,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
+	"github.com/PaulChristophel/agartha/server/credentials"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -46,6 +47,8 @@ type Service struct {
 	notifier     *notify.Notifier
 	log          *zap.Logger
 	pollInterval time.Duration
+	// credentials is nil when the credential store is off.
+	credentials *credentials.Box
 
 	work    context.Context
 	cancel  context.CancelFunc
@@ -53,11 +56,11 @@ type Service struct {
 }
 
 // New creates the service. Jobs can start right away, but only Run follows them.
-func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier *notify.Notifier, log *zap.Logger) *Service {
+func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier *notify.Notifier, log *zap.Logger, box *credentials.Box) *Service {
 	work, cancel := context.WithCancel(context.Background())
 	return &Service{
 		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(saltURL), notifier: notifier, log: log,
-		pollInterval: time.Second, work: work, cancel: cancel,
+		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
 	}
 }
 
@@ -166,7 +169,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		return
 	}
 	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", started.jid)
-	run.JID, run.OnMaster = started.jid, started.onMaster
+	run.JID, run.OnMaster, run.Secrets = started.jid, started.onMaster, started.secrets
 	run.Minions, run.Problems = append([]string{}, started.minions...), append([]model.RunProblem{}, started.problems...)
 	if started.jid == "" {
 		state, message := model.RunSucceeded, ""
@@ -184,7 +187,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, unattended bool, signIn func(context.Context) (session, func(), error)) (launch, error) {
@@ -199,6 +202,14 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 			return launch{}, errors.New("the playbook belongs to someone else, so the saved job must name a fixed version")
 		}
 	}
+	var bundle credentials.Bundle
+	if job.Playbook != nil {
+		// As the user who runs the job may use them now, which can differ from when it was saved.
+		var err error
+		if bundle, err = credentials.Prepare(ctx, s.database, s.credentials, user, job.Playbook.Credentials); err != nil {
+			return launch{}, fmt.Errorf("credentials: %w", err)
+		}
+	}
 	signedIn, end, err := signIn(ctx)
 	if err != nil {
 		return launch{}, err
@@ -208,11 +219,11 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	case job.Playbook == nil:
 		return s.startCommand(ctx, signedIn.salt, run, job)
 	case job.Playbook.Place != model.OnMaster:
-		return s.startOnMinions(ctx, signedIn.salt, playbook, *job.Playbook)
+		return s.startOnMinions(ctx, signedIn.salt, playbook, *job.Playbook, bundle)
 	case !signedIn.masterCommands:
 		return launch{}, ErrMasterDenied
 	}
-	return s.startOnMaster(ctx, signedIn.salt, playbook, *job.Playbook)
+	return s.startOnMaster(ctx, signedIn.salt, playbook, *job.Playbook, bundle)
 }
 
 func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *model.JobRun, job Job) (launch, error) {
@@ -333,6 +344,7 @@ func (s *Service) endAbandoned(ctx context.Context) error {
 }
 
 func (s *Service) cleanUp(ctx context.Context) error {
+	s.report("delete unused credentials", credentials.Sweep(ctx, s.database))
 	return s.database.WithContext(ctx).
 		Where("state NOT IN ? AND created_at < now() - make_interval(days => ?)", active, keepDays).
 		Delete(&model.JobRun{}).Error
@@ -353,6 +365,9 @@ func (s *Service) finish(run model.JobRun, state, message string) {
 	}
 	if result.RowsAffected == 1 && run.ScheduleID != nil {
 		s.pending.Go(func() { s.tell(run) })
+	}
+	if result.RowsAffected == 1 && run.Secrets != "" && len(run.Minions) > 0 {
+		s.pending.Go(func() { s.removeSecrets(run) })
 	}
 }
 

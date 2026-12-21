@@ -89,6 +89,12 @@ api_tokens:
   max_days: 365
   # The lifetime that the page suggests for new tokens; at most max_days.
   default_days: 90
+credentials:
+  # Encrypts the credentials that playbooks use: 32 random bytes in base64, from
+  # "openssl rand -base64 32". Leave it empty to turn the credential store off. Changing it makes
+  # the stored credentials unreadable. Delivering them also needs the agartha ext_pillar on the
+  # Salt master; see the README.
+  key: ""
 notifications:
   # Agartha's own address, for links in messages. Leave empty for messages without links.
   url: https://agartha.example.com

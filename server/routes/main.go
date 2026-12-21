@@ -24,6 +24,7 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
+	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
 	"github.com/PaulChristophel/agartha/server/api/v1/jobs"
@@ -49,6 +50,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/auth"
 	"github.com/PaulChristophel/agartha/server/config"
+	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
 	"github.com/PaulChristophel/agartha/server/logger"
@@ -73,6 +75,7 @@ var (
 	authMethods     []string
 	notifyOptions   config.NotificationOptions
 	tokenOptions    config.APITokenOptions
+	credentialBox   *storedcredentials.Box
 	runService      *jobruns.Service
 	log             *zap.Logger
 )
@@ -88,6 +91,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	saltDBTables = agarthaOptions.DB.Tables
 	notifyOptions = agarthaOptions.Notifications
 	tokenOptions = agarthaOptions.APITokens
+	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes())
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
 	if err != nil {
@@ -271,6 +275,7 @@ func addServerRoutes(router *gin.Engine) {
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
+	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))
@@ -290,7 +295,7 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
 	notifier := notify.New(notifyOptions)
-	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger())
+	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookOptions.ImportHosts)

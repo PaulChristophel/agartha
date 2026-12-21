@@ -80,6 +80,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_schedule'),
   },
   {
+    title: 'credentials',
+    path: '/credentials',
+    icon: icon('ic_credential'),
+  },
+  {
     type: 'divider', // Custom type to represent the horizontal line
   },
   {

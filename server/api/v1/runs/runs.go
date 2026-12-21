@@ -236,6 +236,14 @@ func (h handler) create(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return
 	}
+	if problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, input.Playbook); err != nil || problem != "" {
+		if err != nil {
+			httputil.NewError(c, http.StatusInternalServerError, "Failed to check the credentials.")
+		} else {
+			httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
+		}
+		return
+	}
 	record := audit.From(c)
 	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
 	if input.Playbook != nil {

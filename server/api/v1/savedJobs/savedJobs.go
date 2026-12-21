@@ -124,6 +124,14 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, input.Playbook); err != nil || problem != "" {
+		if err != nil {
+			fail(c, "check the credentials of", err)
+		} else {
+			httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
+		}
+		return
+	}
 	template := model.JobTemplate{UserID: user.ID}
 	audit.From(c).Describe("%s", input.Name)
 	input.apply(&template)
@@ -160,6 +168,17 @@ func (h handler) update(c *gin.Context) {
 	input, ok := bindInput(c)
 	if !ok {
 		return
+	}
+	// Superusers can change the jobs of others, whose credentials they may not use themselves.
+	if template.UserID == user.ID {
+		if problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, input.Playbook); err != nil || problem != "" {
+			if err != nil {
+				fail(c, "check the credentials of", err)
+			} else {
+				httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
+			}
+			return
+		}
 	}
 	input.apply(&template)
 	err := h.database.WithContext(c.Request.Context()).

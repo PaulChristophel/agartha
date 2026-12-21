@@ -37,6 +37,8 @@ type PlaybookJob struct {
 	SkipTags  string         `json:"skipTags"`
 	// Check shows what would change without changing it.
 	Check bool `json:"check"`
+	// Credentials are the IDs of the credentials that Ansible gets.
+	Credentials []uint `json:"credentials"`
 }
 
 // JobTemplate is a saved job. Only its owner can see it unless it is shared.

@@ -1,0 +1,310 @@
+// Package credentials keeps the secrets of playbooks encrypted and hands them to Ansible without
+// putting them where Salt keeps jobs and events.
+package credentials
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"golang.org/x/crypto/ssh"
+	"gorm.io/gorm"
+)
+
+// ErrMissing tells that a credential doesn't exist or isn't the user's to use.
+var ErrMissing = errors.New("doesn't exist or isn't shared with you")
+
+// ErrOff tells that the configuration has no key, so there is no store.
+var ErrOff = errors.New("the credential store is off: set credentials.key in the configuration of Agartha")
+
+// PillarKey is where the agartha ext_pillar puts deliveries. The Agartha cache module of Salt
+// leaves it out of the cache.
+const PillarKey = "agartha_credentials"
+
+// How long a delivery may wait for Ansible. Agartha deletes it as soon as the files are written.
+const deliveryLife = 15 * time.Minute
+
+// Secret is the part of a credential that is encrypted. Each kind uses one field.
+type Secret struct {
+	Password   string         `json:"password,omitempty"`
+	Variables  map[string]any `json:"variables,omitempty"`
+	PrivateKey string         `json:"private_key,omitempty"`
+	Token      string         `json:"token,omitempty"`
+}
+
+// Kinds lists the kinds of credentials in the order that the page shows them.
+var Kinds = []string{model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialGitToken}
+
+var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
+
+const (
+	maxSecret    = 64 << 10
+	maxVariables = 100
+)
+
+// Box encrypts and decrypts secrets.
+type Box struct {
+	aead cipher.AEAD
+}
+
+// NewBox returns nil without a key, which turns the store off.
+func NewBox(key []byte) *Box {
+	if len(key) != 32 {
+		return nil
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil
+	}
+	return &Box{aead: aead}
+}
+
+// Seal encrypts a secret. The kind is bound to it, so a secret can't pass for another kind.
+func (b *Box) Seal(kind string, secret Secret) ([]byte, error) {
+	plain, err := json.Marshal(secret)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, b.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return b.aead.Seal(nonce, nonce, plain, []byte(kind)), nil
+}
+
+// Open decrypts a secret.
+func (b *Box) Open(kind string, sealed []byte) (Secret, error) {
+	var secret Secret
+	size := b.aead.NonceSize()
+	if len(sealed) < size {
+		return secret, errors.New("the secret is damaged")
+	}
+	plain, err := b.aead.Open(nil, sealed[:size], sealed[size:], []byte(kind))
+	if err != nil {
+		return secret, errors.New("the secret can't be decrypted; was credentials.key changed?")
+	}
+	return secret, json.Unmarshal(plain, &secret)
+}
+
+// Check validates a secret of a kind and tells which variables it sets. A git token sets the
+// variable that is named, and the username next to it.
+func Check(kind, variable, username string, secret Secret) ([]string, string) {
+	switch kind {
+	case model.CredentialVaultPassword:
+		if secret.Password == "" || len(secret.Password) > 1024 {
+			return nil, "A vault password with at most 1024 characters is required."
+		}
+		return []string{}, ""
+	case model.CredentialVariables:
+		if len(secret.Variables) == 0 || len(secret.Variables) > maxVariables {
+			return nil, fmt.Sprintf("Between 1 and %d variables are required.", maxVariables)
+		}
+		for name := range secret.Variables {
+			if problem := checkName(name); problem != "" {
+				return nil, problem
+			}
+		}
+		if encoded, err := json.Marshal(secret.Variables); err != nil || len(encoded) > maxSecret {
+			return nil, "The variables are too long."
+		}
+		return slices.Sorted(maps.Keys(secret.Variables)), ""
+	case model.CredentialSSHKey:
+		if len(secret.PrivateKey) > maxSecret {
+			return nil, "The key is too long."
+		}
+		if _, err := ssh.ParseRawPrivateKey([]byte(secret.PrivateKey)); err != nil {
+			if _, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
+				return nil, "The key has a passphrase, which Ansible would ask for. Store it without one: ssh-keygen -p -N '' -f <file>."
+			}
+			return nil, "The private key can't be read. Paste it whole, in OpenSSH or PEM format."
+		}
+		if utf8.RuneCountInString(username) > 255 {
+			return nil, "The username is too long."
+		}
+		return []string{}, ""
+	case model.CredentialGitToken:
+		if secret.Token == "" || len(secret.Token) > 1024 || strings.ContainsAny(secret.Token, "\r\n") {
+			return nil, "A token of one line with at most 1024 characters is required."
+		}
+		if problem := checkName(variable); problem != "" {
+			return nil, problem
+		}
+		names := []string{variable}
+		if username != "" {
+			names = append(names, variable+"_username")
+		}
+		return names, ""
+	}
+	return nil, "The kind of credential is not known."
+}
+
+func checkName(name string) string {
+	switch {
+	case !variableName.MatchString(name):
+		return fmt.Sprintf("%q is no valid variable name: use letters, digits and underscores, not first a digit.", name)
+	case strings.HasPrefix(name, "agartha_"):
+		return "Variable names starting with agartha_ are reserved."
+	}
+	return ""
+}
+
+// Usable loads the credentials that the user may use: their own and shared ones. It fails if any
+// of the IDs is missing, without telling whether it exists.
+func Usable(ctx context.Context, database *gorm.DB, user model.AuthUser, ids []uint) ([]model.Credential, error) {
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var found []model.Credential
+	if err := database.WithContext(ctx).Where("id IN ? AND (user_id = ? OR shared)", ids, user.ID).Order("id").Find(&found).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(found, func(credential model.Credential) bool { return credential.ID == id }) {
+			return nil, fmt.Errorf("credential %d %w", id, ErrMissing)
+		}
+	}
+	return found, nil
+}
+
+// Bundle is what Ansible gets for one run.
+type Bundle struct {
+	VaultPassword string
+	PrivateKey    string
+	User          string
+	Variables     map[string]any
+}
+
+// Empty tells whether there is nothing to deliver.
+func (b Bundle) Empty() bool {
+	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0
+}
+
+// Prepare decrypts the credentials of a run, as the user who starts it may use them.
+func Prepare(ctx context.Context, database *gorm.DB, box *Box, user model.AuthUser, ids []uint) (Bundle, error) {
+	bundle := Bundle{Variables: map[string]any{}}
+	if len(ids) == 0 {
+		return bundle, nil
+	}
+	if box == nil {
+		return bundle, ErrOff
+	}
+	found, err := Usable(ctx, database, user, ids)
+	if err != nil {
+		return bundle, err
+	}
+	setBy := map[string]string{}
+	set := func(credential model.Credential, name string, value any) error {
+		if other, ok := setBy[name]; ok {
+			return fmt.Errorf("%s and %s both set the variable %s", other, credential.Name, name)
+		}
+		setBy[name], bundle.Variables[name] = credential.Name, value
+		return nil
+	}
+	for _, credential := range found {
+		secret, err := box.Open(credential.Kind, credential.Secret)
+		if err != nil {
+			return bundle, fmt.Errorf("%s: %w", credential.Name, err)
+		}
+		switch credential.Kind {
+		case model.CredentialVaultPassword:
+			if bundle.VaultPassword != "" {
+				return bundle, errors.New("a run can use only one vault password")
+			}
+			bundle.VaultPassword = secret.Password
+		case model.CredentialSSHKey:
+			if bundle.PrivateKey != "" {
+				return bundle, errors.New("a run can use only one SSH key")
+			}
+			bundle.PrivateKey, bundle.User = strings.TrimSpace(secret.PrivateKey)+"\n", credential.Username
+		case model.CredentialVariables:
+			for _, name := range slices.Sorted(maps.Keys(secret.Variables)) {
+				if err := set(credential, name, secret.Variables[name]); err != nil {
+					return bundle, err
+				}
+			}
+		case model.CredentialGitToken:
+			if len(credential.Names) == 0 {
+				return bundle, fmt.Errorf("%s names no variable", credential.Name)
+			}
+			if err := set(credential, credential.Names[0], secret.Token); err != nil {
+				return bundle, err
+			}
+			if credential.Username != "" {
+				if err := set(credential, credential.Names[0]+"_username", credential.Username); err != nil {
+					return bundle, err
+				}
+			}
+		}
+	}
+	return bundle, nil
+}
+
+// The files of a delivery. Ansible reads them where the run writes them.
+const (
+	VaultFile     = "vault"
+	KeyFile       = "key"
+	VariablesFile = "variables.json"
+)
+
+// Payload holds the contents of the files to write, by file name.
+func (b Bundle) Payload() (map[string]string, error) {
+	payload := map[string]string{}
+	if b.VaultPassword != "" {
+		payload[VaultFile] = b.VaultPassword + "\n"
+	}
+	if b.PrivateKey != "" {
+		payload[KeyFile] = b.PrivateKey
+	}
+	if len(b.Variables) > 0 {
+		encoded, err := json.Marshal(b.Variables)
+		if err != nil {
+			return nil, err
+		}
+		payload[VariablesFile] = string(encoded)
+	}
+	return payload, nil
+}
+
+// Deliver stores the payload for a short time, for the minions or for the master if none are named.
+func Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []string) (string, error) {
+	payload, err := bundle.Payload()
+	if err != nil {
+		return "", err
+	}
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	if minions == nil {
+		minions = []string{}
+	}
+	delivery := model.CredentialDelivery{ID: hex.EncodeToString(random), Minions: minions, Payload: payload, ExpiresAt: time.Now().Add(deliveryLife)}
+	return delivery.ID, database.WithContext(ctx).Create(&delivery).Error
+}
+
+// Withdraw deletes a delivery.
+func Withdraw(ctx context.Context, database *gorm.DB, id string) error {
+	return database.WithContext(ctx).Delete(&model.CredentialDelivery{ID: id}).Error
+}
+
+// Sweep deletes deliveries that nobody picked up.
+func Sweep(ctx context.Context, database *gorm.DB) error {
+	return database.WithContext(ctx).Where("expires_at < now()").Delete(&model.CredentialDelivery{}).Error
+}

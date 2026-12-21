@@ -11,6 +11,7 @@ import RunPlaybook from './RunPlaybook.tsx';
 const mocks = vi.hoisted(() => ({
   access: undefined as { master_commands: boolean } | undefined,
   startRun: vi.fn(),
+  credentialsOn: false,
 }));
 vi.mock('src/api/saltAccess.ts', () => ({ useSaltAccess: () => mocks.access }));
 vi.mock('src/api/preferences.ts', () => ({
@@ -18,6 +19,13 @@ vi.mock('src/api/preferences.ts', () => ({
 }));
 vi.mock('src/hooks/runs/useRuns.ts', () => ({ startRun: mocks.startRun }));
 vi.mock('./CapableMinions.tsx', () => ({ default: () => null }));
+vi.mock('src/hooks/credentials/useCredentials.ts', () => ({
+  useCredentialStatus: () => ({ data: mocks.credentialsOn }),
+  useCredentials: () => ({
+    data: [{ id: 3, name: 'DB password', kind: 'secret_variables', variables: ['db_pw'] }],
+  }),
+  kindLabel: (kind: string) => kind,
+}));
 vi.mock('../run/PillarEditor.tsx', () => ({ default: () => null }));
 
 const playbook = {
@@ -43,6 +51,7 @@ describe('RunPlaybook', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    mocks.credentialsOn = false;
   });
 
   it.each([undefined, { master_commands: false }])(
@@ -85,7 +94,23 @@ describe('RunPlaybook', () => {
       check: true,
     };
     show({ id: 5, playbook: saved } as unknown as SavedJob);
+    expect(screen.queryByLabelText('Credentials')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(mocks.startRun.mock.calls[0][0].playbook).toEqual({ ...saved, version: 1 });
+    expect(mocks.startRun.mock.calls[0][0].playbook).toEqual({
+      ...saved,
+      version: 1,
+      credentials: [],
+    });
+  });
+
+  it('keeps the credentials of a saved run', async () => {
+    mocks.credentialsOn = true;
+    show({
+      id: 5,
+      playbook: { playbook_id: 12, place: 'minions', tgt: 'web*', credentials: [3] },
+    } as unknown as SavedJob);
+    expect(screen.getByText('DB password')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[0][0].playbook.credentials).toEqual([3]);
   });
 });

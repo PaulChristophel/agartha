@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/credentials"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 )
@@ -82,7 +83,7 @@ func masterInventory(minions, groups []string) map[string]any {
 
 // startOnMaster runs a playbook on the Salt master, from where Ansible reaches the minions through
 // Salt. They need Python but not Ansible. The caller must check the permissions of the user.
-func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob) (launch, error) {
+func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
 	answers, err := s.ask(ctx, salt, model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: "test.ping"}, firstAnswer)
 	if err != nil {
 		return launch{}, err
@@ -119,21 +120,41 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 	if len(playbook.Archive) > 0 {
 		input["entry"], input["content"], input["archive"] = playbook.Entry, "", playbook.Archive
 	}
-	stdin, err := json.Marshal(input)
-	if err != nil {
-		return launch{}, fmt.Errorf("encode the playbook: %w", err)
+	// The run takes the credentials from the database and deletes them, so no job holds them.
+	input["credentials"], input["user"] = nil, bundle.User
+	delivery := ""
+	if !bundle.Empty() {
+		if delivery, err = credentials.Deliver(ctx, s.database, bundle, nil); err != nil {
+			return launch{}, err
+		}
+		input["credentials"] = delivery
 	}
-	started, err := salt.Start(ctx, onMaster(masterScript(playbook, randomHex(16)), stdin))
-	if errors.Is(err, saltapi.ErrDenied) {
-		return launch{}, ErrMasterDenied
+	started, err := s.startScript(ctx, salt, playbook, input)
+	if err != nil && delivery != "" {
+		s.report("withdraw credentials", credentials.Withdraw(context.WithoutCancel(ctx), s.database, delivery))
 	}
 	if err != nil {
 		return launch{}, err
 	}
-	if started.JID == "" {
-		return launch{}, errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
+	return launch{jid: started, problems: problems, onMaster: true}, nil
+}
+
+func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any) (string, error) {
+	stdin, err := json.Marshal(input)
+	if err != nil {
+		return "", fmt.Errorf("encode the playbook: %w", err)
 	}
-	return launch{jid: started.JID, problems: problems, onMaster: true}, nil
+	started, err := salt.Start(ctx, onMaster(masterScript(playbook, randomHex(16)), stdin))
+	if errors.Is(err, saltapi.ErrDenied) {
+		return "", ErrMasterDenied
+	}
+	if err != nil {
+		return "", err
+	}
+	if started.JID == "" {
+		return "", errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
+	}
+	return started.JID, nil
 }
 
 var masterRunID = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
