@@ -118,26 +118,28 @@ The **Credentials** page stores secrets for playbooks: secret variables, Ansible
 
 Salt keeps the arguments of every job in its job cache and event log, so secrets can't be job arguments. Instead Agartha hands them to the run's minions through the pillar:
 
-1. Agartha stores the run's secrets in `credential_deliveries` for at most 15 minutes, for the targeted minions only.
-2. The `agartha` ext_pillar module on the master gives each minion its deliveries, and nothing to other minions.
+1. Agartha stores the run's secrets in `credential_deliveries` for at most 15 minutes, for the targeted minions only. They are encrypted with `credentials.delivery_key`, which only Agartha and the Salt master have.
+2. The `agartha` ext_pillar module on the master decrypts them and gives each minion its deliveries, and nothing to other minions. Minions never have the key.
 3. Agartha refreshes the minions' pillar, writes the secrets to files with `file.managed contents_pillar=…` (mode 0600, in a 0700 folder), deletes the delivery and refreshes the pillar again.
 4. Ansible gets the files: `--vault-password-file`, `--private-key` and `--extra-vars @file`. When the run ends, Agartha removes the folder.
 
-Runs on the Salt master read their delivery straight from the database and delete it.
+Runs on the Salt master read their delivery straight from the database, decrypt it and delete it.
 
 Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
 
 To turn the store on:
 
 - Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable.
+- Set `credentials.delivery_key` to a different key, made the same way. This one can be changed at any time, in Agartha and on the master together.
 - On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
 
   ```yaml
   ext_pillar:
     - agartha: {}
+  agartha.delivery_key: <the same as credentials.delivery_key>
   ```
 
-  It needs psycopg2 on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. The master's database user needs SELECT and DELETE on `credential_deliveries`.
+  It needs psycopg2 and cryptography on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. The master's database user needs SELECT and DELETE on `credential_deliveries`.
 - Salt caches each minion's compiled pillar: in the `pillar` bank since Salt 3008, and in `minions/<id>` before. Use a cache module that leaves `agartha_credentials` out of both, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With another cache, the credentials stay in the master's cache until the next pillar refresh, which Agartha starts right after writing the files.
 - Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
 

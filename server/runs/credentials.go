@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/PaulChristophel/agartha/server/credentials"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
@@ -31,6 +32,22 @@ func stateSucceeded(answer any) bool {
 	return true
 }
 
+// stateProblem returns why a state of a state.single answer failed, or an empty text.
+func stateProblem(answer any) string {
+	for _, state := range object(answer) {
+		fields := object(state)
+		comment, _ := fields["comment"].(string)
+		if succeeded, _ := fields["result"].(bool); succeeded || comment == "" {
+			continue
+		}
+		if strings.HasPrefix(comment, "Pillar "+credentials.PillarKey+":") {
+			return "The minion got no credentials from the Salt master. The master needs the agartha ext_pillar, and its agartha.delivery_key must be the same as credentials.delivery_key of Agartha. Its log tells more."
+		}
+		return comment
+	}
+	return ""
+}
+
 // deliverToMinions writes the credentials on the minions. They take them from their pillar, so
 // that no job, return or event holds them. It returns the minions that have them and the options
 // that tell Ansible where they are.
@@ -40,7 +57,7 @@ func (c *copying) deliverToMinions(ctx context.Context, bundle credentials.Bundl
 		return nil, "", nil, err
 	}
 	s := c.service
-	delivery, err := credentials.Deliver(ctx, s.database, bundle, minions)
+	delivery, err := s.credentials.Deliver(ctx, s.database, bundle, minions)
 	if err != nil {
 		return nil, "", nil, err
 	}

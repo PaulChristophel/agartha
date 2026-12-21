@@ -95,6 +95,9 @@ credentials:
   # the stored credentials unreadable. Delivering them also needs the agartha ext_pillar on the
   # Salt master; see the README.
   key: ""
+  # Encrypts credentials on their way to the Salt master. Required with key: make another one the
+  # same way, and set it as agartha.delivery_key in the configuration of the Salt master too.
+  delivery_key: ""
 notifications:
   # Agartha's own address, for links in messages. Leave empty for messages without links.
   url: https://agartha.example.com

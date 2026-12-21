@@ -111,6 +111,8 @@ def take_credentials(delivery):
     try:
         import psycopg2
         import salt.config
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     except ImportError as error:
         fail("The Salt master can\u2019t read credentials from Agartha\u2019s database: " + str(error))
     opts = salt.config.master_config(os.environ.get("SALT_MASTER_CONFIG", "/etc/salt/master"))
@@ -131,7 +133,13 @@ def take_credentials(delivery):
         fail("The Salt master can\u2019t read credentials from Agartha\u2019s database: " + str(error))
     if not row:
         fail("The credentials of this run are gone: it waited too long, or something else took them.")
-    return row[0]
+    try:
+        # As in extras/pillar/agartha.py, without minions.
+        sealed = base64.b64decode(row[0]["sealed"])
+        key = base64.b64decode(opts["agartha.delivery_key"])
+        return json.loads(AESGCM(key).decrypt(sealed[:12], sealed[12:], delivery.encode()))
+    except (InvalidTag, KeyError, TypeError, ValueError):
+        fail("The Salt master can\u2019t decrypt the credentials: agartha.delivery_key in its configuration must be the same as credentials.delivery_key of Agartha.")
 
 
 job = json.load(sys.stdin)

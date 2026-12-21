@@ -7,6 +7,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -57,10 +58,21 @@ const (
 // Box encrypts and decrypts secrets.
 type Box struct {
 	aead cipher.AEAD
+	// delivery encrypts the deliveries to the Salt master, which has the same key.
+	delivery cipher.AEAD
 }
 
-// NewBox returns nil without a key, which turns the store off.
-func NewBox(key []byte) *Box {
+// NewBox takes the key of the store and the key of the deliveries. It returns nil unless both are
+// valid, which turns the store off.
+func NewBox(key, deliveryKey []byte) *Box {
+	store, delivery := newAEAD(key), newAEAD(deliveryKey)
+	if store == nil || delivery == nil {
+		return nil
+	}
+	return &Box{aead: store, delivery: delivery}
+}
+
+func newAEAD(key []byte) cipher.AEAD {
 	if len(key) != 32 {
 		return nil
 	}
@@ -72,7 +84,16 @@ func NewBox(key []byte) *Box {
 	if err != nil {
 		return nil
 	}
-	return &Box{aead: aead}
+	return aead
+}
+
+// seal encrypts and puts the random nonce in front.
+func seal(aead cipher.AEAD, plain, bound []byte) ([]byte, error) {
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return aead.Seal(nonce, nonce, plain, bound), nil
 }
 
 // Seal encrypts a secret. The kind is bound to it, so a secret can't pass for another kind.
@@ -81,11 +102,7 @@ func (b *Box) Seal(kind string, secret Secret) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, b.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return b.aead.Seal(nonce, nonce, plain, []byte(kind)), nil
+	return seal(b.aead, plain, []byte(kind))
 }
 
 // Open decrypts a secret.
@@ -282,8 +299,28 @@ func (b Bundle) Payload() (map[string]string, error) {
 	return payload, nil
 }
 
-// Deliver stores the payload for a short time, for the minions or for the master if none are named.
-func Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []string) (string, error) {
+// sealPayload encrypts the files of a delivery for the Salt master. The ID and the minions are
+// bound to it, so a changed row can't hand the secrets to another minion.
+// extras/pillar/agartha.py and server/runs/master/program.py decrypt it.
+func (b *Box) sealPayload(id string, minions []string, payload map[string]string) (map[string]string, error) {
+	plain, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	bound := strings.Join(append([]string{id}, minions...), "\n")
+	sealed, err := seal(b.delivery, plain, []byte(bound))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"sealed": base64.StdEncoding.EncodeToString(sealed)}, nil
+}
+
+// Deliver stores the encrypted payload for a short time, for the minions or for the master if none
+// are named.
+func (b *Box) Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []string) (string, error) {
+	if b == nil {
+		return "", ErrOff
+	}
 	payload, err := bundle.Payload()
 	if err != nil {
 		return "", err
@@ -295,7 +332,12 @@ func Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []st
 	if minions == nil {
 		minions = []string{}
 	}
-	delivery := model.CredentialDelivery{ID: hex.EncodeToString(random), Minions: minions, Payload: payload, ExpiresAt: time.Now().Add(deliveryLife)}
+	id := hex.EncodeToString(random)
+	sealed, err := b.sealPayload(id, minions, payload)
+	if err != nil {
+		return "", err
+	}
+	delivery := model.CredentialDelivery{ID: id, Minions: minions, Payload: sealed, ExpiresAt: time.Now().Add(deliveryLife)}
 	return delivery.ID, database.WithContext(ctx).Create(&delivery).Error
 }
 

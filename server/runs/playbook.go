@@ -76,6 +76,9 @@ func (c *copying) step(ctx context.Context, command model.JobCommand, patience t
 			message, _ = fields["comment"].(string)
 		}
 		if message == "" {
+			message = stateProblem(answer)
+		}
+		if message == "" {
 			message = noAnswer
 		}
 		c.problems = append(c.problems, model.RunProblem{Minion: minion, Message: message})
