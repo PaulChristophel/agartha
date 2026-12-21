@@ -297,7 +297,8 @@ func addServerRoutes(router *gin.Engine) {
 	notifier := notify.New(notifyOptions)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
-	schedules.AddRoutes(saltOperational, db.DB, runService, notifier)
+	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
+	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
 	playbooks.AddRoutes(saltOperational, db.DB, playbookOptions.ImportHosts)
 	validate.AddRoutes(grpV1)
 
@@ -426,7 +427,7 @@ func isFrontendPage(request *http.Request) bool {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		return false
 	}
-	for _, prefix := range []string{"/api/", "/auth/", "/docs/"} {
+	for _, prefix := range []string{"/api/", "/auth/", "/docs/", "/hooks/"} {
 		if strings.HasPrefix(request.URL.Path+"/", prefix) {
 			return false
 		}

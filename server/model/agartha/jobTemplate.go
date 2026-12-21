@@ -51,6 +51,8 @@ type RolloutStep struct {
 	TgtType string `json:"tgtType" example:"glob"`
 	// Wait is how many minutes pass between the end of the step before and this one.
 	Wait int `json:"wait" example:"30"`
+	// Approval holds the rollout until someone lets the step start.
+	Approval bool `json:"approval"`
 	// TimeLimit is how many minutes the step may take before it counts as failed.
 	TimeLimit int `json:"time_limit" example:"60"`
 }

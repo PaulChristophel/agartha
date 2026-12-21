@@ -22,8 +22,24 @@ describe('rollout steps', () => {
     ];
     const steps = savedSteps(drafts);
     expect(steps).toEqual([
-      { job_id: 1, answers: {}, tgt: '', tgtType: 'glob', wait: 0, time_limit: 60 },
-      { job_id: 2, answers: {}, tgt: 'web*', tgtType: 'glob', wait: 15, time_limit: 60 },
+      {
+        job_id: 1,
+        answers: {},
+        tgt: '',
+        tgtType: 'glob',
+        wait: 0,
+        approval: false,
+        time_limit: 60,
+      },
+      {
+        job_id: 2,
+        answers: {},
+        tgt: 'web*',
+        tgtType: 'glob',
+        wait: 15,
+        approval: false,
+        time_limit: 60,
+      },
     ]);
     expect(totalMinutes(steps)).toBe(135);
     expect(savedSteps(draftSteps(steps))).toEqual(steps);

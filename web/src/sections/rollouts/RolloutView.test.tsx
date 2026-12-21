@@ -86,4 +86,23 @@ describe('RolloutView', () => {
     expect(screen.getByText('Didn’t run')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
+
+  it('asks for an approval', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValue({});
+    show({
+      state: 'running',
+      waiting_since: '2026-12-20T10:01:00Z',
+      approvals: [],
+      trigger: { branch: 'main', repository: 'team/app', commit: '0123456789abcdef' },
+      steps: [step, { ...step, name: 'Everything', approval: true, run: null }],
+    });
+    const [, second] = await screen.findAllByRole('listitem');
+    expect(within(second).getByText('Needs approval')).toBeVisible();
+    expect(screen.getByText(/after push to main of team\/app, commit 01234567$/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Approve step 2' }));
+    await waitFor(() =>
+      expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs/7/approve', { step: 1 })
+    );
+  });
 });

@@ -16,6 +16,7 @@ import {
   type Run,
   type RunStep,
   useStopRollout,
+  useApproveStep,
 } from 'src/hooks/runs/useRuns.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
@@ -26,6 +27,7 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import { formatMinutes } from './steps.ts';
 import RunState from '../schedules/RunState.tsx';
 import { formatCommandLine } from '../run/cli.ts';
+import { describeTrigger } from '../schedules/timing.ts';
 
 const describeStep = ({ command, playbook }: RunStep) =>
   playbook
@@ -40,10 +42,13 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
 }) => {
   const { run } = step;
   const upcoming = isActive(rollout);
+  const approve = useApproveStep();
+  const asks = isNext && Boolean(rollout.waiting_since);
+  const approval = rollout.approvals?.find((item) => item.step === index);
   const before = rollout.steps?.[index - 1]?.run;
   // It starts once this time is over, when the server next looks.
   const due =
-    isNext && step.wait > 0 && before?.finished_at
+    isNext && !asks && step.wait > 0 && before?.finished_at
       ? new Date(new Date(before.finished_at).getTime() + step.wait * 60_000).toISOString()
       : null;
   return (
@@ -55,7 +60,12 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
         {run ? (
           <RunState state={run.state} />
         ) : (
-          <Chip size="small" variant="outlined" label={upcoming ? 'Waiting' : 'Didn’t run'} />
+          <Chip
+            size="small"
+            variant="outlined"
+            color={asks ? 'warning' : 'default'}
+            label={asks ? 'Needs approval' : upcoming ? 'Waiting' : 'Didn’t run'}
+          />
         )}
         {run?.jid && <Link to={`/job/${run.jid}`}>Job {run.jid}</Link>}
       </Stack>
@@ -68,10 +78,37 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run; isNext: boole
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {run
           ? `Started ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
-          : due
-            ? `Starts at ${formatTime(due)}`
-            : step.wait > 0 && `Starts ${formatMinutes(step.wait)} after step ${index} succeeded`}
+          : asks
+            ? `Waiting since ${formatTime(rollout.waiting_since ?? undefined)}`
+            : due
+              ? `${step.approval ? 'Asks for approval' : 'Starts'} at ${formatTime(due)}`
+              : [
+                  step.wait > 0 && `${formatMinutes(step.wait)} after step ${index} succeeded`,
+                  step.approval && !approval && 'needs an approval',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
       </Typography>
+      {approval && (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          Approved by {approval.by}, {formatTime(approval.at)}
+        </Typography>
+      )}
+      {asks && (
+        <Button
+          variant="contained"
+          sx={{ mt: 1 }}
+          disabled={approve.isPending || approve.isSuccess}
+          onClick={() => approve.mutate({ id: rollout.id, step: index })}
+        >
+          Approve step {index + 1}
+        </Button>
+      )}
+      {approve.error && (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {errorMessage(approve.error)}
+        </Alert>
+      )}
       {run && (run.message || run.problems.length > 0) && (
         <Alert severity="error" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
           {run.message}
@@ -121,6 +158,7 @@ const RolloutView: React.FC = () => {
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             Started {formatTime(rollout.created_at)}
             {rollout.finished_at && `, ended ${formatTime(rollout.finished_at)}`}
+            {rollout.trigger && `, after ${describeTrigger(rollout.trigger)}`}
           </Typography>
         </Stack>
       </Box>
@@ -139,7 +177,9 @@ const RolloutView: React.FC = () => {
       </Stack>
       {isActive(rollout) && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          You can leave this page: the rollout goes on.
+          {rollout.waiting_since
+            ? 'The rollout goes on once the step is approved. Stop it if it shouldn’t.'
+            : 'You can leave this page: the rollout goes on.'}
         </Typography>
       )}
       {stopping && (

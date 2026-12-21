@@ -5,11 +5,27 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 
 import type { Run } from '../runs/useRuns.ts';
 
+export interface WebhookInput {
+  event: 'push' | 'tag';
+  /** Limits the branches or tags, such as release/*. Empty means all. */
+  pattern: string;
+}
+
+export interface Webhook extends WebhookInput {
+  path: string;
+  /** Only there right after it was made. */
+  secret?: string;
+}
+
 export interface ScheduleInput {
   job_id: number;
   /** Minute, hour, day of the month, month and weekday, or empty to run once. */
   cron: string;
   run_at: string | null;
+  /** Starts the job instead of a time. */
+  webhook?: WebhookInput | null;
+  /** Gives an existing webhook another address and secret. */
+  new_secret?: boolean;
   time_zone: string;
   enabled: boolean;
   /** In minutes. */
@@ -20,7 +36,8 @@ export interface ScheduleInput {
   answers: Record<string, unknown>;
 }
 
-export interface Schedule extends ScheduleInput {
+export interface Schedule extends Omit<ScheduleInput, 'webhook' | 'new_secret'> {
+  webhook?: Webhook | null;
   id: number;
   job_name: string;
   owner: string;
@@ -45,7 +62,7 @@ export const useSchedules = () =>
   });
 
 /** Runs a request that changes schedules, and loads them again. */
-function useScheduleMutation<T>(request: (value: T) => Promise<unknown>) {
+function useScheduleMutation<T, R>(request: (value: T) => Promise<R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: request,
@@ -55,9 +72,12 @@ function useScheduleMutation<T>(request: (value: T) => Promise<unknown>) {
 
 /** Creates a schedule, or replaces the one with the given ID. */
 export const useSaveSchedule = () =>
-  useScheduleMutation(({ id, input }: { id?: number; input: ScheduleInput }) =>
-    id === undefined ? apiClient.post(URL, input) : apiClient.put(`${URL}/${id}`, input)
-  );
+  useScheduleMutation(async ({ id, input }: { id?: number; input: ScheduleInput }) => {
+    const { data } = await (id === undefined
+      ? apiClient.post<Schedule>(URL, input)
+      : apiClient.put<Schedule>(`${URL}/${id}`, input));
+    return data;
+  });
 
 export const useEnableSchedule = () =>
   useScheduleMutation(({ id, enabled }: { id: number; enabled: boolean }) =>

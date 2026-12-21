@@ -69,6 +69,12 @@ func TestDescribe(t *testing.T) {
 	require.Equal(t, "/job/7", message.Path)
 	// Output can hold secrets.
 	require.Equal(t, []string{"Minions with problems (1): web1"}, message.Lines)
+	waiting := time.Now()
+	message = describe(model.JobRun{ID: 9, Name: "Patch", ScheduleID: &schedule, State: model.RunRunning, WaitingSince: &waiting, Steps: []model.RunStep{{}, {Approval: true}}})
+	require.Equal(t, "approval", message.Event)
+	require.Equal(t, "Patch waits for your approval", message.Title)
+	require.Equal(t, "/rollout/9", message.Path)
+
 	message = describe(model.JobRun{Name: "Patch", ScheduleID: &schedule, State: model.RunMissed, Message: "Late."})
 	require.Equal(t, "Patch didn't run", message.Title)
 	require.Equal(t, "/schedules?schedule=4", message.Path)

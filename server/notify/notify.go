@@ -29,7 +29,7 @@ type Channel struct {
 
 // Message is what to tell.
 type Message struct {
-	// Event is for programs: succeeded, failed, missed or test.
+	// Event is for programs: succeeded, failed, missed, approval or test.
 	Event string
 	Title string
 	Lines []string
