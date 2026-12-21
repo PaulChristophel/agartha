@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.0](https://github.com/PaulChristophel/agartha/compare/v0.38.0...v0.39.0) (2026-12-21)
+
+
+### Features
+
+* add staged rollouts ([7ebb203](https://github.com/PaulChristophel/agartha/commit/7ebb203ad1e487fef5b43e4144664b18facaf0ca))
+* add staged rollouts ([48ffddb](https://github.com/PaulChristophel/agartha/commit/48ffddbb70bc5403dd3eb4569cc6d7bb4ac6dc38))
+
 ## [0.38.0](https://github.com/PaulChristophel/agartha/compare/v0.37.1...v0.38.0) (2026-12-21)
 
 
