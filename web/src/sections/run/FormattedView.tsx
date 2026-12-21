@@ -16,11 +16,11 @@ import { usePreferences } from 'src/api/preferences.ts';
 
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
+import TargetFields from '../inventories/TargetFields.tsx';
 import { readForm, writeForm, type FormState } from './form.ts';
 import {
   hasTarget,
   parsePillar,
-  TARGET_TYPES,
   CLIENT_TYPES,
   type Schedule,
   supportsAsync,
@@ -196,32 +196,9 @@ const FormattedView: React.FC<{
 
       <Grid container spacing={2} sx={{ alignItems: 'flex-start' }}>
         {targeted && (
-          <>
-            <Grid size={{ xs: 12, sm: 4, md: 2 }}>
-              <TextField
-                select
-                fullWidth
-                label="Target Type"
-                value={form.tgtType}
-                onChange={(event) => update({ tgtType: event.target.value })}
-              >
-                {TARGET_TYPES.map((type) => (
-                  <MenuItem key={type} value={type}>
-                    {type}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 12, sm: 8, md: 4 }}>
-              <TextField
-                fullWidth
-                label="Target"
-                placeholder={form.tgtType === 'list' ? 'minion1,minion2' : undefined}
-                value={form.tgt}
-                onChange={(event) => update({ tgt: event.target.value })}
-              />
-            </Grid>
-          </>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <TargetFields tgt={form.tgt} tgtType={form.tgtType} onChange={update} />
+          </Grid>
         )}
         <Grid size={{ xs: 12, md: 6 }}>
           <FunctionField

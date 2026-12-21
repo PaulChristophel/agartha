@@ -26,6 +26,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
+	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
 	"github.com/PaulChristophel/agartha/server/api/v1/jobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/netapi"
@@ -41,6 +42,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/authUser"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/userSettings"
+	"github.com/PaulChristophel/agartha/server/api/v1/teams"
 	"github.com/PaulChristophel/agartha/server/api/v1/tokens"
 	"github.com/PaulChristophel/agartha/server/api/v1/validate"
 
@@ -275,6 +277,7 @@ func addServerRoutes(router *gin.Engine) {
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
+	teams.AddRoutes(grpV1, db.DB)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
@@ -294,6 +297,7 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
+	inventories.AddRoutes(saltOperational, db.DB)
 	notifier := notify.New(notifyOptions)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -15,12 +16,14 @@ import (
 	"gorm.io/gorm"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/teams"
 
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"go.uber.org/zap"
 )
 
 type credentials struct {
@@ -193,6 +196,7 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 	}
 
 	record.SetUser(user.ID, user.Username)
+	updateGroups(c.Request.Context(), db, user, userData, method)
 
 	// Create JWT token
 	maxAge := (time.Hour * 8)
@@ -287,6 +291,26 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 	// cookie on /auth/session after logout.
 	expireLegacyAuthCookie(c)
 	return tokenString, nil
+}
+
+// updateGroups stores the LDAP groups of a user, which make them a member of teams. If the directory
+// can't be reached, the groups of the last sign-in stay.
+func updateGroups(ctx context.Context, database *gorm.DB, user model.AuthUser, data userData, method string) {
+	if (method == "cas" || method == "oidc") && ldapOptions.Configured() {
+		// Salt looks up these users in the directory by the same name.
+		groups, err := ldapGroups(user.Username)
+		if err != nil {
+			logger.GetLogger().Warn("Failed to look up the LDAP groups of a user", zap.String("user", user.Username), zap.Error(err))
+			return
+		}
+		data.Groups, data.GroupsKnown = groups, true
+	}
+	if !data.GroupsKnown {
+		return
+	}
+	if err := teams.SetGroups(ctx, database, user.ID, data.Groups); err != nil {
+		logger.GetLogger().Error("Failed to store the LDAP groups of a user", zap.String("user", user.Username), zap.Error(err))
+	}
 }
 
 // failureReason explains a failed sign-in in the audit log. The address in a CAS error holds the

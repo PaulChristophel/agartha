@@ -6,6 +6,7 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 import type { RunCommand } from 'src/sections/run/command.ts';
 import type { Answers, SurveyQuestion } from 'src/sections/survey/survey.ts';
 
+import type { Sharing } from '../teams/useTeams.ts';
 import type { PlaybookJob } from '../runs/useRuns.ts';
 
 /** A step of a rollout. It starts once the step before succeeded on all minions. */
@@ -24,7 +25,7 @@ export interface RolloutStep {
   time_limit: number;
 }
 
-export interface SavedJobInput {
+export interface SavedJobInput extends Sharing {
   name: string;
   description: string;
   /** Empty if the job runs a playbook. */
@@ -34,13 +35,16 @@ export interface SavedJobInput {
   steps?: RolloutStep[];
   /** Questions that the job asks when it runs. */
   survey: SurveyQuestion[];
-  shared: boolean;
 }
 
 export interface SavedJob extends SavedJobInput {
   id: number;
   owner: string;
   editable: boolean;
+  /** Whether the user may delete and share it. */
+  manageable: boolean;
+  /** Who changed what it runs, if that wasn’t the owner. */
+  edited_by: string;
   created_at: string;
   updated_at: string;
 }

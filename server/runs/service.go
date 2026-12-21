@@ -37,7 +37,7 @@ const (
 	saveTimeout = 10 * time.Second
 )
 
-var errForeignPlaybook = errors.New("the playbook belongs to someone else, so the saved job must name a fixed version")
+var errForeignPlaybook = errors.New("someone else saved the latest version of the playbook, so the saved job must name a fixed version")
 
 var active = []string{model.RunStarting, model.RunRunning}
 
@@ -126,12 +126,13 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
-	signIn := s.signInAs(user)
+	signIn, start := s.signInAs(user), ByToken
 	if token != "" {
 		signedIn := session{salt: s.salt.Session(token), masterCommands: masterCommands}
 		signIn = func(context.Context) (session, func(), error) { return signedIn, func() {}, nil }
+		start = ByHand
 	}
-	s.pending.Go(func() { s.execute(run, user, job, entry, false, signIn) })
+	s.pending.Go(func() { s.execute(run, user, job, entry, start, signIn) })
 	return run, nil
 }
 
@@ -152,13 +153,13 @@ func (s *Service) signInAs(user model.AuthUser) func(context.Context) (session, 
 }
 
 // execute starts the job and stores what became of it. From then on, watch follows it.
-func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry uint64, unattended bool, signIn func(context.Context) (session, func(), error)) {
+func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry uint64, start Start, signIn func(context.Context) (session, func(), error)) {
 	ctx, cancel := context.WithDeadline(s.work, run.Deadline)
 	defer cancel()
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
 	run.Playbook = job.Playbook
 
-	started, err := s.launch(ctx, &run, user, job, unattended, signIn)
+	started, err := s.launch(ctx, &run, user, job, start, signIn)
 	if err != nil {
 		message := sentence(err)
 		switch {
@@ -193,16 +194,15 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets").Updates(&run).Error)
 }
 
-func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, unattended bool, signIn func(context.Context) (session, func(), error)) (launch, error) {
+func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {
 	var playbook playbooks.Detail
 	if job.Playbook != nil {
 		var err error
 		if playbook, err = playbooks.Load(ctx, s.database, user, job.Playbook.PlaybookID, job.Playbook.Version); err != nil {
 			return launch{}, err
 		}
-		if unattended && job.Playbook.Version == 0 && playbook.Owner != user.Username {
-			// Otherwise the owner of the playbook could run anything with the rights of this user.
-			return launch{}, errForeignPlaybook
+		if err := start.checkPlaybook(user, *job.Playbook, playbook); err != nil {
+			return launch{}, err
 		}
 	}
 	var bundle credentials.Bundle

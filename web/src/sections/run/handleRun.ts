@@ -1,3 +1,5 @@
+import { resolveInventory } from 'src/hooks/inventories/useInventories.ts';
+
 import { apiClient, isApiError } from 'src/api/client.ts';
 
 import { buildPayload, type RunCommand } from './command.ts';
@@ -16,7 +18,8 @@ export interface RunOutput {
   failed: string[];
 }
 
-export async function handleRun(command: RunCommand): Promise<RunOutput> {
+export async function handleRun(given: RunCommand): Promise<RunOutput> {
+  const command = await resolveInventory(given);
   let returned: unknown[];
   try {
     const response = await apiClient.post<{ return: unknown[] }>('/api/v1/netapi/', [

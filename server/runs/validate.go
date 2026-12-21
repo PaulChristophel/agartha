@@ -17,7 +17,7 @@ var (
 
 const maxGroupsLength = 200
 
-var targetTypes = []string{"glob", "pcre", "list", "grain", "grain_pcre", "pillar", "pillar_pcre", "range", "compound", "nodegroup", "ipcidr"}
+var targetTypes = []string{"glob", "pcre", "list", "grain", "grain_pcre", "pillar", "pillar_pcre", "range", "compound", "nodegroup", "ipcidr", model.TargetInventory}
 
 const maxCredentials = 10
 

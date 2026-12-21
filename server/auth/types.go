@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/tls"
+	"net"
 	"net/http"
 	"time"
 
@@ -25,7 +26,12 @@ var singleLogout bool
 var enabledMethods = map[string]struct{}{}
 var casHTTPClient = &http.Client{Timeout: 10 * time.Second}
 var ldapDialURL = func(server string) (ldapConnection, error) {
-	return ldap.DialURL(server)
+	connection, err := ldap.DialURL(server, ldap.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}))
+	if err != nil {
+		return nil, err
+	}
+	connection.SetTimeout(15 * time.Second)
+	return connection, nil
 }
 
 func SetOptions(secret []byte, methods []string, ldap config.LDAPOptions, cas config.CASOptions, cookieSecure bool) {

@@ -6,8 +6,8 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
+import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -15,13 +15,21 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import {
+  INVENTORY,
+  useInventories,
+  withInventoryName,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { hasTarget } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
-import { hasTarget, TARGET_TYPES } from '../run/command.ts';
+import SharingFields from '../teams/SharingFields.tsx';
+import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import {
   moved,
@@ -70,6 +78,8 @@ const StepFields: React.FC<StepFieldsProps> = ({
   const job = jobs.find(({ id }) => id === step.job_id);
   const questions = openQuestions(job, asked);
   const ownTarget = job?.playbook ?? (job && hasTarget(job.command.client) ? job.command : null);
+  const { data: inventories = [] } = useInventories();
+  const own = ownTarget && withInventoryName(ownTarget, inventories);
   return (
     <Paper variant="outlined" role="group" aria-label={`Step ${index + 1}`} sx={{ p: 2 }}>
       <Stack spacing={2}>
@@ -99,7 +109,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
               : job?.description || undefined
           }
           onChange={(event) =>
-            onChange({ job_id: Number(event.target.value), answers: {}, tgt: '' })
+            onChange({ job_id: Number(event.target.value), answers: {}, tgt: '', tgtType: 'glob' })
           }
         >
           {jobs.map(({ id, name }) => (
@@ -109,39 +119,19 @@ const StepFields: React.FC<StepFieldsProps> = ({
           ))}
         </TextField>
         {ownTarget && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              label="Other target (optional)"
-              placeholder={ownTarget.tgt}
-              value={step.tgt}
-              helperText={
-                step.tgt
-                  ? undefined
-                  : `Runs on ${ownTarget.tgtType === 'glob' ? '' : `${ownTarget.tgtType} `}${ownTarget.tgt}, as in the job.`
-              }
-              onChange={(event) => onChange({ tgt: event.target.value })}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { style: { fontFamily: 'monospace' } },
-              }}
-            />
-            {step.tgt && (
-              <TextField
-                select
-                label="Target type"
-                value={step.tgtType}
-                onChange={(event) => onChange({ tgtType: event.target.value })}
-                sx={{ minWidth: 150 }}
-              >
-                {TARGET_TYPES.map((type) => (
-                  <MenuItem key={type} value={type}>
-                    {type}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-          </Stack>
+          <TargetFields
+            tgt={step.tgt}
+            tgtType={step.tgtType}
+            label="Other target (optional)"
+            typeLabel="Target type"
+            placeholder={own?.tgt}
+            helperText={
+              step.tgt
+                ? undefined
+                : `Runs on ${own?.tgtType === 'glob' ? '' : `${own?.tgtType} `}${own?.tgt}, as in the job.`
+            }
+            onChange={onChange}
+          />
         )}
         {questions.length > 0 && (
           <SurveyFields
@@ -213,7 +203,10 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
   const [steps, setSteps] = useState<StepDraft[]>(() =>
     job?.steps?.length ? draftSteps(job.steps) : [newStep(0), newStep(1)]
   );
-  const [shared, setShared] = useState((!copy && job?.shared) ?? false);
+  const [sharing, setSharing] = useState<Sharing>({
+    shared: (!copy && job?.shared) ?? false,
+    teams: (!copy && job?.teams) || [],
+  });
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const save = useSaveJob();
@@ -224,12 +217,13 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     const open = openQuestions(jobOf(step), asked);
     return (
       jobOf(step) !== undefined &&
+      (step.tgtType !== INVENTORY || step.tgt !== '') &&
       waitValid(step) &&
       limitValid(step) &&
       missingAnswer(open, { ...initialAnswers(open), ...step.answers }) === null
     );
   };
-  const hidden = steps.some((step) => jobOf(step)?.shared === false);
+  const hidden = steps.some((step) => !reachesAll(jobOf(step), sharing));
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -256,7 +250,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
-          shared,
+          ...sharing,
         },
       },
       { onSuccess: onClose }
@@ -346,17 +340,21 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 Ask for values when it runs…
               </Button>
             )}
-            <FormControlLabel
-              control={
-                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              }
-              label="Share with everyone"
+            <SharingFields
+              value={sharing}
+              disabled={!copy && job?.manageable === false}
+              onChange={setSharing}
             />
-            {shared && (
+            {(sharing.shared || sharing.teams.length > 0) && (
               <Alert severity="info">
-                Everyone with Salt access can see and run it, with their own Salt permissions. Only
-                you and superusers can change it.
-                {hidden && ' To run it, others also need the jobs of all steps to be shared.'}
+                Whoever it is shared with can see and run it, with their own Salt permissions.
+                {hidden && ' To run it, they also need the jobs of all steps.'}
+              </Alert>
+            )}
+            {!copy && job?.edited_by && (
+              <Alert severity="warning">
+                {job.edited_by} changed what this rollout runs. Schedules, webhooks and API tokens
+                can use it again once the owner has checked and saved it.
               </Alert>
             )}
             {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}

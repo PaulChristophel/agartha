@@ -1,3 +1,5 @@
+import { INVENTORY } from 'src/hooks/inventories/useInventories.ts';
+
 import type { Preferences } from 'src/api/preferences.ts';
 
 import { formatCommandLine } from './cli.ts';
@@ -41,7 +43,7 @@ export const readForm = (
     batch: BATCH_PATTERN.test(batch) ? batch : '',
     timeout: params.get('timeout') ?? ((isNew && defaults?.timeout) || '').toString(),
     tgt: params.get('tgt') ?? ((isNew && defaults?.target) || ''),
-    tgtType: TARGET_TYPES.includes(tgtType) ? tgtType : 'glob',
+    tgtType: [INVENTORY, ...TARGET_TYPES].includes(tgtType) ? tgtType : 'glob',
     fun: params.get('fun') ?? '',
     args: params.get('args') ?? '',
     kwargs: params.get('kwargs') ?? '',

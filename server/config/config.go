@@ -400,3 +400,8 @@ func InitConfig() error {
 	AgarthaConfig = &Config{}
 	return v.Unmarshal(AgarthaConfig)
 }
+
+// Configured tells whether the options point to a real directory.
+func (o LDAPOptions) Configured() bool {
+	return !isPlaceholder(o.Server) && !isPlaceholder(o.User) && !isPlaceholder(o.Password)
+}

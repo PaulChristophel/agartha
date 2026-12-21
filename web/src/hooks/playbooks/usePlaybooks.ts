@@ -3,10 +3,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
-export interface PlaybookInput {
+import type { Sharing } from '../teams/useTeams.ts';
+
+export interface PlaybookInput extends Sharing {
   name: string;
   description: string;
-  shared: boolean;
   /** A single-file playbook, or the one that a project starts with. */
   content: string;
   /** A zip file in base64 with the whole project, or empty. */
@@ -17,13 +18,14 @@ export interface PlaybookInput {
   changes: Record<string, string | null>;
 }
 
-export interface Playbook {
+export interface Playbook extends Sharing {
   id: number;
   name: string;
   description: string;
-  shared: boolean;
   owner: string;
   editable: boolean;
+  /** Whether the user may delete and share it. */
+  manageable: boolean;
   version: number;
   created_at: string;
   updated_at: string;

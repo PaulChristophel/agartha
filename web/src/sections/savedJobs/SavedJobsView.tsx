@@ -26,6 +26,11 @@ import {
   type SavedJob,
   useDeleteSavedJob,
 } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import {
+  type Inventory,
+  useInventories,
+  withInventoryName,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -40,6 +45,7 @@ import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
 import type { Answers } from '../survey/survey.ts';
+import SharingChips from '../teams/SharingChips.tsx';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
 import RolloutDialog from '../rollouts/RolloutDialog.tsx';
 import HistoryDialog from '../schedules/HistoryDialog.tsx';
@@ -51,21 +57,23 @@ const code = { fontFamily: 'monospace', fontSize: 14, overflowWrap: 'anywhere' }
 function describeJob(
   { command, playbook, steps }: SavedJob,
   names: Map<number, string>,
-  jobs: SavedJob[]
+  jobs: SavedJob[],
+  inventories: Inventory[]
 ): string {
   if (steps?.length) {
     return steps
-      .map(({ job_id, tgt }) => {
+      .map(({ job_id, ...target }) => {
+        const { tgt } = withInventoryName(target, inventories);
         const name = jobs.find(({ id }) => id === job_id)?.name ?? `Job ${job_id}`;
         return tgt ? `${name} on ${tgt}` : name;
       })
       .join(' → ');
   }
-  if (!playbook) return formatCommandLine(command);
+  if (!playbook) return formatCommandLine(withInventoryName(command, inventories));
   return [
     `${names.get(playbook.playbook_id) ?? `Playbook ${playbook.playbook_id}`},`,
     playbook.version ? `version ${playbook.version},` : 'latest version,',
-    `on ${playbook.tgtType === 'glob' ? '' : `${playbook.tgtType} `}${playbook.tgt}`,
+    `on ${playbook.tgtType === 'glob' ? '' : `${playbook.tgtType} `}${withInventoryName(playbook, inventories).tgt}`,
     ...(playbook.place === 'master' ? ['from the Salt master'] : []),
     ...(playbook.check ? ['(check only)'] : []),
   ].join(' ');
@@ -85,6 +93,7 @@ const SavedJobsView: React.FC = () => {
   const { results, run, clear } = useRunner();
   const { data: playbooks = [] } = usePlaybooks();
   const { data: schedules = [] } = useSchedules();
+  const { data: inventories = [] } = useInventories();
   const username = useSession().authUser?.username;
   const playbookRun = useMutation({
     mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
@@ -106,7 +115,7 @@ const SavedJobsView: React.FC = () => {
   const names = new Map(playbooks.map(({ id, name }) => [id, name]));
   const isScheduled = (job: SavedJob) => schedules.some(({ job_id }) => job_id === job.id);
   const rows = jobs
-    .map((job) => ({ job, line: describeJob(job, names, jobs) }))
+    .map((job) => ({ job, line: describeJob(job, names, jobs, inventories) }))
     .filter(({ job, line }) =>
       [job.name, job.description, job.owner, line].some((text) =>
         text.toLowerCase().includes(wanted)
@@ -171,7 +180,7 @@ const SavedJobsView: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {job.owner}
-                    {job.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    <SharingChips shared={job.shared} teams={job.teams} editedBy={job.edited_by} />
                     {isRollout(job) && <Chip size="small" label="Rollout" sx={{ ml: 1 }} />}
                     {isScheduled(job) && <Chip size="small" label="Scheduled" sx={{ ml: 1 }} />}
                   </TableCell>
@@ -211,17 +220,17 @@ const SavedJobsView: React.FC = () => {
                       </Button>
                     )}
                     {job.editable && (
-                      <>
-                        <Button
-                          size="small"
-                          onClick={() => (isRollout(job) ? setRollout({ job }) : setEditing(job))}
-                        >
-                          Edit
-                        </Button>
-                        <Button size="small" color="error" onClick={() => setDeleting(job)}>
-                          Delete
-                        </Button>
-                      </>
+                      <Button
+                        size="small"
+                        onClick={() => (isRollout(job) ? setRollout({ job }) : setEditing(job))}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    {job.manageable && (
+                      <Button size="small" color="error" onClick={() => setDeleting(job)}>
+                        Delete
+                      </Button>
                     )}
                   </TableCell>
                 </TableRow>
@@ -259,11 +268,11 @@ const SavedJobsView: React.FC = () => {
         >
           {running.playbook || isRollout(running) ? (
             <Typography sx={{ overflowWrap: 'anywhere' }}>
-              {describeJob(running, names, jobs)}
+              {describeJob(running, names, jobs, inventories)}
             </Typography>
           ) : (
             <Box component="code" sx={code}>
-              {formatCommandLine(running.command)}
+              {formatCommandLine(withInventoryName(running.command, inventories))}
             </Box>
           )}
           {running.playbook?.place === 'master' && (
@@ -287,7 +296,7 @@ const SavedJobsView: React.FC = () => {
           onConfirm={() => deleteJob.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
         >
           <Typography>
-            {deleting.shared
+            {deleting.shared || deleting.teams.length > 0
               ? 'This removes it for everyone and can’t be undone.'
               : 'This can’t be undone.'}
             {isScheduled(deleting) && ' Its schedules are deleted too.'}

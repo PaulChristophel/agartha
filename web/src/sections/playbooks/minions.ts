@@ -1,3 +1,5 @@
+import { resolveInventory } from 'src/hooks/inventories/useInventories.ts';
+
 import { ask, command } from './salt.ts';
 
 // The server writes playbooks there, under names with their ID and version (runs/playbook.go).
@@ -17,8 +19,9 @@ const FIRST_ANSWER = 20_000;
 
 /** Sorts the minions by whether they can run playbooks. */
 export async function checkMinions(tgt: string, tgtType: string) {
+  const target = await resolveInventory({ tgt, tgtType });
   const returned = await ask(
-    command({ tgt, tgtType, fun: 'sys.list_functions', args: ['ansible.playbooks'] }),
+    command({ ...target, fun: 'sys.list_functions', args: ['ansible.playbooks'] }),
     FIRST_ANSWER
   );
   const able: string[] = [];

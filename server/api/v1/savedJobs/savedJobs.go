@@ -1,6 +1,7 @@
 package savedJobs
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/survey"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -35,12 +37,19 @@ type SavedJob struct {
 	// needs the one before to succeed on all minions. Then the command is empty.
 	Steps []model.RolloutStep `json:"steps"`
 	// Survey asks for values when the job runs.
-	Survey    []model.SurveyQuestion `json:"survey"`
-	Shared    bool                   `json:"shared"`
-	Owner     string                 `json:"owner"`
-	Editable  bool                   `json:"editable"`
-	CreatedAt time.Time              `json:"created_at"`
-	UpdatedAt time.Time              `json:"updated_at"`
+	Survey []model.SurveyQuestion `json:"survey"`
+	Shared bool                   `json:"shared"`
+	// Teams that may use or edit it.
+	Teams    []teams.Share `json:"teams"`
+	Owner    string        `json:"owner"`
+	Editable bool          `json:"editable"`
+	// Manageable tells whether the caller may delete and share it.
+	Manageable bool `json:"manageable"`
+	// EditedBy is who changed what the job runs, if that wasn't the owner. Until the owner saves the
+	// job, it doesn't run by schedules, webhooks and API tokens.
+	EditedBy  string    `json:"edited_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Input is what a client sends to create or replace a saved job.
@@ -54,6 +63,8 @@ type Input struct {
 	Steps  []model.RolloutStep    `json:"steps"`
 	Survey []model.SurveyQuestion `json:"survey"`
 	Shared bool                   `json:"shared"`
+	// Teams that may use or edit it. Without this list, they stay as they are.
+	Teams *[]teams.Share `json:"teams"`
 }
 
 // Answers answer the survey of a saved job.
@@ -74,7 +85,7 @@ type handler struct {
 // list retrieves the caller's saved jobs and the shared ones.
 //
 //	@Summary		List saved jobs.
-//	@Description	Returns the caller's own saved jobs and those that other users share, ordered by name.
+//	@Description	Returns the caller's own saved jobs and those that are shared with everyone or the caller's teams, ordered by name.
 //	@Tags			SavedJobs
 //	@Produce		json
 //	@Success		200	{array}		SavedJob
@@ -90,17 +101,26 @@ func (h handler) list(c *gin.Context) {
 	}
 	var templates []model.JobTemplate
 	err := h.database.WithContext(c.Request.Context()).
-		Preload("User").
-		Where("user_id = ? OR shared", user.ID).
+		Preload("User").Preload("EditedBy").
+		Where(teams.Visible(model.SharedJob, user.ID)).
 		Order("lower(name), id").
 		Find(&templates).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
 	}
+	ids := make([]uint, len(templates))
+	for i, template := range templates {
+		ids[i] = template.ID
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedJob, ids...)
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
 	jobs := make([]SavedJob, len(templates))
 	for i, template := range templates {
-		jobs[i] = toSavedJob(template, user)
+		jobs[i] = toSavedJob(template, access)
 	}
 	c.JSON(http.StatusOK, jobs)
 }
@@ -129,32 +149,39 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, input.Playbook); err != nil || problem != "" {
-		if err != nil {
-			fail(c, "check the credentials of", err)
-		} else {
-			httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
-		}
-		return
-	}
-	if !h.checkSteps(c, user, input) {
-		return
-	}
 	template := model.JobTemplate{UserID: user.ID}
-	audit.From(c).Describe("%s", input.Name)
+	if !h.check(c, user, input, template) {
+		return
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedJob)
+	if err != nil {
+		fail(c, "create", err)
+		return
+	}
+	sharing, ok := access.ShareFrom(c, 0, user.ID, false, input.Shared, input.Teams)
+	if !ok {
+		return
+	}
+	audit.From(c).Describe("%s%s", input.Name, sharing.Note)
 	input.apply(&template)
-	if err := h.database.WithContext(c.Request.Context()).Omit("User").Create(&template).Error; err != nil {
+	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("User", "EditedBy").Create(&template).Error; err != nil {
+			return err
+		}
+		return teams.Save(tx, model.SharedJob, template.ID, sharing.Teams)
+	})
+	if err != nil {
 		fail(c, "create", err)
 		return
 	}
 	template.User = user
-	c.JSON(http.StatusCreated, toSavedJob(template, user))
+	h.answer(c, http.StatusCreated, user, template)
 }
 
 // update replaces a saved job.
 //
 //	@Summary		Replace a saved job.
-//	@Description	Only the owner can change a saved job. Superusers can also change shared ones.
+//	@Description	The owner can change a saved job, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. Editors can only add credentials, inventories and jobs that they can use themselves. If someone other than the owner changes what the job runs, it only runs by hand until the owner saves it.
 //	@Tags			SavedJobs
 //	@Accept			json
 //	@Produce		json
@@ -169,7 +196,7 @@ func (h handler) create(c *gin.Context) {
 //	@Router			/api/v1/saved_jobs/{id} [put]
 //	@Security		Bearer
 func (h handler) update(c *gin.Context) {
-	user, template, ok := h.findEditable(c)
+	user, template, access, ok := h.findEditable(c)
 	if !ok {
 		return
 	}
@@ -177,37 +204,93 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Superusers can change the jobs of others, whose credentials they may not use themselves.
+	// Whoever may edit the job can keep what they may not use themselves, but not add it.
+	before := template
 	if template.UserID == user.ID {
-		if problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, input.Playbook); err != nil || problem != "" {
-			if err != nil {
-				fail(c, "check the credentials of", err)
-			} else {
-				httputil.NewError(c, http.StatusBadRequest, "Credentials: "+problem)
-			}
-			return
-		}
-		if !h.checkSteps(c, user, input) {
-			return
-		}
+		before = model.JobTemplate{}
 	}
+	if !h.check(c, user, input, before) {
+		return
+	}
+	sharing, ok := access.ShareFrom(c, template.ID, template.UserID, template.Shared, input.Shared, input.Teams)
+	if !ok {
+		return
+	}
+	old := contents(template)
 	input.apply(&template)
-	err := h.database.WithContext(c.Request.Context()).
-		Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Shared", "UpdatedAt").
-		Updates(&template).Error
+	switch {
+	case template.UserID == user.ID:
+		template.EditedByID, template.EditedBy = nil, nil
+	case old != contents(template):
+		template.EditedByID, template.EditedBy = &user.ID, &user
+	}
+	audit.From(c).Describe("%s%s", template.Name, sharing.Note)
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		err := tx.Omit("User", "EditedBy").
+			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Shared", "EditedByID", "UpdatedAt").
+			Updates(&template).Error
+		if err != nil || sharing.Note == "" {
+			return err
+		}
+		return teams.Save(tx, model.SharedJob, template.ID, sharing.Teams)
+	})
 	if err != nil {
 		fail(c, "update", err)
 		return
 	}
-	c.JSON(http.StatusOK, toSavedJob(template, user))
+	h.answer(c, http.StatusOK, user, template)
 }
 
-// checkSteps answers the request if a rollout names jobs that it can't run. What only shows with the
-// answers to the survey is checked when it starts.
-func (h handler) checkSteps(c *gin.Context, user model.AuthUser, input Input) bool {
-	problem, err := runs.CheckSteps(c.Request.Context(), h.database, user, input.Steps)
+// contents is everything that decides what a job runs.
+func contents(template model.JobTemplate) string {
+	shown := toSavedJob(template, teams.Access{})
+	encoded, _ := json.Marshal([]any{shown.Command, shown.Playbook, shown.Steps, shown.Survey})
+	return string(encoded)
+}
+
+func (h handler) answer(c *gin.Context, status int, user model.AuthUser, template model.JobTemplate) {
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedJob, template.ID)
 	if err != nil {
-		fail(c, "check the steps of", err)
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(status, toSavedJob(template, access))
+}
+
+// check answers the request if the job names credentials, an inventory or other jobs that the user
+// can't use. What the job had before is left alone. What only shows with the answers to the survey
+// is checked when it starts.
+func (h handler) check(c *gin.Context, user model.AuthUser, input Input, before model.JobTemplate) bool {
+	ctx := c.Request.Context()
+	playbook, known := input.Playbook, model.JobCommand{Tgt: before.Job.Tgt, TgtType: before.Job.TgtType}
+	if before.Playbook != nil {
+		known.Tgt, known.TgtType = before.Playbook.Tgt, before.Playbook.TgtType
+	}
+	problem, err := "", error(nil)
+	if playbook != nil {
+		added := *playbook
+		if before.Playbook != nil {
+			added.Credentials = slices.DeleteFunc(slices.Clone(added.Credentials), func(id uint) bool {
+				return slices.Contains(before.Playbook.Credentials, id)
+			})
+		}
+		if problem, err = runs.CheckCredentials(ctx, h.database, user, &added); problem != "" {
+			problem = "Credentials: " + problem
+		}
+	}
+	tgt, tgtType := input.Command.Tgt, input.Command.TgtType
+	if playbook != nil {
+		tgt, tgtType = playbook.Tgt, playbook.TgtType
+	}
+	switch {
+	case err != nil || problem != "":
+	case len(input.Steps) > 0:
+		problem, err = runs.CheckSteps(ctx, h.database, user, input.Steps, before.Steps)
+	case tgt != known.Tgt || tgtType != known.TgtType:
+		problem, err = runs.CheckTarget(ctx, h.database, user, input.Command, playbook, runs.ByHand)
+	}
+	if err != nil {
+		fail(c, "check", err)
 		return false
 	}
 	if problem != "" {
@@ -220,7 +303,7 @@ func (h handler) checkSteps(c *gin.Context, user model.AuthUser, input Input) bo
 // remove deletes a saved job.
 //
 //	@Summary		Delete a saved job.
-//	@Description	Only the owner can delete a saved job. Superusers can also delete shared ones.
+//	@Description	Only the owner can delete a saved job, not teams with the edit role. Superusers can also delete shared ones.
 //	@Tags			SavedJobs
 //	@Param			id	path	int	true	"Saved job ID"
 //	@Success		204
@@ -231,11 +314,21 @@ func (h handler) checkSteps(c *gin.Context, user model.AuthUser, input Input) bo
 //	@Router			/api/v1/saved_jobs/{id} [delete]
 //	@Security		Bearer
 func (h handler) remove(c *gin.Context) {
-	_, template, ok := h.findEditable(c)
+	_, template, access, ok := h.findEditable(c)
 	if !ok {
 		return
 	}
-	if err := h.database.WithContext(c.Request.Context()).Delete(&model.JobTemplate{}, template.ID).Error; err != nil {
+	if !access.CanManage(template.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner can delete this saved job.")
+		return
+	}
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := teams.Remove(tx, model.SharedJob, template.ID); err != nil {
+			return err
+		}
+		return tx.Delete(&model.JobTemplate{}, template.ID).Error
+	})
+	if err != nil {
 		fail(c, "delete", err)
 		return
 	}
@@ -272,7 +365,7 @@ func (h handler) resolve(c *gin.Context) {
 	var template model.JobTemplate
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
-		err = h.database.WithContext(c.Request.Context()).Where("user_id = ? OR shared", user.ID).First(&template, id).Error
+		err = h.database.WithContext(c.Request.Context()).Where(teams.Visible(model.SharedJob, user.ID)).First(&template, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
 	}
@@ -293,43 +386,50 @@ func (h handler) resolve(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return
 	}
+	problem, err = runs.ResolveTarget(c.Request.Context(), h.database, user, &command, playbook, runs.ByHand)
+	if err != nil {
+		fail(c, "load the inventory of", err)
+		return
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
 	c.JSON(http.StatusOK, Resolved{Command: command, Playbook: playbook})
 }
 
 // findEditable loads the requested job. A job that the caller can't see looks like a missing one.
-func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, bool) {
+func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
 	var template model.JobTemplate
+	var access teams.Access
 	user, ok := currentUser(c)
 	if !ok {
-		return user, template, false
+		return user, template, access, false
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
 		err = h.database.WithContext(c.Request.Context()).
-			Preload("User").
-			Where("user_id = ? OR shared", user.ID).
+			Preload("User").Preload("EditedBy").
+			Where(teams.Visible(model.SharedJob, user.ID)).
 			First(&template, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
 	}
 	if err == nil {
 		audit.From(c).Describe("%s", template.Name)
+		access, err = teams.Load(c.Request.Context(), h.database, user, model.SharedJob, template.ID)
 	}
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		httputil.NewError(c, http.StatusNotFound, "Saved job not found.")
 	case err != nil:
 		fail(c, "load", err)
-	case !canEdit(template, user):
-		httputil.NewError(c, http.StatusForbidden, "Only the owner can change this saved job.")
+	case !access.CanEdit(template.ID, template.UserID):
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this saved job.")
 	default:
-		return user, template, true
+		return user, template, access, true
 	}
-	return user, template, false
-}
-
-func canEdit(template model.JobTemplate, user model.AuthUser) bool {
-	return template.UserID == user.ID || (template.Shared && user.IsSuperuser)
+	return user, template, access, false
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {
@@ -393,7 +493,7 @@ func (input Input) apply(template *model.JobTemplate) {
 	}
 }
 
-func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
+func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 	if template.Job.Args == nil {
 		template.Job.Args = []any{}
 	}
@@ -406,6 +506,10 @@ func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
 	if template.Steps == nil {
 		template.Steps = []model.RolloutStep{}
 	}
+	editedBy := ""
+	if template.EditedBy != nil {
+		editedBy = template.EditedBy.Username
+	}
 	return SavedJob{
 		ID:          template.ID,
 		Name:        template.Name,
@@ -415,8 +519,11 @@ func toSavedJob(template model.JobTemplate, user model.AuthUser) SavedJob {
 		Steps:       template.Steps,
 		Survey:      template.Survey,
 		Shared:      template.Shared,
+		Teams:       access.Shares(template.ID),
+		EditedBy:    editedBy,
+		Manageable:  access.CanManage(template.UserID),
 		Owner:       template.User.Username,
-		Editable:    canEdit(template, user),
+		Editable:    access.CanEdit(template.ID, template.UserID),
 		CreatedAt:   template.CreatedAt,
 		UpdatedAt:   template.UpdatedAt,
 	}

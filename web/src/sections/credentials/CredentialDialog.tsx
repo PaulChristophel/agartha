@@ -4,15 +4,14 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
+import type { Sharing } from 'src/hooks/teams/useTeams.ts';
 import {
   KINDS,
   type Credential,
@@ -25,6 +24,7 @@ import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { parsePillar } from '../run/command.ts';
+import SharingFields from '../teams/SharingFields.tsx';
 
 interface CredentialDialogProps {
   credential?: Credential;
@@ -54,7 +54,10 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
   const [variable, setVariable] = useState(
     credential?.kind === 'git_token' ? (credential.variables[0] ?? 'git_token') : 'git_token'
   );
-  const [shared, setShared] = useState(credential?.shared ?? false);
+  const [sharing, setSharing] = useState<Sharing>({
+    shared: credential?.shared ?? false,
+    teams: credential?.teams ?? [],
+  });
   const [secretText, setSecretText] = useState('');
   const save = useSaveCredential();
 
@@ -87,7 +90,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     save.mutate(
       {
         id: credential?.id,
-        input: { name, kind, description, username, variable, shared, secret: secret() },
+        input: { name, kind, description, username, variable, ...sharing, secret: secret() },
       },
       { onSuccess: onClose }
     );
@@ -187,11 +190,11 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
               onChange={(event) => setDescription(event.target.value)}
               slotProps={{ htmlInput: { maxLength: 1000 } }}
             />
-            <FormControlLabel
-              control={
-                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              }
+            <SharingFields
+              useOnly
+              value={sharing}
               label="Everyone can use it in their playbooks, without seeing it"
+              onChange={setSharing}
             />
             {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
           </Stack>

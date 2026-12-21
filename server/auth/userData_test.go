@@ -138,6 +138,7 @@ func TestAuthLDAPBindsAndUsesDirectoryIdentity(t *testing.T) {
 				"givenName":      {"Alice"},
 				"sn":             {"Admin"},
 				"mail":           {"alice@example.test"},
+				"memberOf":       {"CN=Web,DC=example,DC=test"},
 			}),
 		}},
 	}
@@ -164,6 +165,8 @@ func TestAuthLDAPBindsAndUsesDirectoryIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "directory-alice", user.Username)
 	require.Equal(t, "alice@example.test", user.Email)
+	require.True(t, user.GroupsKnown)
+	require.Equal(t, []string{"CN=Web,DC=example,DC=test"}, user.Groups)
 	require.Equal(t, [][2]string{
 		{"requested-alice@example.test", "user-password"},
 		{"cn=service,dc=example,dc=test", "service-password"},
@@ -171,6 +174,20 @@ func TestAuthLDAPBindsAndUsesDirectoryIdentity(t *testing.T) {
 	require.Equal(t, ldapOptions.BaseDN, connection.searchRequest.BaseDN)
 	require.Equal(t, "(&(objectClass=person)(sAMAccountName=requested-alice))", connection.searchRequest.Filter)
 	require.True(t, connection.closed)
+
+	// Sign-in services send only a name, so the service account looks up the groups.
+	connection.binds, connection.closed = nil, false
+	groups, err := ldapGroups("Directory-Alice")
+	require.NoError(t, err)
+	require.Equal(t, user.Groups, groups)
+	require.Equal(t, [][2]string{{"cn=service,dc=example,dc=test", "service-password"}}, connection.binds)
+	require.True(t, connection.closed)
+	_, err = ldapGroups("someone")
+	require.ErrorContains(t, err, "someone else")
+	connection.searchResult = &ldap.SearchResult{}
+	groups, err = ldapGroups("someone")
+	require.NoError(t, err)
+	require.Empty(t, groups)
 }
 
 func TestAuthLDAPRejectsEmptyPasswordBeforeConnecting(t *testing.T) {

@@ -211,6 +211,10 @@ func (s *Service) runSchedule(run model.JobRun) {
 		s.finish(run, model.RunFailed, "The account of the owner is disabled.")
 		return
 	}
+	if problem := Unattended.CheckJob(schedule.User, schedule.Job); problem != "" {
+		s.finish(run, model.RunFailed, problem)
+		return
+	}
 	if len(schedule.Job.Steps) > 0 {
 		s.scheduleRollout(run, schedule)
 		return
@@ -218,6 +222,15 @@ func (s *Service) runSchedule(run model.JobRun) {
 	command, playbook, problem := survey.Apply(schedule.Job, Answers(schedule.Answers, run.Trigger))
 	if problem != "" {
 		s.finish(run, model.RunFailed, "The answers of the schedule don't fit the survey of the job any more: "+problem)
+		return
+	}
+	problem, err = ResolveTarget(s.work, s.database, schedule.User, &command, playbook, Unattended)
+	if err != nil {
+		s.report("load the inventory of a schedule", err)
+		problem = "The inventory can't be loaded."
+	}
+	if problem != "" {
+		s.finish(run, model.RunFailed, problem)
 		return
 	}
 	job := Job{Name: schedule.Job.Name, Command: command, Playbook: playbook}
@@ -228,7 +241,7 @@ func (s *Service) runSchedule(run model.JobRun) {
 		summary = Summary(job.Name, *job.Playbook)
 	}
 	entry := audit.StartJob(s.work, s.database, schedule.User, "schedule.run", summary+triggered(run), payload)
-	s.execute(run, schedule.User, job, entry, true, s.signInAs(schedule.User))
+	s.execute(run, schedule.User, job, entry, Unattended, s.signInAs(schedule.User))
 }
 
 // Summary describes a playbook run for the audit log.

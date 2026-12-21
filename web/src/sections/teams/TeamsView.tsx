@@ -1,0 +1,153 @@
+import React, { useState } from 'react';
+
+import Alert from '@mui/material/Alert';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
+import Switch from '@mui/material/Switch';
+import TableRow from '@mui/material/TableRow';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import Typography from '@mui/material/Typography';
+import TableContainer from '@mui/material/TableContainer';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import CircularProgress from '@mui/material/CircularProgress';
+
+import { useTeams, type Team, useDeleteTeam } from 'src/hooks/teams/useTeams.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import { useSession } from 'src/api/session.ts';
+
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
+
+import TeamDialog from './TeamDialog.tsx';
+import MembersDialog from './MembersDialog.tsx';
+
+const TeamsView: React.FC = () => {
+  const superuser = useSession().authUser?.is_superuser === true;
+  const [everyone, setEveryone] = useState(true);
+  const { data: teams = [], error, isPending } = useTeams(superuser && everyone);
+  const remove = useDeleteTeam();
+  const [editing, setEditing] = useState<Team | 'new' | null>(null);
+  const [members, setMembers] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<Team | null>(null);
+  // The list changes while the dialog is open.
+  const open = teams.find(({ id }) => id === members);
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Typography variant="h4">Teams</Typography>
+        {superuser && (
+          <Button variant="contained" onClick={() => setEditing('new')}>
+            New team
+          </Button>
+        )}
+      </Stack>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        Saved jobs, playbooks, inventories and credentials can be shared with a team instead of
+        everyone. Teams grant no access to minions: Salt still decides who can run what where.
+      </Typography>
+      {superuser && (
+        <FormControlLabel
+          control={
+            <Switch checked={everyone} onChange={(event) => setEveryone(event.target.checked)} />
+          }
+          label="Show teams that you aren’t in"
+        />
+      )}
+      {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+      {isPending && <CircularProgress color="success" />}
+      {!isPending && !error && teams.length === 0 && (
+        <Typography sx={{ color: 'text.secondary' }}>
+          {superuser ? 'No teams yet.' : 'You aren’t in a team. Superusers create them.'}
+        </Typography>
+      )}
+      {teams.length > 0 && (
+        <TableContainer component={Paper}>
+          <Table size="small" aria-label="Teams">
+            <TableHead>
+              <TableRow>
+                <TableCell>Name</TableCell>
+                <TableCell>Members</TableCell>
+                <TableCell>LDAP groups</TableCell>
+                <TableCell>Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {teams.map((team) => (
+                <TableRow key={team.id}>
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                    {team.name}
+                    {team.description && (
+                      <Typography
+                        variant="body2"
+                        sx={{ color: 'text.secondary', whiteSpace: 'pre-line' }}
+                      >
+                        {team.description}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                    {team.members
+                      .map(({ username, admin }) => (admin ? `${username} (admin)` : username))
+                      .join(', ') || 'Nobody'}
+                  </TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>{team.groups.join('; ')}</TableCell>
+                  <TableCell>
+                    {team.editable && (
+                      <>
+                        <Button size="small" onClick={() => setMembers(team.id)}>
+                          Members
+                        </Button>
+                        <Button size="small" onClick={() => setEditing(team)}>
+                          Edit
+                        </Button>
+                      </>
+                    )}
+                    {superuser && (
+                      <Button size="small" color="error" onClick={() => setDeleting(team)}>
+                        Delete
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {editing && (
+        <TeamDialog
+          team={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {open && <MembersDialog team={open} onClose={() => setMembers(null)} />}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${deleting.name}?`}
+          action="Delete"
+          color="error"
+          disabled={remove.isPending}
+          onClose={() => {
+            remove.reset();
+            setDeleting(null);
+          }}
+          onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        >
+          <Typography>
+            Its members lose what is shared with the team. Everything stays with its owners. This
+            can’t be undone.
+          </Typography>
+          {remove.error && <Alert severity="error">{errorMessage(remove.error)}</Alert>}
+        </ConfirmDialog>
+      )}
+    </Stack>
+  );
+};
+
+export default TeamsView;

@@ -50,9 +50,13 @@ var actions = map[string]string{
 	"PUT /api/v1/playbooks/:id":     "playbook.update",
 	"DELETE /api/v1/playbooks/:id":  "playbook.delete",
 
-	"POST /api/v1/saved_jobs":       "saved_job.create",
-	"PUT /api/v1/saved_jobs/:id":    "saved_job.update",
-	"DELETE /api/v1/saved_jobs/:id": "saved_job.delete",
+	"POST /api/v1/saved_jobs":        "saved_job.create",
+	"PUT /api/v1/saved_jobs/:id":     "saved_job.update",
+	"DELETE /api/v1/saved_jobs/:id":  "saved_job.delete",
+	"POST /api/v1/inventories":       "inventory.create",
+	"PUT /api/v1/inventories/:id":    "inventory.update",
+	"DELETE /api/v1/inventories/:id": "inventory.delete",
+
 	// Filling in a survey runs nothing.
 	"POST /api/v1/saved_jobs/:id/resolve": "",
 
@@ -76,6 +80,12 @@ var actions = map[string]string{
 	"POST /api/v1/credentials":       "credential.create",
 	"PUT /api/v1/credentials/:id":    "credential.update",
 	"DELETE /api/v1/credentials/:id": "credential.delete",
+
+	"POST /api/v1/teams":                     "team.create",
+	"PUT /api/v1/teams/:id":                  "team.update",
+	"DELETE /api/v1/teams/:id":               "team.delete",
+	"POST /api/v1/teams/:id/members":         "team.add_member",
+	"DELETE /api/v1/teams/:id/members/:user": "team.remove_member",
 
 	"POST /api/v1/salt_cache/":             "cache.create",
 	"DELETE /api/v1/salt_cache/uuid/:uuid": "cache.delete",

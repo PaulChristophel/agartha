@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -20,6 +19,8 @@ import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import SharingChips from '../teams/SharingChips.tsx';
 
 const PlaybooksView: React.FC = () => {
   const { data: playbooks = [], error, isPending } = usePlaybooks();
@@ -80,7 +81,7 @@ const PlaybooksView: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {playbook.owner}
-                    {playbook.shared && <Chip size="small" label="Shared" sx={{ ml: 1 }} />}
+                    <SharingChips shared={playbook.shared} teams={playbook.teams} />
                   </TableCell>
                   <TableCell>{playbook.version}</TableCell>
                   <TableCell>{formatTime(playbook.updated_at)}</TableCell>

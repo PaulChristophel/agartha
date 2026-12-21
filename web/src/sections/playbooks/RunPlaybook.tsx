@@ -17,6 +17,11 @@ import type { SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import { startRun, type PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCredentials.ts';
+import {
+  INVENTORY,
+  useInventories,
+  withInventoryName,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -28,9 +33,10 @@ import { usePreferences } from 'src/api/preferences.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import RunOutcome from './RunOutcome.tsx';
+import { parsePillar } from '../run/command.ts';
 import CapableMinions from './CapableMinions.tsx';
+import TargetFields from '../inventories/TargetFields.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
-import { parsePillar, TARGET_TYPES } from '../run/command.ts';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
@@ -89,6 +95,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
   const { data: credentialsEnabled = false } = useCredentialStatus();
   const { data: credentials = [] } = useCredentials(false, credentialsEnabled);
+  const { data: inventories = [] } = useInventories(tgtType === INVENTORY);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -160,28 +167,14 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
         </Alert>
       )}
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, sm: 4, md: 2 }}>
-          <TextField
-            select
-            fullWidth
-            label="Target Type"
-            value={tgtType}
-            onChange={(event) => setTgtType(event.target.value)}
-          >
-            {TARGET_TYPES.map((type) => (
-              <MenuItem key={type} value={type}>
-                {type}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 8, md: 4 }}>
-          <TextField
-            fullWidth
-            label="Target"
-            placeholder={tgtType === 'list' ? 'minion1,minion2' : undefined}
-            value={tgt}
-            onChange={(event) => setTgt(event.target.value)}
+        <Grid size={{ xs: 12, md: 6 }}>
+          <TargetFields
+            tgt={tgt}
+            tgtType={tgtType}
+            onChange={(target) => {
+              setTgt(target.tgt);
+              setTgtType(target.tgtType);
+            }}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -285,8 +278,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           onConfirm={start}
         >
           <Typography>
-            This changes the minions that match {tgtType} “{tgt.trim()}”
-            {groups.length > 0 && `, as members of ${groups.join(', ')}`}.
+            This changes the minions that match {tgtType} “{withInventoryName(job, inventories).tgt}
+            ”{groups.length > 0 && `, as members of ${groups.join(', ')}`}.
           </Typography>
           {onMaster && (
             <Typography sx={{ mt: 2 }}>

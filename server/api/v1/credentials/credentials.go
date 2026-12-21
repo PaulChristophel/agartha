@@ -16,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -31,12 +32,14 @@ type Credential struct {
 	Description string `json:"description"`
 	Username    string `json:"username"`
 	// Variables are the names of the variables that the credential sets.
-	Variables []string  `json:"variables"`
-	Owner     string    `json:"owner"`
-	Shared    bool      `json:"shared"`
-	Editable  bool      `json:"editable"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Variables []string `json:"variables"`
+	Owner     string   `json:"owner"`
+	Shared    bool     `json:"shared"`
+	// Teams that may use it. Only the owner and superusers can edit it.
+	Teams     []teams.Share `json:"teams"`
+	Editable  bool          `json:"editable"`
+	CreatedAt time.Time     `json:"created_at"`
+	UpdatedAt time.Time     `json:"updated_at"`
 }
 
 // Input creates or changes a credential. Without a secret, a change keeps the stored one.
@@ -47,9 +50,11 @@ type Input struct {
 	// Username goes with SSH keys, for Ansible's SSH connections, and with Git tokens.
 	Username string `json:"username"`
 	// Variable names the variable that a Git token sets. Its username goes in <variable>_username.
-	Variable string        `json:"variable" example:"git_token"`
-	Shared   bool          `json:"shared"`
-	Secret   *store.Secret `json:"secret"`
+	Variable string `json:"variable" example:"git_token"`
+	Shared   bool   `json:"shared"`
+	// Teams that may use it, with the role use. Without this list, they stay as they are.
+	Teams  *[]teams.Share `json:"teams"`
+	Secret *store.Secret  `json:"secret"`
 }
 
 // Status tells whether the store is on.
@@ -89,7 +94,7 @@ func (h handler) status(c *gin.Context) {
 // list retrieves credentials without their secrets.
 //
 //	@Summary		List credentials.
-//	@Description	Returns the caller's credentials and the shared ones, without secrets. Superusers get all with all=true.
+//	@Description	Returns the caller's credentials and those shared with everyone or the caller's teams, without secrets. Superusers get all with all=true.
 //	@Tags			Credentials
 //	@Produce		json
 //	@Param			all	query		bool	false	"The credentials of all users, for superusers"
@@ -110,16 +115,25 @@ func (h handler) list(c *gin.Context) {
 			return
 		}
 	} else {
-		query = query.Where("user_id = ? OR shared", user.ID)
+		query = query.Where(teams.Visible(model.SharedCredential, user.ID))
 	}
 	var stored []model.Credential
 	if err := query.Find(&stored).Error; err != nil {
 		fail(c, "list", err)
 		return
 	}
+	ids := make([]uint, len(stored))
+	for i, credential := range stored {
+		ids[i] = credential.ID
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedCredential, ids...)
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
 	listed := make([]Credential, len(stored))
 	for i, credential := range stored {
-		listed[i] = toCredential(credential, user)
+		listed[i] = toCredential(credential, access)
 	}
 	c.JSON(http.StatusOK, listed)
 }
@@ -157,14 +171,21 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	credential := model.Credential{UserID: user.ID, User: user}
-	if !h.apply(c, &credential, input) {
+	sharing, ok := h.share(c, user, credential, input)
+	if !ok || !h.apply(c, &credential, input) {
 		return
 	}
-	if err := h.database.WithContext(c.Request.Context()).Omit("User").Create(&credential).Error; err != nil {
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("User").Create(&credential).Error; err != nil {
+			return err
+		}
+		return teams.Save(tx, model.SharedCredential, credential.ID, sharing.Teams)
+	})
+	if err != nil {
 		fail(c, "store", err)
 		return
 	}
-	c.JSON(http.StatusCreated, toCredential(credential, user))
+	h.answer(c, http.StatusCreated, user, credential)
 }
 
 // update changes a credential.
@@ -196,17 +217,51 @@ func (h handler) update(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, "A new kind needs a new secret.")
 		return
 	}
-	if !h.apply(c, &credential, input) {
+	sharing, ok := h.share(c, user, credential, input)
+	if !ok || !h.apply(c, &credential, input) {
 		return
 	}
 	credential.UpdatedAt = time.Now()
-	err := h.database.WithContext(c.Request.Context()).Model(&credential).
-		Select("Name", "Kind", "Description", "Username", "Names", "Secret", "Shared", "UpdatedAt").Updates(&credential).Error
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		err := tx.Model(&credential).
+			Select("Name", "Kind", "Description", "Username", "Names", "Secret", "Shared", "UpdatedAt").Updates(&credential).Error
+		if err != nil || sharing.Note == "" {
+			return err
+		}
+		return teams.Save(tx, model.SharedCredential, credential.ID, sharing.Teams)
+	})
 	if err != nil {
 		fail(c, "change", err)
 		return
 	}
-	c.JSON(http.StatusOK, toCredential(credential, user))
+	h.answer(c, http.StatusOK, user, credential)
+}
+
+// share checks with whom the credential is shared after a change, and answers if that isn't allowed.
+func (h handler) share(c *gin.Context, user model.AuthUser, credential model.Credential, input Input) (teams.Sharing, bool) {
+	ids := []uint{}
+	if credential.ID != 0 {
+		ids = append(ids, credential.ID)
+	}
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedCredential, ids...)
+	if err != nil {
+		fail(c, "load", err)
+		return teams.Sharing{}, false
+	}
+	sharing, ok := access.ShareFrom(c, credential.ID, credential.UserID, credential.Shared, input.Shared, input.Teams)
+	if ok {
+		audit.From(c).Describe("%s%s", input.Name, sharing.Note)
+	}
+	return sharing, ok
+}
+
+func (h handler) answer(c *gin.Context, status int, user model.AuthUser, credential model.Credential) {
+	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedCredential, credential.ID)
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	c.JSON(status, toCredential(credential, access))
 }
 
 // remove deletes a credential.
@@ -230,7 +285,13 @@ func (h handler) remove(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s of %s", credential.Name, credential.User.Username)
-	if err := h.database.WithContext(c.Request.Context()).Delete(&model.Credential{}, credential.ID).Error; err != nil {
+	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := teams.Remove(tx, model.SharedCredential, credential.ID); err != nil {
+			return err
+		}
+		return tx.Delete(&model.Credential{}, credential.ID).Error
+	})
+	if err != nil {
 		fail(c, "delete", err)
 		return
 	}
@@ -324,7 +385,7 @@ func (h handler) find(c *gin.Context, user model.AuthUser) (model.Credential, bo
 	return credential, true
 }
 
-func toCredential(credential model.Credential, user model.AuthUser) Credential {
+func toCredential(credential model.Credential, access teams.Access) Credential {
 	names := credential.Names
 	if names == nil {
 		names = []string{}
@@ -332,7 +393,8 @@ func toCredential(credential model.Credential, user model.AuthUser) Credential {
 	return Credential{
 		ID: credential.ID, Name: credential.Name, Kind: credential.Kind, Description: credential.Description,
 		Username: credential.Username, Variables: names, Owner: credential.User.Username, Shared: credential.Shared,
-		Editable:  credential.UserID == user.ID || user.IsSuperuser,
+		Teams:     access.Shares(credential.ID),
+		Editable:  access.CanManage(credential.UserID),
 		CreatedAt: credential.CreatedAt, UpdatedAt: credential.UpdatedAt,
 	}
 }

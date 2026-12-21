@@ -31,11 +31,14 @@ const job = {
   },
   playbook: null,
   shared: true,
+  teams: [],
   owner: 'someone',
   editable: false,
+  manageable: false,
+  edited_by: '',
 };
 
-const playbooks = [{ id: 12, name: 'Site', owner: 'someone', version: 7, shared: true }];
+const playbooks = [{ id: 12, name: 'Site', owner: 'someone', version: 7, shared: true, teams: [] }];
 const playbookJob = {
   ...job,
   id: 5,
@@ -118,6 +121,7 @@ describe('SavedJobsView', () => {
       expect.objectContaining({
         name: 'Apply',
         shared: false,
+        teams: [],
         command: expect.objectContaining({ tgt: 'web1', kwargs: { test: true } }),
       })
     );
@@ -144,6 +148,7 @@ describe('SavedJobsView', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({
       name: 'Update copy',
       shared: false,
+      teams: [],
       playbook: playbookJob.playbook,
     });
   });

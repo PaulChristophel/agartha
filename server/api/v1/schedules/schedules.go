@@ -474,19 +474,26 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		fail(c, "load the job of", err)
 		return false
 	}
-	if job.Playbook != nil && job.Playbook.Version == 0 {
-		// The run checks this again, because the job can change later.
-		var foreign int64
-		err := h.database.WithContext(c.Request.Context()).Model(&model.Playbook{}).
-			Where("id = ? AND user_id <> ?", job.Playbook.PlaybookID, user.ID).Count(&foreign).Error
+	// The run checks all this again, because the job can change later.
+	problem := runs.Unattended.CheckJob(user, job)
+	if problem == "" && job.Playbook != nil {
+		problem, err = runs.Unattended.CheckPlaybook(c.Request.Context(), h.database, user, *job.Playbook)
+	}
+	if err != nil {
+		fail(c, "load the playbook of", err)
+		return false
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	if problem, err := runs.CheckTarget(c.Request.Context(), h.database, user, job.Job, job.Playbook, runs.Unattended); err != nil || problem != "" {
 		if err != nil {
-			fail(c, "load the playbook of", err)
-			return false
+			fail(c, "load the inventory of", err)
+		} else {
+			httputil.NewError(c, http.StatusBadRequest, problem)
 		}
-		if foreign > 0 {
-			httputil.NewError(c, http.StatusBadRequest, "The playbook belongs to someone else, so the saved job must name a fixed version of it.")
-			return false
-		}
+		return false
 	}
 	tried := input.Answers
 	if input.Webhook != nil {
@@ -497,7 +504,7 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 	}
 	if len(job.Steps) > 0 {
 		// The run checks this again, because the jobs can change later.
-		_, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, tried, true)
+		_, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, tried, runs.Unattended)
 		if err != nil {
 			fail(c, "check the rollout of", err)
 			return false
