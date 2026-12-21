@@ -1,6 +1,14 @@
 import { it, expect, describe } from 'vitest';
 
-import { merge, groupsOf, keyState, readTest, fingerprint } from './deviceList.ts';
+import {
+  merge,
+  groupsOf,
+  keyFiles,
+  keyState,
+  readTest,
+  fingerprint,
+  withoutKeyFiles,
+} from './deviceList.ts';
 
 describe('deviceList', () => {
   it('keeps trusted keys only while the address stays the same', () => {
@@ -41,6 +49,24 @@ describe('deviceList', () => {
       { name: 'site', children: ['pis', 'tiny'], size: 0 },
       { name: 'tiny', size: 0 },
     ]);
+  });
+
+  it('finds and removes the paths of key files', () => {
+    const list = {
+      devices: [
+        { name: 'a', variables: { ansible_ssh_private_key_file: '~/.ssh/a', room: 'x' } },
+        { name: 'b' },
+      ],
+      groups: [{ name: 'pis', variables: { ansible_private_key_file: '/keys/pi' } }],
+      variables: { ansible_ssh_private_key_file: '~/.ssh/a' },
+    };
+    expect(keyFiles(list)).toEqual(['/keys/pi', '~/.ssh/a']);
+    expect(withoutKeyFiles(list)).toEqual({
+      devices: [{ name: 'a', variables: { room: 'x' } }, { name: 'b' }],
+      groups: [{ name: 'pis', variables: {} }],
+      variables: {},
+    });
+    expect(keyFiles({ devices: [{ name: 'b' }] })).toEqual([]);
   });
 
   it('compares keys', () => {

@@ -221,8 +221,12 @@ func Usable(ctx context.Context, database *gorm.DB, user model.AuthUser, ids []u
 type Bundle struct {
 	VaultPassword string
 	PrivateKey    string
-	User          string
-	Variables     map[string]any
+	// MoreKeys holds the other SSH keys. Only runs from a runner can use several.
+	MoreKeys []string
+	// User is the user of the SSH keys, unless UsersDiffer.
+	User        string
+	UsersDiffer bool
+	Variables   map[string]any
 	// Login holds the variables with which Ansible signs in to devices.
 	Login map[string]string
 }
@@ -230,6 +234,28 @@ type Bundle struct {
 // Empty tells whether there is nothing to deliver.
 func (b Bundle) Empty() bool {
 	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0 && len(b.Login) == 0
+}
+
+// Most SSH servers hang up after six attempts to sign in, one of which may be the password.
+const maxKeys = 5
+
+func (b *Bundle) addKey(key, user string) error {
+	if b.PrivateKey == "" {
+		b.PrivateKey, b.User = key, user
+		return nil
+	}
+	if len(b.MoreKeys)+1 >= maxKeys {
+		return fmt.Errorf("a run can use at most %d SSH keys", maxKeys)
+	}
+	b.MoreKeys = append(b.MoreKeys, key)
+	switch {
+	case b.UsersDiffer || user == "" || user == b.User:
+	case b.User == "":
+		b.User = user
+	default:
+		b.User, b.UsersDiffer = "", true
+	}
+	return nil
 }
 
 // Prepare decrypts the credentials of a run, as the user who starts it may use them.
@@ -265,10 +291,9 @@ func Prepare(ctx context.Context, database *gorm.DB, box *Box, user model.AuthUs
 			}
 			bundle.VaultPassword = secret.Password
 		case model.CredentialSSHKey:
-			if bundle.PrivateKey != "" {
-				return bundle, errors.New("a run can use only one SSH key")
+			if err := bundle.addKey(strings.TrimSpace(secret.PrivateKey)+"\n", credential.Username); err != nil {
+				return bundle, err
 			}
-			bundle.PrivateKey, bundle.User = strings.TrimSpace(secret.PrivateKey)+"\n", credential.Username
 		case model.CredentialVariables:
 			for _, name := range slices.Sorted(maps.Keys(secret.Variables)) {
 				if err := set(credential, name, secret.Variables[name]); err != nil {
@@ -325,6 +350,9 @@ func (b Bundle) Payload() (map[string]string, error) {
 	}
 	if b.PrivateKey != "" {
 		payload[KeyFile] = b.PrivateKey
+	}
+	for i, key := range b.MoreKeys {
+		payload[fmt.Sprintf("%s-%d", KeyFile, i+2)] = key
 	}
 	if len(b.Variables) > 0 {
 		encoded, err := json.Marshal(b.Variables)

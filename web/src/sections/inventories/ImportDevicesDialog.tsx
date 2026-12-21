@@ -2,18 +2,25 @@ import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
 import Alert from '@mui/material/Alert';
+import Radio from '@mui/material/Radio';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
+import FormLabel from '@mui/material/FormLabel';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import RadioGroup from '@mui/material/RadioGroup';
+import FormControl from '@mui/material/FormControl';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { parseInventory, type DeviceList } from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import { keyFiles, withoutKeyFiles } from './deviceList.ts';
 
 /** Reads devices from an Ansible inventory, such as one from Tower. */
 const ImportDevicesDialog: React.FC<{
@@ -21,7 +28,9 @@ const ImportDevicesDialog: React.FC<{
   onClose: () => void;
 }> = ({ onImport, onClose }) => {
   const [content, setContent] = useState('');
+  const [keepPaths, setKeepPaths] = useState(false);
   const read = useMutation({ mutationFn: parseInventory });
+  const paths = read.data ? keyFiles(read.data) : [];
   const change = (text: string) => {
     read.reset();
     setContent(text);
@@ -71,6 +80,30 @@ const ImportDevicesDialog: React.FC<{
               {read.data.devices.length > 10 && ', …'}. Devices with the same name are replaced.
             </Alert>
           )}
+          {paths.length > 0 && (
+            <FormControl>
+              <FormLabel id="key-files">
+                The inventory names files with SSH keys: {paths.slice(0, 5).join(', ')}
+                {paths.length > 5 && ', …'}. The keys themselves aren’t in it.
+              </FormLabel>
+              <RadioGroup
+                aria-labelledby="key-files"
+                value={keepPaths ? 'keep' : 'credentials'}
+                onChange={(_, value) => setKeepPaths(value === 'keep')}
+              >
+                <FormControlLabel
+                  value="credentials"
+                  control={<Radio />}
+                  label="Use SSH keys from the Credentials page, and leave out these paths"
+                />
+                <FormControlLabel
+                  value="keep"
+                  control={<Radio />}
+                  label="Keep the paths, because the files are on the runner"
+                />
+              </RadioGroup>
+            </FormControl>
+          )}
           {read.data && read.data.warnings.length > 0 && (
             <Alert severity="warning">
               {read.data.warnings.map((warning) => (
@@ -87,7 +120,7 @@ const ImportDevicesDialog: React.FC<{
             variant="contained"
             onClick={() => {
               const { warnings: _shown, ...list } = read.data;
-              onImport(list);
+              onImport(keepPaths ? list : withoutKeyFiles(list));
             }}
           >
             Add to the list

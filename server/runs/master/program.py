@@ -164,6 +164,10 @@ def take_files(folder):
     return secrets
 
 
+# Devices without a user in the inventory.
+NO_USER = []
+
+
 def ssh_devices(inventory):
     """Returns the address and the port of each device that Ansible reaches through SSH, as Ansible
     works them out from the variables of devices and groups."""
@@ -185,6 +189,8 @@ def ssh_devices(inventory):
         # A dash at the start would be an option. Braces are a template, which only a play fills in.
         if port.isdigit() and "{" not in address and not address.startswith("-"):
             found[name] = (address, port)
+        if not (values.get("ansible_user") or values.get("ansible_ssh_user")):
+            NO_USER.append(name)
     return found
 
 
@@ -257,6 +263,9 @@ try:
     )
     if ON_RUNNER:
         found = ssh_devices(os.path.join(base, "inventory.json"))
+        if job.get("users_differ") and NO_USER:
+            names = ", ".join(sorted(NO_USER)[:10])
+            fail("The SSH keys of this run have different users. Set the user on these devices: " + names)
         known = os.path.join(base, "known_hosts")
         with open(known, "w", encoding="utf-8") as file:
             for name, keys in job["host_keys"].items():
@@ -269,6 +278,11 @@ try:
         os.environ["ANSIBLE_SSH_ARGS"] = (
             "-C -o ControlMaster=auto -o ControlPersist=60s -o UserKnownHostsFile=" + known
         )
+        # SSH offers each key to each device. This also helps devices whose inventory names a key file
+        # that the runner lacks, which Ansible would use instead of --private-key.
+        for name in sorted(secrets):
+            if name == "key" or name.startswith("key-"):
+                os.environ["ANSIBLE_SSH_ARGS"] += " -o IdentityFile=" + secrets[name]
         os.environ["ANSIBLE_HOST_KEY_CHECKING"] = "1"
         # The reporter needs Salt, which the Python of Ansible may not have.
         os.environ["AGARTHA_PYTHON"] = next(

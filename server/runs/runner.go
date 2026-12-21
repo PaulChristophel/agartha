@@ -19,6 +19,9 @@ var ErrRunnerDenied = errors.New("your Salt permissions don't let you run comman
 // errLoginPlace keeps passwords of devices from places where nothing would use them.
 var errLoginPlace = errors.New("device logins are only for runs from a runner")
 
+// Elsewhere, Ansible takes one key.
+var errKeysPlace = errors.New("a run can use only one SSH key, except from a runner")
+
 // startOnRunner runs a playbook on a minion that reaches the devices of an inventory. Salt checks
 // whether the user may run commands there. The devices need no Salt.
 func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle, test bool) (launch, error) {
@@ -42,7 +45,7 @@ func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, play
 	input["host_keys"], input["test"] = devices.HostKeys(job.Devices.List), test
 	// The program deletes the files as soon as it has read them.
 	secrets := ""
-	input["credentials"], input["user"] = nil, bundle.User
+	input["credentials"], input["user"], input["users_differ"] = nil, bundle.User, bundle.UsersDiffer
 	if !bundle.Empty() {
 		if ready, secrets, _, err = copying.deliverToMinions(ctx, bundle, ready); err != nil {
 			return launch{}, err
