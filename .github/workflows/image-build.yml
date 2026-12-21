@@ -33,7 +33,7 @@ permissions:
 jobs:
   prepare:
     name: Load build matrix
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       image: ${{ steps.matrix.outputs.image }}
       platform: ${{ steps.matrix.outputs.platform }}
@@ -90,7 +90,7 @@ jobs:
   build:
     name: ${{ matrix.variant.name }}
     needs: prepare
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
