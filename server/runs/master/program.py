@@ -412,6 +412,8 @@ try:
             file.write(job["files"][name])
 
     os.environ["ANSIBLE_STDOUT_CALLBACK"] = "ansible.posix.json"
+    # What set_stats keeps, for the next steps of a rollout.
+    os.environ["ANSIBLE_SHOW_CUSTOM_STATS"] = "1"
     arguments = ["--inventory", os.path.join(base, "inventory.json")]
     arguments += ["--extra-vars", "@" + os.path.join(base, "variables.json")]
     if "variables.json" in secrets:

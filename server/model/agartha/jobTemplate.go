@@ -69,7 +69,22 @@ func (j *PlaybookJob) Short() *PlaybookJob {
 	return &short
 }
 
-// RolloutStep runs another saved job once the step before it succeeded on all minions.
+// The results of a step that another one can wait for.
+const (
+	AfterSuccess = "success"
+	AfterFailure = "failure"
+	// AfterEnd is for both.
+	AfterEnd = "always"
+)
+
+// StepAfter is a condition of a step: the result of an earlier one.
+type StepAfter struct {
+	// Step is the earlier step, counted from 0.
+	Step int    `json:"step" example:"0"`
+	When string `json:"when" example:"success" enums:"success,failure,always"`
+}
+
+// RolloutStep runs another saved job, usually once the step before it succeeded on all minions.
 type RolloutStep struct {
 	JobID uint `json:"job_id" example:"3"`
 	// Answers answer the survey of the job. The survey of the rollout wins for the same variables.
@@ -77,7 +92,12 @@ type RolloutStep struct {
 	// Tgt replaces the target of the job, if it is set.
 	Tgt     string `json:"tgt" example:"web1"`
 	TgtType string `json:"tgtType" example:"glob"`
-	// Wait is how many minutes pass between the end of the step before and this one.
+	// After are the conditions of the step. Without the list, the step before has to succeed. With an
+	// empty one, the step starts together with the rollout.
+	After []StepAfter `json:"after"`
+	// Any tells that one of the conditions is enough. Otherwise all of them have to be met.
+	Any bool `json:"any"`
+	// Wait is how many minutes pass between the end of the steps before and this one.
 	Wait int `json:"wait" example:"30"`
 	// Approval holds the rollout until someone lets the step start.
 	Approval bool `json:"approval"`

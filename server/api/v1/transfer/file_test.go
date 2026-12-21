@@ -97,6 +97,8 @@ func TestJobOfKeepsEverything(t *testing.T) {
 	stored := model.JobTemplate{
 		Name: "Roll", Steps: []model.RolloutStep{
 			{JobID: 7, TgtType: "glob", TimeLimit: 5},
+			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{}},
+			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
 			{JobID: 8, Tgt: "3", TgtType: model.TargetInventory, Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, TimeLimit: 9},
 		},
 	}
@@ -104,8 +106,16 @@ func TestJobOfKeepsEverything(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []Step{
 		{Job: "job", TimeLimit: 5},
+		{Job: "job", TimeLimit: 5, After: &[]model.StepAfter{}},
+		{Job: "job", TimeLimit: 5, After: &[]model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
 		{Job: "job", Tgt: "inventory", TgtType: "inventory", Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, TimeLimit: 9},
 	}, shown.Steps)
+	// An empty list differs from a missing one, also in the file.
+	text, err := encode(File{Agartha: format, Jobs: []Job{shown}})
+	require.NoError(t, err)
+	read, err := decode(string(text))
+	require.NoError(t, err)
+	require.Equal(t, shown.Steps, read.Jobs[0].Steps)
 
 	shown, err = jobOf(model.JobTemplate{Playbook: &model.PlaybookJob{
 		PlaybookID: 1, Version: 4, Place: "master", Tgt: "*", TgtType: "glob", Groups: []string{"g"}, Variables: map[string]any{"v": 1.0},

@@ -51,6 +51,8 @@ type Run struct {
 	// WaitingSince is set while a rollout needs an approval to go on.
 	WaitingSince *time.Time       `json:"waiting_since"`
 	Approvals    []model.Approval `json:"approvals"`
+	// Received are the values that a step of a rollout got from the playbooks of earlier steps.
+	Received map[string]any `json:"received,omitempty" swaggertype:"object"`
 	// Trigger is what a webhook told, if one started the run: commit, repository, and branch or tag.
 	Trigger map[string]string `json:"trigger"`
 	// StartedBy is the user whose rights the run has.
@@ -64,7 +66,13 @@ type Run struct {
 // Step is a step of a rollout.
 type Step struct {
 	model.RunStep
-	Run *Run `json:"run"`
+	// State is that of its run, if it started. Otherwise it is waiting, approval or skipped.
+	State string `json:"state" example:"waiting" enums:"starting,running,succeeded,failed,waiting,approval,skipped"`
+	// Due is when the step starts or asks for an approval, if its conditions are met.
+	Due *time.Time `json:"due"`
+	// AskedAt is since when the step waits for an approval.
+	AskedAt *time.Time `json:"asked_at"`
+	Run     *Run       `json:"run"`
 }
 
 // Input is what to run: a saved job with the answers to its survey, or a playbook with its options.
@@ -259,6 +267,9 @@ func (h handler) detail(c *gin.Context) {
 				}
 				shown.Steps[step.Step].Run = &started
 			}
+		}
+		for i, standing := range runs.Standings(run, steps) {
+			shown.Steps[i].State, shown.Steps[i].Due, shown.Steps[i].AskedAt = standing.State, standing.Due, standing.AskedAt
 		}
 	}
 	c.JSON(http.StatusOK, shown)
@@ -671,13 +682,13 @@ func ToRun(run model.JobRun) Run {
 	if run.State == model.RunRunning {
 		shown.WaitingSince = run.WaitingSince
 	}
-	shown.Approvals, shown.Trigger = run.Approvals, run.Trigger
+	shown.Approvals, shown.Trigger, shown.Received = run.Approvals, run.Trigger, run.Received
 	if shown.Approvals == nil {
 		shown.Approvals = []model.Approval{}
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {
-		step.Playbook = step.Playbook.Short()
+		step.Playbook, step.Accepts = step.Playbook.Short(), nil
 		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown

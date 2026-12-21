@@ -3,9 +3,11 @@ import { it, expect, describe } from 'vitest';
 import {
   moved,
   newStep,
+  canMoveUp,
   savedSteps,
   draftSteps,
   limitValid,
+  withoutStep,
   totalMinutes,
   formatMinutes,
 } from './steps.ts';
@@ -27,6 +29,8 @@ describe('rollout steps', () => {
         answers: {},
         tgt: '',
         tgtType: 'glob',
+        after: null,
+        any: false,
         wait: 0,
         approval: false,
         time_limit: 60,
@@ -36,6 +40,8 @@ describe('rollout steps', () => {
         answers: {},
         tgt: 'web*',
         tgtType: 'glob',
+        after: null,
+        any: false,
         wait: 15,
         approval: false,
         time_limit: 60,
@@ -43,6 +49,43 @@ describe('rollout steps', () => {
     ]);
     expect(totalMinutes(steps)).toBe(135);
     expect(savedSteps(draftSteps(steps))).toEqual(steps);
+  });
+
+  it('keeps conditions while steps move and go', () => {
+    const steps = [
+      newStep(0),
+      { ...newStep(1), after: [], wait: '5', approval: true },
+      {
+        ...newStep(2),
+        any: true,
+        after: [
+          { key: 0, when: 'failure' as const },
+          { key: 1, when: 'always' as const },
+        ],
+      },
+    ];
+    const saved = savedSteps(steps);
+    expect(saved[1]).toMatchObject({ after: [], wait: 0, approval: false });
+    expect(saved[2]).toMatchObject({
+      any: true,
+      after: [
+        { step: 0, when: 'failure' },
+        { step: 1, when: 'always' },
+      ],
+    });
+    expect(savedSteps(draftSteps(saved))).toEqual(saved);
+    expect([0, 1, 2].map((index) => canMoveUp(steps, index))).toEqual([false, true, false]);
+    expect(savedSteps(moved(steps, 0, 1))[2].after).toEqual([
+      { step: 1, when: 'failure' },
+      { step: 0, when: 'always' },
+    ]);
+
+    const fewer = withoutStep(steps, 0);
+    expect(savedSteps(fewer)[1]).toMatchObject({
+      any: false,
+      after: [{ step: 0, when: 'always' }],
+    });
+    expect(withoutStep(fewer, 1)[0].after).toBeNull();
   });
 
   it('checks the time limit', () => {

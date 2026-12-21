@@ -41,14 +41,28 @@ func ValidateSteps(steps []model.RolloutStep) string {
 			problem = "choose a saved job."
 		case step.Wait < 0 || step.Wait > maxStepMinutes:
 			problem = "the wait can't be longer than 7 days."
-		case i == 0 && step.Wait > 0:
-			problem = "the first step has nothing to wait for."
-		case i == 0 && step.Approval:
-			problem = "the first step needs no approval, because someone starts it."
+		case i == 0 && len(step.After) > 0:
+			problem = "the first step can't follow another one."
+		case len(conditions(i, step.After)) == 0 && step.Wait > 0:
+			problem = "a step that starts with the rollout has nothing to wait for."
+		case len(conditions(i, step.After)) == 0 && step.Approval:
+			problem = "a step that starts with the rollout needs no approval, because someone starts it."
 		case step.TimeLimit < 1 || step.TimeLimit > maxStepMinutes:
 			problem = "the time limit must be between 1 minute and 7 days."
 		case step.Tgt != "" && (strings.TrimSpace(step.Tgt) == "" || !slices.Contains(targetTypes, step.TgtType)):
 			problem = "the target is not valid."
+		}
+		seen := map[int]bool{}
+		for _, after := range step.After {
+			switch {
+			case after.Step < 0 || after.Step >= i:
+				problem = "it can only follow steps that come earlier in the list."
+			case seen[after.Step]:
+				problem = "it has two conditions for the same step."
+			case !slices.Contains([]string{model.AfterSuccess, model.AfterFailure, model.AfterEnd}, after.When):
+				problem = "a condition is not valid."
+			}
+			seen[after.Step] = true
 		}
 		if problem != "" {
 			return fmt.Sprintf("Step %d: %s", i+1, problem)
@@ -148,7 +162,7 @@ func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser,
 		if step.Tgt != "" {
 			step.Tgt = survey.Command(model.JobCommand{Tgt: step.Tgt}, rollout.Survey, values).Tgt
 		}
-		prepared, problem, err := prepareStep(ctx, database, user, step, given, start)
+		prepared, problem, err := prepareStep(ctx, database, user, i, step, given, start)
 		if err != nil {
 			return nil, "", err
 		}
@@ -160,7 +174,7 @@ func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser,
 	return steps, "", nil
 }
 
-func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep, given map[string]any, start Start) (model.RunStep, string, error) {
+func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, index int, step model.RolloutStep, given map[string]any, start Start) (model.RunStep, string, error) {
 	job, problem, err := stepJob(ctx, database, user, step)
 	if err != nil || problem != "" {
 		return model.RunStep{}, problem, err
@@ -180,7 +194,10 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 	if problem != "" {
 		return model.RunStep{}, job.Name + ": " + problem, nil
 	}
-	prepared := model.RunStep{Name: job.Name, Command: command, Playbook: playbook, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit}
+	prepared := model.RunStep{
+		Name: job.Name, Command: command, Playbook: playbook, After: conditions(index, step.After), Any: step.Any,
+		Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+	}
 	if playbook == nil {
 		switch {
 		case step.Tgt != "" && !targeted(command):
@@ -193,6 +210,12 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 		}
 		problem, err := ResolveTarget(ctx, database, user, &prepared.Command, nil, start)
 		return prepared, problem, err
+	}
+	for _, question := range job.Survey {
+		// What someone answered for the whole rollout wins.
+		if _, ok := given[question.Variable]; !ok {
+			prepared.Accepts = append(prepared.Accepts, question)
+		}
 	}
 	if step.Tgt != "" {
 		retarget(playbook, step)
@@ -228,7 +251,7 @@ func NeedsMaster(steps []model.RunStep) bool {
 	})
 }
 
-// StartRollout stores a rollout. The service then runs its steps one after another. It signs in to
+// StartRollout stores a rollout. The service then runs its steps as their conditions are met. It signs in to
 // Salt as the user for each, because the rollout can take longer than a browser session.
 func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep) (model.JobRun, error) {
 	limit := slack
@@ -249,7 +272,7 @@ func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job mod
 // StopRollout keeps the remaining steps of a rollout from starting. It returns false if the rollout
 // was over already.
 func (s *Service) StopRollout(run model.JobRun, username string) bool {
-	return s.finish(run, model.RunFailed, username+" stopped the rollout. A step that had already started goes on.")
+	return s.finish(run, model.RunFailed, username+" stopped the rollout. Steps that had already started go on.")
 }
 
 // ErrNotWaiting tells that a rollout doesn't wait for this approval, or not any more.
@@ -267,18 +290,17 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 		if err != nil {
 			return err
 		}
-		// The steps run in order, so their number is the index of the next one.
-		var done int64
-		if err := tx.Model(&model.JobRun{}).Where("parent_id = ?", id).Count(&done).Error; err != nil {
-			return err
+		asked := func(step int) bool {
+			return slices.ContainsFunc(run.Asked, func(asked model.Asked) bool { return asked.Step == step }) && !approved(run, step)
 		}
-		if int64(step) != done {
+		if !asked(step) {
 			return ErrNotWaiting
 		}
 		now := time.Now()
-		run.Deadline = run.Deadline.Add(now.Sub(*run.WaitingSince))
-		run.WaitingSince = nil
 		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: username, At: now})
+		if !slices.ContainsFunc(run.Asked, func(other model.Asked) bool { return asked(other.Step) }) {
+			run.Deadline, run.WaitingSince = deadline(run, now), nil
+		}
 		return tx.Model(&run).Select("Deadline", "WaitingSince", "Approvals").UpdateColumns(&run).Error
 	})
 	if err == nil {
@@ -315,63 +337,7 @@ func (s *Service) scheduleRollout(run model.JobRun, schedule model.JobSchedule) 
 	s.report("advance rollouts", s.advance(s.work))
 }
 
-// decision is what comes next in a rollout: a step, or its end. Without either, it has to wait.
-type decision struct {
-	step  int
-	start bool
-	// ask tells that the step needs an approval, for which nobody was asked yet.
-	ask      bool
-	state    string
-	message  string
-	problems []model.RunProblem
-}
-
-// decide looks at the latest step of a rollout, which is nil before the first one.
-func decide(run model.JobRun, latest *model.JobRun, now time.Time) decision {
-	next, ready := 0, now
-	if latest != nil {
-		switch latest.State {
-		case model.RunStarting, model.RunRunning:
-			return decision{}
-		case model.RunSucceeded:
-		default:
-			message := fmt.Sprintf("Step %d of %d, %s, failed.", latest.Step+1, len(run.Steps), latest.Name)
-			if latest.Step+1 < len(run.Steps) {
-				message += " The steps after it didn't run."
-			}
-			if latest.Message != "" {
-				message += " " + latest.Message
-			}
-			return decision{state: model.RunFailed, message: message, problems: latest.Problems}
-		}
-		next = latest.Step + 1
-		if next >= len(run.Steps) {
-			return decision{state: model.RunSucceeded}
-		}
-		if latest.FinishedAt != nil {
-			ready = latest.FinishedAt.Add(time.Duration(run.Steps[next].Wait) * time.Minute)
-		}
-	}
-	needsApproval := run.Steps[next].Approval && !slices.ContainsFunc(run.Approvals, func(approval model.Approval) bool { return approval.Step == next })
-	switch {
-	case needsApproval && run.WaitingSince != nil:
-		// The time limits don't count while the rollout waits for someone.
-		if now.Sub(*run.WaitingSince) > approvalLimit {
-			return decision{state: model.RunFailed, message: fmt.Sprintf("Nobody approved step %d of %d within 7 days.", next+1, len(run.Steps))}
-		}
-		return decision{}
-	case now.After(run.Deadline):
-		return decision{state: model.RunFailed, message: fmt.Sprintf("The time limit was reached before step %d of %d could start.", next+1, len(run.Steps))}
-	case now.Before(ready):
-		return decision{}
-	}
-	if needsApproval {
-		return decision{step: next, ask: true}
-	}
-	return decision{step: next, start: true}
-}
-
-// advance starts the next steps of the rollouts whose last step succeeded, and ends the others.
+// advance starts the steps of rollouts whose conditions are met, and ends the rollouts where nothing is left to do.
 func (s *Service) advance(ctx context.Context) error {
 	type ending struct {
 		run  model.JobRun
@@ -390,33 +356,33 @@ func (s *Service) advance(ctx context.Context) error {
 		}
 		for _, run := range rollouts {
 			var steps []model.JobRun
-			if err := tx.Where("parent_id = ?", run.ID).Order("step DESC").Limit(1).Find(&steps).Error; err != nil {
+			if err := tx.Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
 				return err
 			}
-			var latest *model.JobRun
-			if len(steps) > 0 {
-				latest = &steps[0]
-			}
-			what := decide(run, latest, time.Now())
+			now := time.Now()
+			what := decide(run, steps, now)
 			if what.state != "" {
 				ended = append(ended, ending{run, what})
 			}
-			if what.ask {
-				now := time.Now()
-				run.WaitingSince = &now
-				if err := tx.Model(&run).Select("WaitingSince").UpdateColumns(&run).Error; err != nil {
+			if len(what.ask) > 0 {
+				for _, step := range what.ask {
+					run.Asked = append(run.Asked, model.Asked{Step: step, At: now})
+				}
+				if run.WaitingSince == nil {
+					run.WaitingSince = &now
+				}
+				if err := tx.Model(&run).Select("WaitingSince", "Asked").UpdateColumns(&run).Error; err != nil {
 					return err
 				}
 				asking = append(asking, run)
 			}
-			if !what.start {
-				continue
+			for _, index := range what.start {
+				step := newStep(run, index, now)
+				if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
+					return err
+				}
+				started = append(started, step)
 			}
-			step := newStep(run, what.step)
-			if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
-				return err
-			}
-			started = append(started, step)
 		}
 		return nil
 	})
@@ -438,16 +404,16 @@ func (s *Service) advance(ctx context.Context) error {
 	return nil
 }
 
-func newStep(rollout model.JobRun, index int) model.JobRun {
+func newStep(rollout model.JobRun, index int, now time.Time) model.JobRun {
 	step := rollout.Steps[index]
-	deadline := time.Now().Add(time.Duration(step.TimeLimit) * time.Minute)
-	if rollout.Deadline.Before(deadline) {
-		deadline = rollout.Deadline
+	end := now.Add(time.Duration(step.TimeLimit) * time.Minute)
+	if last := deadline(rollout, now); last.Before(end) {
+		end = last
 	}
 	return model.JobRun{
 		UserID: rollout.UserID, ParentID: &rollout.ID, Step: index, Name: step.Name, State: model.RunStarting,
 		Playbook: step.Playbook, Command: &step.Command,
-		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: deadline,
+		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: end,
 	}
 }
 
@@ -460,6 +426,15 @@ func (s *Service) runStep(run model.JobRun) {
 	}
 	if !user.IsActive {
 		s.finish(run, model.RunFailed, "The account of the owner is disabled.")
+		return
+	}
+	problem, err := s.receive(s.work, &run)
+	if err != nil {
+		s.report("read the values of earlier steps", err)
+		problem = "The values of earlier steps can't be loaded."
+	}
+	if problem != "" {
+		s.finish(run, model.RunFailed, problem)
 		return
 	}
 	job := Job{Name: run.Name, Playbook: run.Playbook}

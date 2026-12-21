@@ -94,13 +94,16 @@ type Run struct {
 
 // Step is a model.RolloutStep that names the job and the inventory.
 type Step struct {
-	Job       string         `json:"job"`
-	Answers   map[string]any `json:"answers,omitempty"`
-	Tgt       string         `json:"tgt,omitempty"`
-	TgtType   string         `json:"tgtType,omitempty"`
-	Wait      int            `json:"wait,omitempty"`
-	Approval  bool           `json:"approval,omitempty"`
-	TimeLimit int            `json:"time_limit"`
+	Job     string         `json:"job"`
+	Answers map[string]any `json:"answers,omitempty"`
+	Tgt     string         `json:"tgt,omitempty"`
+	TgtType string         `json:"tgtType,omitempty"`
+	// After is missing if the step before has to succeed. An empty list starts with the rollout.
+	After     *[]model.StepAfter `json:"after,omitempty"`
+	Any       bool               `json:"any,omitempty"`
+	Wait      int                `json:"wait,omitempty"`
+	Approval  bool               `json:"approval,omitempty"`
+	TimeLimit int                `json:"time_limit"`
 }
 
 // Question is a model.SurveyQuestion without its empty fields.

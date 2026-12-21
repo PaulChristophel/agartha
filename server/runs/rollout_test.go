@@ -8,59 +8,129 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// steps of a rollout that started so far, for the tests below.
+func ran(rollout model.JobRun, states ...string) []model.JobRun {
+	var started []model.JobRun
+	for i, state := range states {
+		if state == "" {
+			continue
+		}
+		step := model.JobRun{Step: i, Name: rollout.Steps[i].Name, State: state}
+		if state == model.RunSucceeded || state == model.RunFailed {
+			at := time.Now().Add(-31 * time.Minute)
+			step.FinishedAt = &at
+		}
+		started = append(started, step)
+	}
+	return started
+}
+
+const (
+	good = model.RunSucceeded
+	bad  = model.RunFailed
+	busy = model.RunRunning
+)
+
+func after(step int, when string) model.StepAfter { return model.StepAfter{Step: step, When: when} }
+
 func TestDecide(t *testing.T) {
 	now := time.Now()
-	ago := func(minutes int) *time.Time {
-		at := now.Add(-time.Duration(minutes) * time.Minute)
-		return &at
-	}
-	rollout := model.JobRun{Deadline: now.Add(time.Hour), Steps: []model.RunStep{{Name: "Canary"}, {Name: "All", Wait: 30}}}
-	step := func(index int, state string, finished *time.Time) *model.JobRun {
-		return &model.JobRun{Step: index, Name: rollout.Steps[index].Name, State: state, FinishedAt: finished}
-	}
+	rollout := model.JobRun{State: model.RunRunning, Deadline: now.Add(time.Hour), Steps: []model.RunStep{{Name: "Canary"}, {Name: "All", Wait: 30}}}
 
-	require.Equal(t, decision{step: 0, start: true}, decide(rollout, nil, now))
-	require.Equal(t, decision{}, decide(rollout, step(0, model.RunStarting, nil), now))
-	require.Equal(t, decision{}, decide(rollout, step(0, model.RunRunning, nil), now))
-	require.Equal(t, decision{}, decide(rollout, step(0, model.RunSucceeded, ago(29)), now), "still waiting")
-	require.Equal(t, decision{step: 1, start: true}, decide(rollout, step(0, model.RunSucceeded, ago(31)), now))
-	require.Equal(t, decision{state: model.RunSucceeded}, decide(rollout, step(1, model.RunSucceeded, ago(0)), now))
+	require.Equal(t, decision{start: []int{0}}, decide(rollout, nil, now))
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, model.RunStarting), now))
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, busy), now))
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, good), now.Add(-2*time.Minute)), "still waiting")
+	require.Equal(t, decision{start: []int{1}}, decide(rollout, ran(rollout, good), now))
+	require.Equal(t, decision{state: good}, decide(rollout, ran(rollout, good, good), now))
 
-	failed := step(0, model.RunFailed, ago(31))
-	failed.Message, failed.Problems = "Two minions are down.", []model.RunProblem{{Minion: "web1"}}
+	failed := ran(rollout, bad)
+	failed[0].Message, failed[0].Problems = "Two minions are down.", []model.RunProblem{{Minion: "web1"}}
 	require.Equal(t, decision{
-		state: model.RunFailed, problems: failed.Problems,
+		state: bad, problems: failed[0].Problems,
 		message: "Step 1 of 2, Canary, failed. The steps after it didn't run. Two minions are down.",
 	}, decide(rollout, failed, now))
-	require.Equal(t, "Step 2 of 2, All, failed.", decide(rollout, step(1, model.RunFailed, ago(0)), now).message)
+	require.Equal(t, "Step 2 of 2, All, failed.", decide(rollout, ran(rollout, good, bad), now).message)
 
 	rollout.Deadline = now.Add(-time.Second)
-	require.Equal(t, model.RunFailed, decide(rollout, step(0, model.RunSucceeded, ago(31)), now).state)
-	require.Equal(t, model.RunSucceeded, decide(rollout, step(1, model.RunSucceeded, ago(0)), now).state)
+	require.Equal(t, "The time limit was reached before step 2 of 2 could start.", decide(rollout, ran(rollout, good), now).message)
+	require.Equal(t, good, decide(rollout, ran(rollout, good, good), now).state)
+}
+
+func TestDecideBranches(t *testing.T) {
+	now := time.Now()
+	rollout := model.JobRun{State: model.RunRunning, Deadline: now.Add(time.Hour), Steps: []model.RunStep{
+		{Name: "Deploy"},
+		{Name: "Test", After: []model.StepAfter{after(0, "success")}},
+		{Name: "Roll back", After: []model.StepAfter{after(0, "failure"), after(1, "failure")}, Any: true},
+		{Name: "Clean up", After: []model.StepAfter{after(0, "always")}},
+	}}
+	require.Equal(t, decision{start: []int{1, 3}}, decide(rollout, ran(rollout, good), now), "both at once")
+	require.Equal(t, decision{start: []int{2, 3}}, decide(rollout, ran(rollout, bad), now))
+	require.Equal(t, decision{start: []int{2}}, decide(rollout, ran(rollout, good, bad, "", busy), now), "without waiting for others")
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, good, busy, "", good), now))
+	require.Equal(t, decision{state: good}, decide(rollout, ran(rollout, good, good, "", good), now), "nothing to roll back")
+	require.Equal(t, decision{state: good, message: "Step 1 of 4, Deploy, failed, so step 3, Roll back, ran."},
+		decide(rollout, ran(rollout, bad, "", good, good), now))
+	require.Equal(t, "Step 3 of 4, Roll back, failed. Step 1 of 4, Deploy, failed, so step 3, Roll back, ran.",
+		decide(rollout, ran(rollout, bad, "", bad, good), now).message)
+
+	rollout.Steps[2].Any = false
+	require.Equal(t, decision{state: bad, message: "Step 2 of 4, Test, failed. The steps after it didn't run."},
+		decide(rollout, ran(rollout, good, bad, "", good), now), "a step that didn't run handles nothing, and cleaning up is no answer to a failure")
+}
+
+func TestDecideJoins(t *testing.T) {
+	now := time.Now()
+	rollout := model.JobRun{State: model.RunRunning, Deadline: now.Add(time.Hour), Steps: []model.RunStep{
+		{Name: "East"}, {Name: "West", After: []model.StepAfter{}},
+		{Name: "Announce", After: []model.StepAfter{after(0, "success"), after(1, "success")}},
+		{Name: "Last"},
+	}}
+	require.Equal(t, decision{start: []int{0, 1}}, decide(rollout, nil, now))
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, good, busy), now))
+	require.Equal(t, decision{start: []int{2}}, decide(rollout, ran(rollout, good, good), now))
+	require.Equal(t, decision{}, decide(rollout, ran(rollout, bad, busy), now), "the other branch goes on")
+	what := decide(rollout, ran(rollout, bad, good), now)
+	require.Equal(t, "Step 1 of 4, East, failed. The steps after it didn't run.", what.message)
+
+	standings := Standings(rollout, ran(rollout, bad, busy))
+	require.Equal(t, StepSkipped, standings[2].State)
+	require.Equal(t, StepSkipped, standings[3].State, "what follows a skipped step is skipped too")
+
+	rollout.Steps[2].Any, rollout.Steps[2].Wait = true, 5
+	started := ran(rollout, good, good)
+	first := started[0].FinishedAt.Add(-time.Hour)
+	started[1].FinishedAt = &first
+	require.Equal(t, first.Add(5*time.Minute), *Standings(rollout, started)[2].Due, "counts from the first one")
+	rollout.Steps[2].Any = false
+	require.Equal(t, started[0].FinishedAt.Add(5*time.Minute), *Standings(rollout, started)[2].Due, "counts from the last one")
+
+	rollout.State = bad
+	require.Equal(t, StepSkipped, Standings(rollout, started)[2].State, "the rollout was stopped")
 }
 
 func TestDecideAsksForApproval(t *testing.T) {
 	now := time.Now()
-	ago := func(age time.Duration) *time.Time {
-		at := now.Add(-age)
-		return &at
-	}
-	rollout := model.JobRun{Deadline: now.Add(time.Hour), Steps: []model.RunStep{{Name: "Canary"}, {Name: "All", Wait: 30, Approval: true}}}
-	first := &model.JobRun{Name: "Canary", State: model.RunSucceeded, FinishedAt: ago(29 * time.Minute)}
-	require.Equal(t, decision{}, decide(rollout, first, now), "the wait comes first")
-	first.FinishedAt = ago(31 * time.Minute)
-	require.Equal(t, decision{step: 1, ask: true}, decide(rollout, first, now))
+	ago := func(age time.Duration) time.Time { return now.Add(-age) }
+	rollout := model.JobRun{State: model.RunRunning, Deadline: now.Add(time.Hour), Steps: []model.RunStep{{Name: "Canary"}, {Name: "All", Wait: 30, Approval: true}}}
+	first := ran(rollout, good)
+	require.Equal(t, decision{}, decide(rollout, first, now.Add(-2*time.Minute)), "the wait comes first")
+	require.Equal(t, decision{ask: []int{1}}, decide(rollout, first, now))
 
-	rollout.WaitingSince = ago(time.Hour)
+	since := ago(time.Hour)
+	rollout.WaitingSince, rollout.Asked = &since, []model.Asked{{Step: 1, At: since}}
 	require.Equal(t, decision{}, decide(rollout, first, now), "asks once")
+	require.Equal(t, StepApproval, Standings(rollout, first)[1].State)
 	rollout.Deadline = now.Add(-time.Minute)
 	require.Equal(t, decision{}, decide(rollout, first, now), "the time limit pauses")
-	rollout.WaitingSince = ago(8 * 24 * time.Hour)
+	require.Equal(t, now.Add(59*time.Minute), deadline(rollout, now))
+	rollout.Asked[0].At = ago(8 * 24 * time.Hour)
 	require.Equal(t, "Nobody approved step 2 of 2 within 7 days.", decide(rollout, first, now).message)
 
 	rollout.WaitingSince, rollout.Deadline = nil, now.Add(time.Hour)
 	rollout.Approvals = []model.Approval{{Step: 1, By: "me"}}
-	require.Equal(t, decision{step: 1, start: true}, decide(rollout, first, now))
+	require.Equal(t, decision{start: []int{1}}, decide(rollout, first, now))
 }
 
 func TestAnswersOfWebhooks(t *testing.T) {
@@ -73,7 +143,7 @@ func TestAnswersOfWebhooks(t *testing.T) {
 func TestNewStepEndsWithTheRollout(t *testing.T) {
 	soon := time.Now().Add(time.Minute)
 	rollout := model.JobRun{ID: 5, UserID: 7, Deadline: soon, Steps: []model.RunStep{{Name: "All", TimeLimit: 60, Command: model.JobCommand{Fun: "test.ping"}}}}
-	step := newStep(rollout, 0)
+	step := newStep(rollout, 0, time.Now())
 	require.Equal(t, soon, step.Deadline)
 	require.Equal(t, uint(5), *step.ParentID)
 	require.Equal(t, "test.ping", step.Command.Fun)
@@ -93,4 +163,17 @@ func TestValidateSteps(t *testing.T) {
 		require.Contains(t, ValidateSteps([]model.RolloutStep{valid, step}), problem)
 	}
 	require.Contains(t, ValidateSteps([]model.RolloutStep{{JobID: 1, TimeLimit: 60, Wait: 5}}), "nothing to wait for")
+
+	conditional := func(conditions ...model.StepAfter) string {
+		step := valid
+		step.After = append([]model.StepAfter{}, conditions...)
+		return ValidateSteps([]model.RolloutStep{valid, step, step})
+	}
+	require.Empty(t, conditional(), "steps can start together")
+	require.Empty(t, conditional(after(0, "failure")))
+	require.Contains(t, conditional(after(1, "success")), "Step 2: it can only follow")
+	require.Contains(t, conditional(after(-1, "success")), "it can only follow")
+	require.Contains(t, conditional(after(0, "maybe")), "not valid")
+	require.Contains(t, conditional(after(0, "success"), after(0, "failure")), "same step")
+	require.Contains(t, ValidateSteps([]model.RolloutStep{valid, {JobID: 1, TimeLimit: 60, After: []model.StepAfter{}, Approval: true}}), "needs no approval")
 }
