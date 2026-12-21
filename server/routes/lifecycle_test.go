@@ -127,3 +127,17 @@ func TestServeHTTPShutsDownWhenContextIsCancelled(t *testing.T) {
 		t.Fatal("server shutdown did not close the listener")
 	}
 }
+
+func TestNullCharactersAreRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(refuseNull())
+	engine.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	for address, status := range map[string]int{
+		"/jobs/%00": http.StatusBadRequest, "/jobs?id=%00": http.StatusBadRequest, "/jobs/1?id=%2500": http.StatusNoContent,
+	} {
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, address, nil))
+		require.Equal(t, status, recorder.Code, address)
+	}
+}

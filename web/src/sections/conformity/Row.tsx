@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Collapse from '@mui/material/Collapse';
 import TableRow from '@mui/material/TableRow';
 import TableCell from '@mui/material/TableCell';
@@ -15,6 +16,7 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { formatMinion } from 'src/utils/saltOutput.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
@@ -86,7 +88,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
           <Collapse in={open} timeout="auto" unmountOnExit>
             <Box sx={{ margin: 1 }}>
               {isLoading && <CircularProgress color="success" />}
-              {error && <div>Error: {error.message}</div>}
+              {error && <Alert severity="error">{errorMessage(error)}</Alert>}
               {!isLoading && !error && returnData && (
                 <SaltOutput
                   maxHeight={350}

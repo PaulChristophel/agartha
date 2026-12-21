@@ -196,6 +196,10 @@ func GetSaltReturns(c *gin.Context) {
 			filterQuery = filterQuery.Where(strings.Join(orConditions, " OR "), args...)
 		}
 	}
+	if success != "" && !strings.EqualFold(success, "true") && !strings.EqualFold(success, "false") {
+		httputil.NewError(c, http.StatusBadRequest, "The filter success must be true or false.")
+		return
+	}
 	if success != "" {
 		filterQuery = filterQuery.Where("success = ?", success)
 	}

@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Accordion from '@mui/material/Accordion';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -15,6 +16,7 @@ import useConformity from 'src/hooks/conformity/useConformity.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { formatState } from 'src/utils/saltOutput.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
@@ -120,7 +122,7 @@ const ConformityDetailsPage: React.FC = () => {
   }
 
   if (error) {
-    return <div>Error: {error.message}</div>;
+    return <Alert severity="error">{errorMessage(error)}</Alert>;
   }
 
   // add helper (place near the component, above return)

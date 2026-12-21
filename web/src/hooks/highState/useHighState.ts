@@ -13,6 +13,9 @@ interface HighStateData {
   success: boolean;
 }
 
+// The same object each time, so that effects that depend on it don’t run again and again.
+const NOTHING: Record<string, unknown> = {};
+
 const useHighState = (id: string, loadReturn: boolean, loadFullRet: boolean) => {
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.highStates.detail(id, loadReturn, loadFullRet),
@@ -28,11 +31,11 @@ const useHighState = (id: string, loadReturn: boolean, loadFullRet: boolean) => 
 
   return {
     alterTime: data?.alter_time ?? '',
-    fullRet: data?.full_ret ?? {},
+    fullRet: data?.full_ret ?? NOTHING,
     fun: data?.fun ?? '',
     returnId: data?.id ?? '',
     returnJid: data?.jid ?? '',
-    returnData: data?.return ?? {},
+    returnData: data?.return ?? NOTHING,
     success: data?.success ?? false,
     isLoading,
     error: error as Error | null,

@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import React, { useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
 import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
@@ -21,6 +22,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import useDeleteKeyDict from 'src/hooks/netapi/wheel/useDeleteKeyDict.ts';
 import useMinionsPaginated from 'src/hooks/saltMinion/useMinionPaginated.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { apiClient as axios } from 'src/api/client.ts';
 
@@ -205,7 +208,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
   };
 
   if (isLoading) return <CircularProgress color="success" />;
-  if (error) return <div>Error: {error.message}</div>;
+  if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
 
   const grainEntries =
     minions.length > 0 && minions[0].grains ? Object.entries(minions[0].grains) : [];

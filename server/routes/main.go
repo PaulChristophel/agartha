@@ -148,7 +148,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 			)
 			return ""
 		},
-	}), gin.Recovery())
+	}), gin.Recovery(), refuseNull())
 
 	router.UseRawPath = true
 	router.UnescapePathValues = false
