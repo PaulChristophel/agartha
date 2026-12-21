@@ -123,7 +123,7 @@ Salt keeps the arguments of every job in its job cache and event log, so secrets
 3. Agartha refreshes the minions' pillar, writes the secrets to files with `file.managed contents_pillar=…` (mode 0600, in a 0700 folder), deletes the delivery and refreshes the pillar again.
 4. Ansible gets the files: `--vault-password-file`, `--private-key` and `--extra-vars @file`. When the run ends, Agartha removes the folder.
 
-Runs on the Salt master read their delivery straight from the database, with the `returner.pgupsert.*` settings, and delete it.
+Runs on the Salt master read their delivery straight from the database and delete it.
 
 Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
 
@@ -137,8 +137,8 @@ To turn the store on:
     - agartha: {}
   ```
 
-  It needs psycopg2 and the `returner.pgupsert.*` settings, as the returner does.
-- Use the `pgjsonb` cache module from [extras/cache](extras/cache/pgjsonb.py), which leaves the credentials out of the pillar that Salt caches and Agartha shows. With another cache, they stay in the master's cache until the next pillar refresh, which Agartha starts right away.
+  It needs psycopg2 on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. The master's database user needs SELECT and DELETE on `credential_deliveries`.
+- Salt caches each minion's compiled pillar: in the `pillar` bank since Salt 3008, and in `minions/<id>` before. Use a cache module that leaves `agartha_credentials` out of both, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With another cache, the credentials stay in the master's cache until the next pillar refresh, which Agartha starts right after writing the files.
 - Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
 
 ## Authorization

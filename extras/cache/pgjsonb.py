@@ -173,12 +173,21 @@ CREDENTIALS = "agartha_credentials"
 
 
 def _without_credentials(bank: str, key: str, data: Any) -> Any:
-    if not (bank.startswith("minions/") and key == "data" and isinstance(data, dict)):
+    """Returns a copy of cached pillar without the credentials, or the data as it is."""
+    if not isinstance(data, dict):
         return data
-    pillar = data.get("pillar")
-    if not isinstance(pillar, dict) or CREDENTIALS not in pillar:
-        return data
-    return {**data, "pillar": {k: v for k, v in pillar.items() if k != CREDENTIALS}}
+    if bank == "pillar":
+        # Salt 3008 and later: the pillar of a minion, by "<minion>" or "<minion>:<pillarenv>".
+        if CREDENTIALS not in data:
+            return data
+        return {k: v for k, v in data.items() if k != CREDENTIALS}
+    if bank.startswith("minions/") and key == "data":
+        # Earlier Salt: the grains and pillar of a minion.
+        pillar = data.get("pillar")
+        if not isinstance(pillar, dict) or CREDENTIALS not in pillar:
+            return data
+        return {**data, "pillar": {k: v for k, v in pillar.items() if k != CREDENTIALS}}
+    return data
 
 
 def store(bank: str, key: str, data: Any) -> None:
