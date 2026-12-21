@@ -30,6 +30,8 @@ type JobRun struct {
 	OnMaster bool `gorm:"not null;default:false"`
 	// Playbook is what ran, with the survey answered, so that it can run again.
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	// Secrets is the folder of the run's credentials on its minions, which is removed at the end.
+	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
 	// Problems are what went wrong on single minions.

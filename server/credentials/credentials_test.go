@@ -1,0 +1,107 @@
+package credentials
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
+
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+)
+
+// testKeys makes a private key, without and with a passphrase.
+func testKeys(t *testing.T) (string, string) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	plain, err := ssh.MarshalPrivateKey(key, "")
+	require.NoError(t, err)
+	locked, err := ssh.MarshalPrivateKeyWithPassphrase(key, "", []byte("pp"))
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(plain)), string(pem.EncodeToMemory(locked))
+}
+
+func TestBox(t *testing.T) {
+	require.Nil(t, NewBox(nil))
+	require.Nil(t, NewBox(make([]byte, 16)))
+	box := NewBox(bytes.Repeat([]byte{7}, 32))
+	require.NotNil(t, box)
+
+	secret := Secret{Variables: map[string]any{"db_password": "hunter2"}}
+	sealed, err := box.Seal(model.CredentialVariables, secret)
+	require.NoError(t, err)
+	require.NotContains(t, string(sealed), "hunter2")
+	opened, err := box.Open(model.CredentialVariables, sealed)
+	require.NoError(t, err)
+	require.Equal(t, secret, opened)
+
+	again, err := box.Seal(model.CredentialVariables, secret)
+	require.NoError(t, err)
+	require.NotEqual(t, sealed, again, "every seal has its own nonce")
+
+	// The kind is bound to the secret, so a changed kind can't open it.
+	_, err = box.Open(model.CredentialVaultPassword, sealed)
+	require.Error(t, err)
+	_, err = NewBox(bytes.Repeat([]byte{8}, 32)).Open(model.CredentialVariables, sealed)
+	require.Error(t, err)
+	_, err = box.Open(model.CredentialVariables, sealed[:5])
+	require.Error(t, err)
+}
+
+func TestCheck(t *testing.T) {
+	testKey, testKeyPassphrase := testKeys(t)
+	names, problem := Check(model.CredentialVariables, "", "", Secret{Variables: map[string]any{"b": 1, "a": "x"}})
+	require.Empty(t, problem)
+	require.Equal(t, []string{"a", "b"}, names)
+
+	for _, bad := range []map[string]any{nil, {"1x": 1}, {"agartha_x": 1}, {"with-dash": 1}} {
+		_, problem = Check(model.CredentialVariables, "", "", Secret{Variables: bad})
+		require.NotEmpty(t, problem, bad)
+	}
+	_, problem = Check(model.CredentialVariables, "", "", Secret{Variables: map[string]any{"big": strings.Repeat("x", 70000)}})
+	require.NotEmpty(t, problem)
+
+	names, problem = Check(model.CredentialVaultPassword, "", "", Secret{Password: "pw"})
+	require.Empty(t, problem)
+	require.Empty(t, names)
+	_, problem = Check(model.CredentialVaultPassword, "", "", Secret{})
+	require.NotEmpty(t, problem)
+
+	_, problem = Check(model.CredentialSSHKey, "", "deploy", Secret{PrivateKey: testKey})
+	require.Empty(t, problem)
+	_, problem = Check(model.CredentialSSHKey, "", "", Secret{PrivateKey: testKeyPassphrase})
+	require.Contains(t, problem, "passphrase")
+	_, problem = Check(model.CredentialSSHKey, "", "", Secret{PrivateKey: "not a key"})
+	require.NotEmpty(t, problem)
+
+	names, problem = Check(model.CredentialGitToken, "repo_token", "me", Secret{Token: "abc"})
+	require.Empty(t, problem)
+	require.Equal(t, []string{"repo_token", "repo_token_username"}, names)
+	names, problem = Check(model.CredentialGitToken, "repo_token", "", Secret{Token: "abc"})
+	require.Empty(t, problem)
+	require.Equal(t, []string{"repo_token"}, names)
+	_, problem = Check(model.CredentialGitToken, "repo_token", "", Secret{Token: "a\nb"})
+	require.NotEmpty(t, problem)
+	_, problem = Check(model.CredentialGitToken, "agartha_token", "", Secret{Token: "abc"})
+	require.NotEmpty(t, problem)
+
+	_, problem = Check("other", "", "", Secret{Password: "x"})
+	require.NotEmpty(t, problem)
+}
+
+func TestPayload(t *testing.T) {
+	payload, err := Bundle{}.Payload()
+	require.NoError(t, err)
+	require.Empty(t, payload)
+	require.True(t, Bundle{Variables: map[string]any{}}.Empty())
+
+	bundle := Bundle{VaultPassword: "pw", PrivateKey: "key\n", Variables: map[string]any{"a": 1}}
+	require.False(t, bundle.Empty())
+	payload, err = bundle.Payload()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{VaultFile: "pw\n", KeyFile: "key\n", VariablesFile: `{"a":1}`}, payload)
+}

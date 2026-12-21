@@ -16,6 +16,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import type { SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import { startRun, type PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import type { PlaybookDetail } from 'src/hooks/playbooks/usePlaybooks.ts';
+import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCredentials.ts';
 
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -30,6 +31,7 @@ import RunOutcome from './RunOutcome.tsx';
 import CapableMinions from './CapableMinions.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
 import { parsePillar, TARGET_TYPES } from '../run/command.ts';
+import CredentialPicker from '../credentials/CredentialPicker.tsx';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
@@ -84,6 +86,9 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [tags, setTags] = useState(initial?.tags ?? '');
   const [skipTags, setSkipTags] = useState(initial?.skipTags ?? '');
   const [check, setCheck] = useState(initial?.check ?? true);
+  const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
+  const { data: credentialsEnabled = false } = useCredentialStatus();
+  const { data: credentials = [] } = useCredentials(false, credentialsEnabled);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -116,6 +121,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     tags,
     skipTags,
     check,
+    credentials: credentialIds,
   };
   const start = () => {
     setConfirming(false);
@@ -230,9 +236,19 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           <PillarEditor value={variableText} onChange={setVariableText} />
         </Suspense>
         <Typography variant="caption" color={error ? 'error' : 'textSecondary'}>
-          {error || 'Salt keeps these in its job history, so leave out passwords.'}
+          {error ||
+            (credentialsEnabled
+              ? 'Salt keeps these in its job history, so put passwords in credentials.'
+              : 'Salt keeps these in its job history, so leave out passwords.')}
         </Typography>
       </Box>
+      {credentialsEnabled && (
+        <CredentialPicker
+          credentials={credentials}
+          value={credentialIds}
+          onChange={setCredentialIds}
+        />
+      )}
       <FormControlLabel
         control={<Checkbox checked={check} onChange={(event) => setCheck(event.target.checked)} />}
         label="Check only: show what would change without changing it"

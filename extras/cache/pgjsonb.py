@@ -167,10 +167,25 @@ def _get_serv(
         conn.close()
 
 
+# The agartha ext_pillar hands credentials for playbook runs to minions. Salt keeps the pillar of
+# each minion in this cache, which Agartha shows, so they stay out of it.
+CREDENTIALS = "agartha_credentials"
+
+
+def _without_credentials(bank: str, key: str, data: Any) -> Any:
+    if not (bank.startswith("minions/") and key == "data" and isinstance(data, dict)):
+        return data
+    pillar = data.get("pillar")
+    if not isinstance(pillar, dict) or CREDENTIALS not in pillar:
+        return data
+    return {**data, "pillar": {k: v for k, v in pillar.items() if k != CREDENTIALS}}
+
+
 def store(bank: str, key: str, data: Any) -> None:
     """
     Store a key value.
     """
+    data = _without_credentials(bank, key, data)
     with _get_serv(commit=True) as cursor:
         cur, table = cursor
         data = psycopg2.extras.Json(data, salt.utils.json.dumps)

@@ -112,6 +112,35 @@ curl https://agartha.example.com/api/v1/runs/<id> -H "Authorization: Bearer $AGA
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.
 - Revoking a token, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.
 
+### Credentials
+
+The **Credentials** page stores secrets for playbooks: secret variables, Ansible Vault passwords, SSH private keys and Git access tokens. Agartha encrypts them, never shows them again, and lets their owner share them for use (not for reading). Playbook runs, saved jobs and schedules pick the ones they need.
+
+Salt keeps the arguments of every job in its job cache and event log, so secrets can't be job arguments. Instead Agartha hands them to the run's minions through the pillar:
+
+1. Agartha stores the run's secrets in `credential_deliveries` for at most 15 minutes, for the targeted minions only.
+2. The `agartha` ext_pillar module on the master gives each minion its deliveries, and nothing to other minions.
+3. Agartha refreshes the minions' pillar, writes the secrets to files with `file.managed contents_pillar=…` (mode 0600, in a 0700 folder), deletes the delivery and refreshes the pillar again.
+4. Ansible gets the files: `--vault-password-file`, `--private-key` and `--extra-vars @file`. When the run ends, Agartha removes the folder.
+
+Runs on the Salt master read their delivery straight from the database, with the `returner.pgupsert.*` settings, and delete it.
+
+Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
+
+To turn the store on:
+
+- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable.
+- On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
+
+  ```yaml
+  ext_pillar:
+    - agartha: {}
+  ```
+
+  It needs psycopg2 and the `returner.pgupsert.*` settings, as the returner does.
+- Use the `pgjsonb` cache module from [extras/cache](extras/cache/pgjsonb.py), which leaves the credentials out of the pillar that Salt caches and Agartha shows. With another cache, they stay in the master's cache until the next pillar refresh, which Agartha starts right away.
+- Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.

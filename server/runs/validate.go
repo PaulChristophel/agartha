@@ -19,6 +19,8 @@ const maxGroupsLength = 200
 
 var targetTypes = []string{"glob", "pcre", "list", "grain", "grain_pcre", "pillar", "pillar_pcre", "range", "compound", "nodegroup", "ipcidr"}
 
+const maxCredentials = 10
+
 // ValidatePlaybook returns what is wrong with a playbook run, or an empty text.
 func ValidatePlaybook(job model.PlaybookJob) string {
 	switch {
@@ -38,6 +40,8 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 		return "Groups may only contain letters, digits, dots, dashes and underscores."
 	case len(strings.Join(job.Groups, "+")) > maxGroupsLength:
 		return "The groups are too many or too long."
+	case len(job.Credentials) > maxCredentials:
+		return "A playbook can use at most 10 credentials."
 	}
 	return ""
 }

@@ -17,6 +17,8 @@ export interface PlaybookJob {
   tags: string;
   skipTags: string;
   check: boolean;
+  /** IDs of the credentials that Ansible gets. */
+  credentials?: number[];
 }
 
 /** A job that the server started for a user. */

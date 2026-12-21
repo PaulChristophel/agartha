@@ -70,6 +70,10 @@ var actions = map[string]string{
 	"POST /api/v1/tokens":       "token.create",
 	"DELETE /api/v1/tokens/:id": "token.delete",
 
+	"POST /api/v1/credentials":       "credential.create",
+	"PUT /api/v1/credentials/:id":    "credential.update",
+	"DELETE /api/v1/credentials/:id": "credential.delete",
+
 	"POST /api/v1/salt_cache/":             "cache.create",
 	"DELETE /api/v1/salt_cache/uuid/:uuid": "cache.delete",
 	"DELETE /api/v1/salt_cache/bank/:bank": "cache.delete",
