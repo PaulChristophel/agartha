@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.40.0](https://github.com/PaulChristophel/agartha/compare/v0.39.0...v0.40.0) (2026-12-21)
+
+
+### Features
+
+* add approval steps and Git webhooks ([b65df14](https://github.com/PaulChristophel/agartha/commit/b65df14dd4d87f371d115f34d001ead762fa85dc))
+* add approval steps and Git webhooks ([f2fbdff](https://github.com/PaulChristophel/agartha/commit/f2fbdff3b30c6b36470db2b79cbe6bf45b34edc6))
+
+
+### Bug Fixes
+
+* keep database poolers from breaking queries after an update ([8f4f05f](https://github.com/PaulChristophel/agartha/commit/8f4f05fbbe95cf6ad1d7253f712ebf7f5bd32ae2))
+
 ## [0.39.0](https://github.com/PaulChristophel/agartha/compare/v0.38.0...v0.39.0) (2026-12-21)
 
 
