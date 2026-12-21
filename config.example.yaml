@@ -103,6 +103,11 @@ credentials:
   # Encrypts credentials on their way to the Salt master. Required with key: make another one the
   # same way, and set it as agartha.delivery_key in the configuration of the Salt master too.
   delivery_key: ""
+  # Hosts of HashiCorp Vault and 1Password that credentials can refer to instead of holding a secret,
+  # with the port if the address has one. For 1Password this is a Connect server, or the sign-in
+  # address of the account for service accounts. Leave empty to turn this off. For example:
+  #   store_hosts: [vault.example.com:8200, example.1password.com]
+  store_hosts: []
 notifications:
   # Agartha's own address, for links in messages. Leave empty for messages without links.
   url: https://agartha.example.com

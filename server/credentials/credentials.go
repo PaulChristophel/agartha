@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/secretstores"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
@@ -50,7 +51,10 @@ type Secret struct {
 }
 
 // Kinds lists the kinds of credentials in the order that the page shows them.
-var Kinds = []string{model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken}
+var Kinds = []string{
+	model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken,
+	model.CredentialHashiCorpVault, model.CredentialOnePassword,
+}
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 
@@ -64,6 +68,8 @@ type Box struct {
 	aead cipher.AEAD
 	// delivery encrypts the deliveries to the Salt master, which has the same key.
 	delivery cipher.AEAD
+	// stores is nil without secret stores.
+	stores *secretstores.Client
 }
 
 // NewBox takes the key of the store and the key of the deliveries. It returns nil unless both are
@@ -170,6 +176,12 @@ func Check(kind, variable, username string, secret Secret) ([]string, string) {
 		}
 		if utf8.RuneCountInString(username) > 255 {
 			return nil, "The username is too long."
+		}
+		return []string{}, ""
+	case model.CredentialHashiCorpVault, model.CredentialOnePassword:
+		// Tokens of 1Password hold keys, so they are long.
+		if secret.Token == "" || len(secret.Token) > 8192 || strings.ContainsFunc(secret.Token, func(letter rune) bool { return letter <= ' ' || letter > '~' }) {
+			return nil, "A token or secret ID without spaces is required."
 		}
 		return []string{}, ""
 	case model.CredentialGitToken:
@@ -280,7 +292,10 @@ func Prepare(ctx context.Context, database *gorm.DB, box *Box, user model.AuthUs
 		return nil
 	}
 	for _, credential := range found {
-		secret, err := box.Open(credential.Kind, credential.Secret)
+		if slices.Contains(StoreKinds, credential.Kind) {
+			return bundle, fmt.Errorf("%s is a secret store. Use a credential that refers to a secret in it", credential.Name)
+		}
+		secret, err := box.Secret(ctx, database, credential)
 		if err != nil {
 			return bundle, fmt.Errorf("%s: %w", credential.Name, err)
 		}

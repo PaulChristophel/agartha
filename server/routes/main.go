@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/secretstores"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -99,6 +100,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	notifyOptions = agarthaOptions.Notifications
 	tokenOptions = agarthaOptions.APITokens
 	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
+	credentialBox.Connect(secretstores.New(agarthaOptions.Credentials.StoreHosts))
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
 	if err != nil {

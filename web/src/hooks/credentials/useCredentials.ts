@@ -6,7 +6,13 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 import type { Sharing } from '../teams/useTeams.ts';
 
 export type CredentialKind =
-  'secret_variables' | 'vault_password' | 'ssh_key' | 'device_login' | 'git_token';
+  | 'secret_variables'
+  | 'vault_password'
+  | 'ssh_key'
+  | 'device_login'
+  | 'git_token'
+  | 'hashicorp_vault'
+  | 'onepassword';
 
 export const KINDS: [CredentialKind, string][] = [
   ['secret_variables', 'Secret variables'],
@@ -14,7 +20,22 @@ export const KINDS: [CredentialKind, string][] = [
   ['ssh_key', 'SSH private key'],
   ['device_login', 'Device login'],
   ['git_token', 'Git access token'],
+  ['hashicorp_vault', 'Sign-in to HashiCorp Vault'],
+  ['onepassword', 'Sign-in to 1Password'],
 ];
+
+/** Whether it signs in to a store that holds the secrets of other credentials. Runs can’t use it. */
+export const isSecretStore = ({ kind }: { kind: CredentialKind }) =>
+  kind === 'hashicorp_vault' || kind === 'onepassword';
+
+/** How to reach a secret store. */
+export interface StoreSettings {
+  address: string;
+  namespace: string;
+  auth: 'token' | 'approle' | '';
+  role_id: string;
+  mount: string;
+}
 
 export const kindLabel = (kind: string) => KINDS.find(([value]) => value === kind)?.[1] ?? kind;
 
@@ -28,6 +49,11 @@ export interface Credential extends Sharing {
   /** The variables that it sets. */
   variables: string[];
   owner: string;
+  settings?: StoreSettings;
+  /** The credential of the secret store that holds the secret, if Agartha doesn’t. */
+  store_id?: number | null;
+  /** Where each part of the secret is in the store. */
+  references?: Record<string, string>;
   editable: boolean;
   created_at: string;
   updated_at: string;
@@ -50,17 +76,34 @@ export interface CredentialInput extends Sharing {
   variable: string;
   /** Left out to keep the stored secret. */
   secret?: CredentialSecret;
+  settings?: StoreSettings;
+  store_id?: number | null;
+  references?: Record<string, string>;
 }
 
 const URL = '/api/v1/credentials';
 
-export const useCredentialStatus = () =>
-  useQuery({
+interface CredentialStatus {
+  enabled: boolean;
+  /** The hosts whose secret stores can be used. */
+  store_hosts?: string[];
+}
+
+function useStatus<T>(select: (status: CredentialStatus) => T) {
+  return useQuery({
     queryKey: queryKeys.credentials.status(),
     queryFn: async ({ signal }) =>
-      (await apiClient.get<{ enabled: boolean }>(`${URL}/status`, { signal })).data.enabled,
+      (await apiClient.get<CredentialStatus>(`${URL}/status`, { signal })).data,
     staleTime: Infinity,
+    select,
   });
+}
+
+export const useCredentialStatus = () => useStatus(({ enabled }) => enabled);
+
+const storeHosts = ({ store_hosts = [] }: CredentialStatus) => store_hosts;
+
+export const useStoreHosts = () => useStatus(storeHosts);
 
 export const useCredentials = (everyone = false, enabled = true) =>
   useQuery({

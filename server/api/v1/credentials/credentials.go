@@ -2,7 +2,11 @@
 package credentials
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,6 +20,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/secretstores"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -28,7 +33,7 @@ const maxCredentials = 100
 type Credential struct {
 	ID          uint   `json:"id"`
 	Name        string `json:"name" example:"Web vault"`
-	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token"`
+	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword"`
 	Description string `json:"description"`
 	Username    string `json:"username"`
 	// Variables are the names of the variables that the credential sets.
@@ -36,16 +41,23 @@ type Credential struct {
 	Owner     string   `json:"owner"`
 	Shared    bool     `json:"shared"`
 	// Teams that may use it. Only the owner and superusers can edit it.
-	Teams     []teams.Share `json:"teams"`
-	Editable  bool          `json:"editable"`
-	CreatedAt time.Time     `json:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at"`
+	Teams []teams.Share `json:"teams"`
+	// Settings say how to reach a secret store. Only those who can edit the credential see them.
+	Settings *model.StoreSettings `json:"settings,omitempty"`
+	// StoreID is the credential of the secret store that holds the secret, if it isn't in Agartha.
+	StoreID *uint `json:"store_id"`
+	// References tell where each part of the secret is in the store. Only those who can edit the
+	// credential see them.
+	References map[string]string `json:"references,omitempty"`
+	Editable   bool              `json:"editable"`
+	CreatedAt  time.Time         `json:"created_at"`
+	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
 // Input creates or changes a credential. Without a secret, a change keeps the stored one.
 type Input struct {
 	Name        string `json:"name"`
-	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token"`
+	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword"`
 	Description string `json:"description"`
 	// Username goes with SSH keys, for Ansible's SSH connections, with device logins and with Git tokens.
 	Username string `json:"username"`
@@ -55,11 +67,21 @@ type Input struct {
 	// Teams that may use it, with the role use. Without this list, they stay as they are.
 	Teams  *[]teams.Share `json:"teams"`
 	Secret *store.Secret  `json:"secret"`
+	// Settings say how to reach a secret store, for the kinds that sign in to one.
+	Settings *model.StoreSettings `json:"settings"`
+	// StoreID is the credential of a secret store that holds the secret. Secret must be left out then.
+	StoreID *uint `json:"store_id"`
+	// References tell where each part of the secret is in the store: password, become_password,
+	// private_key, token or the name of a variable. HashiCorp Vault takes path#field, and 1Password
+	// op://vault/item/field.
+	References map[string]string `json:"references"`
 }
 
 // Status tells whether the store is on.
 type Status struct {
 	Enabled bool `json:"enabled"`
+	// StoreHosts are the hosts whose secret stores can be used.
+	StoreHosts []string `json:"store_hosts"`
 }
 
 type handler struct {
@@ -88,7 +110,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, box *store.Box) {
 //	@Router			/api/v1/credentials/status [get]
 //	@Security		Bearer
 func (h handler) status(c *gin.Context) {
-	c.JSON(http.StatusOK, Status{Enabled: h.box != nil})
+	c.JSON(http.StatusOK, Status{Enabled: h.box != nil, StoreHosts: h.box.StoreHosts()})
 }
 
 // list retrieves credentials without their secrets.
@@ -157,7 +179,7 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if input.Secret == nil {
+	if input.Secret == nil && input.StoreID == nil {
 		httputil.NewError(c, http.StatusBadRequest, "A secret is required.")
 		return
 	}
@@ -213,8 +235,8 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if input.Secret == nil && input.Kind != credential.Kind {
-		httputil.NewError(c, http.StatusBadRequest, "A new kind needs a new secret.")
+	if input.Secret == nil && input.StoreID == nil && (input.Kind != credential.Kind || credential.StoreID != nil) {
+		httputil.NewError(c, http.StatusBadRequest, "A new kind or place needs a new secret.")
 		return
 	}
 	sharing, ok := h.share(c, user, credential, input)
@@ -224,7 +246,7 @@ func (h handler) update(c *gin.Context) {
 	credential.UpdatedAt = time.Now()
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&credential).
-			Select("Name", "Kind", "Description", "Username", "Names", "Secret", "Shared", "UpdatedAt").Updates(&credential).Error
+			Select("Name", "Kind", "Description", "Username", "Names", "Settings", "StoreID", "References", "Secret", "Shared", "UpdatedAt").Updates(&credential).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -285,6 +307,15 @@ func (h handler) remove(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s of %s", credential.Name, credential.User.Username)
+	var linked int64
+	if err := h.database.WithContext(c.Request.Context()).Model(&model.Credential{}).Where("store_id = ?", credential.ID).Count(&linked).Error; err != nil {
+		fail(c, "delete", err)
+		return
+	}
+	if linked > 0 {
+		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("%d credentials take their secret from this store. Change or delete them first.", linked))
+		return
+	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := teams.Remove(tx, model.SharedCredential, credential.ID); err != nil {
 			return err
@@ -336,7 +367,13 @@ func (h handler) apply(c *gin.Context, credential *model.Credential, input Input
 	if input.Kind == model.CredentialGitToken && input.Variable == "" {
 		input.Variable = "git_token"
 	}
-	if input.Secret != nil {
+	before := *credential
+	if !h.place(c, credential, &input) {
+		return false
+	}
+	switch {
+	case credential.StoreID != nil:
+	case input.Secret != nil:
 		names, problem := store.Check(input.Kind, input.Variable, input.Username, *input.Secret)
 		if problem != "" {
 			httputil.NewError(c, http.StatusBadRequest, problem)
@@ -348,7 +385,7 @@ func (h handler) apply(c *gin.Context, credential *model.Credential, input Input
 			return false
 		}
 		credential.Secret, credential.Names = sealed, names
-	} else if input.Kind == model.CredentialGitToken {
+	case input.Kind == model.CredentialGitToken:
 		// The variable can change without the token.
 		names, problem := store.Check(input.Kind, input.Variable, input.Username, store.Secret{Token: "unchanged"})
 		if problem != "" {
@@ -359,6 +396,91 @@ func (h handler) apply(c *gin.Context, credential *model.Credential, input Input
 	}
 	credential.Name, credential.Kind, credential.Description = input.Name, input.Kind, input.Description
 	credential.Username, credential.Shared = input.Username, input.Shared
+	return h.verify(c, before, *credential)
+}
+
+// place checks where the secret is: in Agartha, or in a secret store that the owner may use.
+func (h handler) place(c *gin.Context, credential *model.Credential, input *Input) bool {
+	refuse := func(problem string) bool {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	isStore := slices.Contains(store.StoreKinds, input.Kind)
+	if (isStore || input.StoreID != nil) && len(h.box.StoreHosts()) == 0 {
+		return refuse("Secret stores are off. Set credentials.store_hosts in the configuration of Agartha.")
+	}
+	if isStore {
+		if input.StoreID != nil {
+			return refuse("The sign-in of a secret store can't come from a secret store.")
+		}
+		if input.Settings == nil {
+			return refuse("The settings of the secret store are required.")
+		}
+		settings, problem := secretstores.Check(input.Kind, *input.Settings)
+		if problem != "" {
+			return refuse(problem)
+		}
+		// Otherwise someone could have the stored token sent elsewhere.
+		if input.Secret == nil && (credential.Settings == nil || *credential.Settings != settings) {
+			return refuse("Other settings need the token or secret ID again.")
+		}
+		credential.Settings, credential.StoreID, credential.References = &settings, nil, nil
+		return true
+	}
+	credential.Settings, credential.StoreID, credential.References = nil, input.StoreID, nil
+	if input.StoreID == nil {
+		return true
+	}
+	if input.Secret != nil {
+		return refuse("The secret is either here or in a secret store, not both.")
+	}
+	var owner model.AuthUser
+	if err := h.database.WithContext(c.Request.Context()).First(&owner, credential.UserID).Error; err != nil {
+		fail(c, "load", err)
+		return false
+	}
+	usable, err := store.Usable(c.Request.Context(), h.database, owner, []uint{*input.StoreID})
+	if errors.Is(err, store.ErrMissing) || (err == nil && !slices.Contains(store.StoreKinds, usable[0].Kind)) {
+		return refuse("The secret store doesn't exist or isn't shared with the owner.")
+	}
+	if err != nil {
+		fail(c, "load", err)
+		return false
+	}
+	names, problem := store.CheckReferences(input.Kind, input.Variable, input.Username, usable[0].Kind, input.References)
+	if problem != "" {
+		return refuse(problem)
+	}
+	credential.References, credential.Names, credential.Secret = input.References, names, []byte{}
+	return true
+}
+
+// verify tries out what refers to a secret store, unless that stayed the same.
+func (h handler) verify(c *gin.Context, before, credential model.Credential) bool {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), secretstores.Timeout)
+	defer cancel()
+	var err error
+	switch {
+	case credential.Settings != nil:
+		if before.Settings != nil && *before.Settings == *credential.Settings && bytes.Equal(before.Secret, credential.Secret) {
+			return true
+		}
+		var opened secretstores.Store
+		if opened, err = h.box.Store(ctx, credential); err == nil {
+			err = opened.Verify(ctx)
+			opened.Close(context.WithoutCancel(ctx))
+		}
+	case credential.StoreID != nil:
+		if before.StoreID != nil && *before.StoreID == *credential.StoreID && before.Kind == credential.Kind && maps.Equal(before.References, credential.References) {
+			return true
+		}
+		_, err = h.box.Secret(ctx, h.database, credential)
+	}
+	if err != nil {
+		text := strings.TrimSuffix(err.Error(), ".")
+		httputil.NewError(c, http.StatusBadRequest, strings.ToUpper(text[:1])+text[1:]+".")
+		return false
+	}
 	return true
 }
 
@@ -390,13 +512,17 @@ func toCredential(credential model.Credential, access teams.Access) Credential {
 	if names == nil {
 		names = []string{}
 	}
-	return Credential{
+	shown := Credential{
 		ID: credential.ID, Name: credential.Name, Kind: credential.Kind, Description: credential.Description,
 		Username: credential.Username, Variables: names, Owner: credential.User.Username, Shared: credential.Shared,
 		Teams:     access.Shares(credential.ID),
 		Editable:  access.CanManage(credential.UserID),
-		CreatedAt: credential.CreatedAt, UpdatedAt: credential.UpdatedAt,
+		CreatedAt: credential.CreatedAt, UpdatedAt: credential.UpdatedAt, StoreID: credential.StoreID,
 	}
+	if shown.Editable {
+		shown.Settings, shown.References = credential.Settings, credential.References
+	}
+	return shown
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {
