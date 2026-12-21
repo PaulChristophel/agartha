@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.1](https://github.com/PaulChristophel/agartha/compare/v0.37.0...v0.37.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep credentials out of the pillar cache of Salt 3008 ([e311338](https://github.com/PaulChristophel/agartha/commit/e311338f158d01a99459e07f789ba17b5f2b0b19))
+* keep credentials out of the pillar cache of Salt 3008 ([2aab60f](https://github.com/PaulChristophel/agartha/commit/2aab60ff007624c22569c6438a533558a8992bcc))
+
 ## [0.37.0](https://github.com/PaulChristophel/agartha/compare/v0.36.0...v0.37.0) (2026-12-21)
 
 
