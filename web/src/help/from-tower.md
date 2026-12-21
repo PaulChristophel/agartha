@@ -1,0 +1,38 @@
+# Coming from Tower
+
+Most of what you know from Ansible Tower or AWX is here under another name.
+
+## What is called what
+
+| In Tower | In Agartha | What's different |
+| --- | --- | --- |
+| Job template | [Saved job](/saved-jobs) | Also holds plain Salt commands |
+| Project | [Playbook](/playbooks) | Can follow a branch in Git, or be edited here |
+| Inventory | [Inventory](/inventories) | A named group of minions, or a **device list** |
+| Dynamic inventory | **Fill from another system…** on a device list | Uses the same Ansible plugins |
+| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval |
+| Survey | **Ask for values when it runs…** | |
+| Schedule | [Schedule](/schedules) | Runs with your own permissions |
+| Webhook | **After a push or tag in Git** in a schedule | |
+| Credential | [Credential](/credentials) | Never shown again once it is saved |
+| Execution node | **Runner** | An ordinary Salt minion that has Ansible |
+| Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
+| Relaunch on failed hosts | **Retry** on the page of a job | Works for Salt commands too |
+
+## What works differently
+
+- **Salt decides who may run what where.** Sharing a job with someone doesn't let them run it on machines that Salt keeps from them. See [Permissions](/help/permissions).
+- **There are two ways to reach a machine.** With a Salt minion on it, you need no SSH keys at all. Without one, a runner connects to it over SSH, as Tower does.
+- **A cleanup step doesn't hide a failure.** In Tower, a workflow counts a failure as handled when any step follows it. Here, only a step that runs *because of* the failure does that.
+- **Execution environments don't exist yet.** A playbook uses the Ansible that is installed where it runs. Collections and roles in its `requirements.yml` are installed for each project.
+
+## Move a project over
+
+1. **Bring the playbooks.** Create a [playbook](/playbooks) and choose **Follow a Git repository…** there. If the repository is private, first add a Git access token or an SSH key under [Credentials](/credentials).
+2. **Bring the inventory.** On [Inventories](/inventories), choose **New device list** and import the file. INI, YAML and JSON work. Passwords are left out on purpose.
+3. **Create the credentials again.** Tower doesn't give out its secrets, so you need the originals.
+4. **Test the connection** on the page of the device list, and trust the SSH keys of the devices.
+5. **Run the playbook with Check only,** and compare the result with what Tower shows.
+6. **Save it as a job.** Add the survey and the schedule, and only then turn off the schedule in Tower, so that nothing runs twice.
+
+Start with one small project that can't do much harm.

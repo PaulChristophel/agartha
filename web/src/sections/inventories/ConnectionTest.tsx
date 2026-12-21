@@ -19,6 +19,8 @@ import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCr
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
+
 import CapableMinions from '../playbooks/CapableMinions.tsx';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 import { keyState, readTest, fingerprint, type KeyState } from './deviceList.ts';
@@ -86,7 +88,8 @@ const ConnectionTest: React.FC<ConnectionTestProps> = ({
       <Typography variant="h6">Connection</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Signs in to every device from {runner} and changes nothing. Ansible only connects to devices
-        whose SSH key is trusted, so test first, trust the keys, and then test again.
+        whose SSH key is trusted, so test first, trust the keys, and then test again.{' '}
+        <HelpLink to="devices#if-a-device-doesnt-work">If a device doesn’t work</HelpLink>
       </Typography>
       <CapableMinions tgt={runner} tgtType="list" />
       {enabled && (

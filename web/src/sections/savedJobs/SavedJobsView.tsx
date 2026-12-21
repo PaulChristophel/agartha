@@ -37,6 +37,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { runPath } from '../run/form.ts';
@@ -174,7 +175,10 @@ const SavedJobsView: React.FC = () => {
         <Typography sx={{ color: 'text.secondary' }}>
           {jobs.length > 0
             ? 'No saved jobs match.'
-            : 'Nothing saved yet. Save a job here, on the Run page or from a past job.'}
+            : 'Nothing saved yet. Save a job here, on the Run page or from a past job.'}{' '}
+          {jobs.length === 0 && (
+            <HelpLink to="getting-started#save-it-as-a-job">How saved jobs work</HelpLink>
+          )}
         </Typography>
       )}
       {rows.length > 0 && (

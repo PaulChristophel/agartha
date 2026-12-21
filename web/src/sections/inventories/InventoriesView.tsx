@@ -26,6 +26,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { runPath } from '../run/form.ts';
@@ -63,7 +64,8 @@ const InventoriesView: React.FC = () => {
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Named groups of minions for commands, playbooks and rollouts. Jobs that use an inventory
         follow its changes. A device list holds what Ansible manages without a minion, such as
-        Raspberry Pis. An inventory grants no access: Salt still decides who can run what where.
+        Raspberry Pis. An inventory grants no access: Salt still decides who can run what where.{' '}
+        <HelpLink to="devices">More about devices</HelpLink>
       </Typography>
       <TextField
         size="small"

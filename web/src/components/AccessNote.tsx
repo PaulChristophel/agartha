@@ -2,6 +2,8 @@ import Alert from '@mui/material/Alert';
 
 import { useSaltAccess } from 'src/api/saltAccess.ts';
 
+import HelpLink from './HelpLink.tsx';
+
 const SHOWN = 5;
 
 interface AccessNoteProps {
@@ -22,7 +24,8 @@ export default function AccessNote({ of }: AccessNoteProps) {
         ? 'Salt doesn’t let you manage any minions, so there is nothing to show here.'
         : `You only see the minions that Salt lets you manage: ${targets.slice(0, SHOWN).join(', ')}${
             more > 0 ? ` and ${more} more` : ''
-          }.`}
+          }.`}{' '}
+      <HelpLink to="permissions#why-dont-i-see-a-minion">Why?</HelpLink>
     </Alert>
   );
 }
