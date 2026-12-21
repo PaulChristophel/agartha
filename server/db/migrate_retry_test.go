@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net"
@@ -33,6 +34,8 @@ func TestRetryTemporary(t *testing.T) {
 		"lock timeout":                {errs: []error{lockTimeout, nil}, delays: []time.Duration{time.Second}},
 		"too many connections":        {errs: []error{fmt.Errorf("lock: %w", &pq.Error{Code: "53300"}), nil}, delays: []time.Duration{time.Second}},
 		"network":                     {errs: []error{&net.OpError{Op: "dial", Err: errors.New("refused")}, nil}, delays: []time.Duration{time.Second}},
+		"changed by another session":  {errs: []error{&pgconn.PgError{Code: "XX000", Message: "tuple concurrently updated"}, nil}, delays: []time.Duration{time.Second}},
+		"internal error":              {errs: []error{&pgconn.PgError{Code: "XX000", Message: "cache lookup failed"}}, fails: true},
 		"gives up":                    {errs: []error{lockTimeout, lockTimeout, lockTimeout}, delays: []time.Duration{time.Second, 2 * time.Second}, fails: true},
 		"error in the migration":      {errs: []error{&pgconn.PgError{Code: "42601"}}, fails: true},
 		"error without a known cause": {errs: []error{errors.New("dirty database")}, fails: true},
@@ -52,8 +55,19 @@ func TestRetryTemporary(t *testing.T) {
 	}
 }
 
-func TestEnsureAlterTimeTrigger(t *testing.T) {
-	for name, current := range map[string]bool{"keeps a correct trigger": true, "creates a missing one": false} {
+func TestEnsureAlterTime(t *testing.T) {
+	trigger := func() error { return ensureAlterTimeTrigger("salt_cache") }
+	for name, test := range map[string]struct {
+		ensure  func() error
+		args    []driver.Value
+		current bool
+		creates string
+	}{
+		"keeps a correct trigger":    {ensure: trigger, args: []driver.Value{"salt_cache"}, current: true},
+		"creates a missing trigger":  {ensure: trigger, args: []driver.Value{"salt_cache"}, creates: "DROP TRIGGER IF EXISTS trigger_alter_time ON salt_cache"},
+		"keeps a correct function":   {ensure: ensureAlterTimeFunction, current: true},
+		"creates a missing function": {ensure: ensureAlterTimeFunction, creates: "CREATE OR REPLACE FUNCTION alter_time"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
 			require.NoError(t, err)
@@ -67,13 +81,13 @@ func TestEnsureAlterTimeTrigger(t *testing.T) {
 				require.NoError(t, sqlDB.Close())
 			})
 
-			mock.ExpectQuery("SELECT EXISTS").WithArgs("salt_cache").
-				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(current))
-			if !current {
-				mock.ExpectExec("DROP TRIGGER IF EXISTS trigger_alter_time ON salt_cache").
+			mock.ExpectQuery("SELECT EXISTS").WithArgs(test.args...).
+				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(test.current))
+			if !test.current {
+				mock.ExpectExec(test.creates).
 					WillReturnResult(sqlmock.NewResult(0, 0))
 			}
-			require.NoError(t, ensureAlterTimeTrigger("salt_cache"))
+			require.NoError(t, test.ensure())
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
