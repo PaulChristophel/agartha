@@ -1,0 +1,363 @@
+import React, { useState } from 'react';
+
+import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import Checkbox from '@mui/material/Checkbox';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import FormControlLabel from '@mui/material/FormControlLabel';
+
+import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import SurveyEditor from '../survey/SurveyEditor.tsx';
+import SurveyFields from '../survey/SurveyFields.tsx';
+import { hasTarget, TARGET_TYPES } from '../run/command.ts';
+import { command as newCommand } from '../playbooks/salt.ts';
+import {
+  moved,
+  newStep,
+  waitValid,
+  draftSteps,
+  limitValid,
+  savedSteps,
+  type StepDraft,
+} from './steps.ts';
+import {
+  answered,
+  newQuestion,
+  missingAnswer,
+  initialAnswers,
+  type SurveyQuestion,
+} from '../survey/survey.ts';
+
+const MAX_STEPS = 20;
+
+interface StepFieldsProps {
+  step: StepDraft;
+  index: number;
+  count: number;
+  jobs: SavedJob[];
+  /** The variables that the rollout itself asks for. */
+  asked: Set<string>;
+  onChange: (change: Partial<StepDraft>) => void;
+  onMove: (to: number) => void;
+  onRemove: () => void;
+}
+
+const openQuestions = (job: SavedJob | undefined, asked: Set<string>) =>
+  (job?.survey ?? []).filter(({ variable }) => !asked.has(variable));
+
+const StepFields: React.FC<StepFieldsProps> = ({
+  step,
+  index,
+  count,
+  jobs,
+  asked,
+  onChange,
+  onMove,
+  onRemove,
+}) => {
+  const job = jobs.find(({ id }) => id === step.job_id);
+  const questions = openQuestions(job, asked);
+  const ownTarget = job?.playbook ?? (job && hasTarget(job.command.client) ? job.command : null);
+  return (
+    <Paper variant="outlined" role="group" aria-label={`Step ${index + 1}`} sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="subtitle2">Step {index + 1}</Typography>
+          <Box>
+            <Button size="small" disabled={index === 0} onClick={() => onMove(index - 1)}>
+              Up
+            </Button>
+            <Button size="small" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
+              Down
+            </Button>
+            <Button size="small" color="error" disabled={count === 1} onClick={onRemove}>
+              Remove
+            </Button>
+          </Box>
+        </Stack>
+        <TextField
+          select
+          required
+          label="Saved job"
+          value={job ? job.id : ''}
+          error={step.job_id !== 0 && !job}
+          helperText={
+            step.job_id !== 0 && !job
+              ? 'The job was deleted or isn’t shared any more.'
+              : job?.description || undefined
+          }
+          onChange={(event) =>
+            onChange({ job_id: Number(event.target.value), answers: {}, tgt: '' })
+          }
+        >
+          {jobs.map(({ id, name }) => (
+            <MenuItem key={id} value={id}>
+              {name}
+            </MenuItem>
+          ))}
+        </TextField>
+        {ownTarget && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              label="Other target (optional)"
+              placeholder={ownTarget.tgt}
+              value={step.tgt}
+              helperText={
+                step.tgt
+                  ? undefined
+                  : `Runs on ${ownTarget.tgtType === 'glob' ? '' : `${ownTarget.tgtType} `}${ownTarget.tgt}, as in the job.`
+              }
+              onChange={(event) => onChange({ tgt: event.target.value })}
+              slotProps={{
+                inputLabel: { shrink: true },
+                htmlInput: { style: { fontFamily: 'monospace' } },
+              }}
+            />
+            {step.tgt && (
+              <TextField
+                select
+                label="Target type"
+                value={step.tgtType}
+                onChange={(event) => onChange({ tgtType: event.target.value })}
+                sx={{ minWidth: 150 }}
+              >
+                {TARGET_TYPES.map((type) => (
+                  <MenuItem key={type} value={type}>
+                    {type}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+          </Stack>
+        )}
+        {questions.length > 0 && (
+          <SurveyFields
+            questions={questions}
+            answers={{ ...initialAnswers(questions), ...step.answers }}
+            onChange={(answers) => onChange({ answers })}
+          />
+        )}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          {index > 0 && (
+            <TextField
+              fullWidth
+              required
+              type="number"
+              label={`Minutes to wait after step ${index}`}
+              value={step.wait}
+              error={!waitValid(step)}
+              onChange={(event) => onChange({ wait: event.target.value })}
+              slotProps={{ htmlInput: { min: 0, max: 10_080 } }}
+            />
+          )}
+          <TextField
+            fullWidth
+            required
+            type="number"
+            label="Time limit in minutes"
+            value={step.time_limit}
+            error={!limitValid(step)}
+            onChange={(event) => onChange({ time_limit: event.target.value })}
+            slotProps={{ htmlInput: { min: 1, max: 10_080 } }}
+          />
+        </Stack>
+      </Stack>
+    </Paper>
+  );
+};
+
+interface RolloutDialogProps {
+  /** An existing rollout to change. */
+  job?: SavedJob;
+  /** Whether to save it as a new one. */
+  copy?: boolean;
+  onClose: () => void;
+}
+
+/** Creates or changes a rollout: saved jobs that run one after another. */
+const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClose }) => {
+  const { data: saved = [] } = useSavedJobs();
+  const jobs = saved.filter(({ steps }) => !steps?.length);
+  const [name, setName] = useState(job ? `${job.name}${copy ? ' copy' : ''}` : '');
+  const [description, setDescription] = useState(job?.description ?? '');
+  const [steps, setSteps] = useState<StepDraft[]>(() =>
+    job?.steps?.length ? draftSteps(job.steps) : [newStep(0), newStep(1)]
+  );
+  const [shared, setShared] = useState((!copy && job?.shared) ?? false);
+  const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
+  const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
+  const save = useSaveJob();
+
+  const asked = new Set(questions.map(({ variable }) => variable));
+  const jobOf = (step: StepDraft) => jobs.find(({ id }) => id === step.job_id);
+  const complete = (step: StepDraft) => {
+    const open = openQuestions(jobOf(step), asked);
+    return (
+      jobOf(step) !== undefined &&
+      waitValid(step) &&
+      limitValid(step) &&
+      missingAnswer(open, { ...initialAnswers(open), ...step.answers }) === null
+    );
+  };
+  const hidden = steps.some((step) => jobOf(step)?.shared === false);
+
+  const submit = (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    save.mutate(
+      {
+        id: copy ? undefined : job?.id,
+        input: {
+          name,
+          description,
+          command: newCommand({}),
+          playbook: null,
+          steps: savedSteps(
+            steps.map((step) => {
+              const open = openQuestions(jobOf(step), asked).map(({ variable }) => variable);
+              const answers = Object.entries(answered(step.answers));
+              return {
+                ...step,
+                answers: Object.fromEntries(answers.filter(([key]) => open.includes(key))),
+              };
+            })
+          ),
+          survey: questions.map((question) => ({
+            ...question,
+            label: question.label.trim(),
+            choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
+          })),
+          shared,
+        },
+      },
+      { onSuccess: onClose }
+    );
+  };
+
+  return (
+    <Dialog open fullWidth maxWidth="md" onClose={onClose}>
+      <form onSubmit={submit}>
+        <DialogTitle>{job && !copy ? 'Edit rollout' : 'New rollout'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Runs saved jobs one after another. A step only starts if the one before succeeded on
+              all its minions; otherwise the rollout ends there. To try a change on a few minions
+              first, use the same job twice with different targets.
+            </Typography>
+            {saved.length > 0 && jobs.length === 0 && (
+              <Alert severity="info">Save the jobs for the steps first.</Alert>
+            )}
+            <TextField
+              autoFocus
+              required
+              label="Name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              slotProps={{ htmlInput: { maxLength: 255 } }}
+            />
+            <TextField
+              multiline
+              label="Description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+            {steps.map((step, index) => (
+              <StepFields
+                key={step.key}
+                step={step}
+                index={index}
+                count={steps.length}
+                jobs={jobs}
+                asked={asked}
+                onChange={(change) =>
+                  setSteps((current) =>
+                    current.map((item) => (item.key === step.key ? { ...item, ...change } : item))
+                  )
+                }
+                onMove={(to) => setSteps((current) => moved(current, index, to))}
+                onRemove={() =>
+                  setSteps((current) => current.filter(({ key }) => key !== step.key))
+                }
+              />
+            ))}
+            <Button
+              size="small"
+              sx={{ alignSelf: 'flex-start' }}
+              disabled={steps.length >= MAX_STEPS}
+              onClick={() =>
+                setSteps((current) => [
+                  ...current,
+                  newStep(Math.max(...current.map(({ key }) => key)) + 1),
+                ])
+              }
+            >
+              Add step
+            </Button>
+            {surveyOpen ? (
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  Survey
+                </Typography>
+                <SurveyEditor
+                  questions={questions}
+                  help="Each answer goes to all steps whose jobs ask for the same variable. It can also fill in the other target of a step as {{ variable }}."
+                  onChange={setQuestions}
+                />
+              </Box>
+            ) : (
+              <Button
+                size="small"
+                sx={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  setSurveyOpen(true);
+                  setQuestions([newQuestion()]);
+                }}
+              >
+                Ask for values when it runs…
+              </Button>
+            )}
+            <FormControlLabel
+              control={
+                <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
+              }
+              label="Share with everyone"
+            />
+            {shared && (
+              <Alert severity="info">
+                Everyone with Salt access can see and run it, with their own Salt permissions. Only
+                you and superusers can change it.
+                {hidden && ' To run it, others also need the jobs of all steps to be shared.'}
+              </Alert>
+            )}
+            {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={!name.trim() || !steps.every(complete) || save.isPending}
+          >
+            Save
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+};
+
+export default RolloutDialog;

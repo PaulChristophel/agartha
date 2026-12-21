@@ -27,6 +27,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import { totalMinutes } from '../rollouts/steps.ts';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import { answered, type Answers, missingAnswer, initialAnswers } from '../survey/survey.ts';
 import {
@@ -77,11 +78,16 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const [timing, setTiming] = useState<Timing>(() =>
     schedule ? readTiming(schedule.cron, schedule.run_at, schedule.time_zone) : newTiming
   );
-  const [timeLimit, setTimeLimit] = useState(String(schedule?.time_limit ?? 60));
+  const [chosenLimit, setTimeLimit] = useState(schedule ? String(schedule.time_limit) : null);
   const [notify, setNotify] = useState<ScheduleInput['notify']>(schedule?.notify ?? 'never');
   const [chosen, setChosen] = useState(schedule?.channels ?? []);
   const [answers, setAnswers] = useState<Answers>(schedule?.answers ?? {});
-  const questions = own.find(({ id }) => id === job)?.survey ?? [];
+  const selected = own.find(({ id }) => id === job);
+  const isRollout = Boolean(selected?.steps?.length);
+  // A rollout needs the time of all its steps.
+  const timeLimit =
+    chosenLimit ?? String(isRollout ? Math.min(totalMinutes(selected?.steps ?? []), 10_080) : 60);
+  const questions = selected?.survey ?? [];
   const shownAnswers = { ...initialAnswers(questions), ...answers };
   const missing = missingAnswer(questions, shownAnswers);
 
@@ -258,7 +264,11 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
               type="number"
               value={timeLimit}
               error={!limitValid}
-              helperText="A run without all results by then counts as failed, for example because a minion is down. The job isn’t stopped."
+              helperText={
+                isRollout
+                  ? 'For all steps together, with the waits between them. No step starts after it.'
+                  : 'A run without all results by then counts as failed, for example because a minion is down. The job isn’t stopped.'
+              }
               onChange={(event) => setTimeLimit(event.target.value)}
               slotProps={{ htmlInput: { min: 1, max: 10_080 } }}
             />

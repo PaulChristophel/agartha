@@ -82,6 +82,17 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+### Rollouts
+
+A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.
+
+- A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
+- The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
+- Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
+- The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
+- Steps run with the Salt permissions that the user has at that time. Agartha signs in to Salt for each of them, so rollouts need `salt.auth: agartha`, as schedules do.
+- Rollouts can be scheduled, shared and started with API tokens like other saved jobs. Scheduled ones may only use the owner's own jobs.
+
 ### Surveys
 
 A saved job can ask questions each time it runs. Edit the job and choose **Ask for values when it runs…**. Each question has a variable name, a type (text, several lines, whole number, number, one or several of a list), and can be required, have a default, and limits.

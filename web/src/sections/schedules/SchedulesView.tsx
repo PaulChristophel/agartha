@@ -15,6 +15,7 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import { useScheduleRuns } from 'src/hooks/runs/useRuns.ts';
 import {
   useSchedules,
   type Schedule,
@@ -32,6 +33,14 @@ import RunState from './RunState.tsx';
 import { describeTiming } from './timing.ts';
 import HistoryDialog from './HistoryDialog.tsx';
 import ScheduleDialog from './ScheduleDialog.tsx';
+
+const ScheduleHistory: React.FC<{ schedule: Schedule; onClose: () => void }> = ({
+  schedule,
+  onClose,
+}) => {
+  const { data, error } = useScheduleRuns(schedule.id);
+  return <HistoryDialog name={schedule.job_name} runs={data} error={error} onClose={onClose} />;
+};
 
 const SchedulesView: React.FC = () => {
   const { data: schedules = [], error, isPending } = useSchedules();
@@ -97,8 +106,10 @@ const SchedulesView: React.FC = () => {
                       {last ? (
                         <>
                           <RunState state={last.state} />{' '}
-                          {last.jid ? (
-                            <Link to={`/job/${last.jid}`}>{formatTime(last.created_at)}</Link>
+                          {last.jid || last.steps?.length ? (
+                            <Link to={last.jid ? `/job/${last.jid}` : `/rollout/${last.id}`}>
+                              {formatTime(last.created_at)}
+                            </Link>
                           ) : (
                             formatTime(last.created_at)
                           )}
@@ -155,7 +166,7 @@ const SchedulesView: React.FC = () => {
         </TableContainer>
       )}
 
-      {shown && <HistoryDialog schedule={shown} onClose={() => setParams({})} />}
+      {shown && <ScheduleHistory schedule={shown} onClose={() => setParams({})} />}
       {editing && (
         <ScheduleDialog
           schedule={editing === 'new' ? undefined : editing}

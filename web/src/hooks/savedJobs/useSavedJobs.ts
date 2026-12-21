@@ -4,9 +4,23 @@ import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
 import type { RunCommand } from 'src/sections/run/command.ts';
-import type { SurveyQuestion } from 'src/sections/survey/survey.ts';
+import type { Answers, SurveyQuestion } from 'src/sections/survey/survey.ts';
 
 import type { PlaybookJob } from '../runs/useRuns.ts';
+
+/** A step of a rollout. It starts once the step before succeeded on all minions. */
+export interface RolloutStep {
+  job_id: number;
+  /** Answers for the survey of the job. */
+  answers: Answers;
+  /** Replaces the target of the job, if it isn’t empty. */
+  tgt: string;
+  tgtType: string;
+  /** Minutes between the end of the step before and this one. */
+  wait: number;
+  /** Minutes that the step may take. */
+  time_limit: number;
+}
 
 export interface SavedJobInput {
   name: string;
@@ -14,6 +28,8 @@ export interface SavedJobInput {
   /** Empty if the job runs a playbook. */
   command: RunCommand;
   playbook: PlaybookJob | null;
+  /** The steps of a rollout. Other jobs have none. */
+  steps?: RolloutStep[];
   /** Questions that the job asks when it runs. */
   survey: SurveyQuestion[];
   shared: boolean;

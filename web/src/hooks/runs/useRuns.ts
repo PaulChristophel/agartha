@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
+
+import type { RunCommand } from 'src/sections/run/command.ts';
 
 /** A stored playbook with everything that is chosen to run it. */
 export interface PlaybookJob {
@@ -38,7 +40,23 @@ export interface Run {
   notification_error: string;
   created_at: string;
   finished_at: string | null;
+  /** The steps of a rollout. Other jobs have none. */
+  steps?: RunStep[];
 }
+
+export interface RunStep {
+  name: string;
+  /** Empty if the step runs a playbook. */
+  command: RunCommand;
+  playbook: PlaybookJob | null;
+  /** Minutes to wait after the step before. */
+  wait: number;
+  time_limit: number;
+  /** Missing until the step starts. */
+  run: Run | null;
+}
+
+export const isActive = ({ state }: Run) => state === 'starting' || state === 'running';
 
 const URL = '/api/v1/runs';
 const POLL_INTERVAL = 1_000;
@@ -81,6 +99,33 @@ export async function stopOnMaster(run: string): Promise<boolean> {
   );
   return data.stopping;
 }
+
+/** Follows a run and, for a rollout, its steps. */
+export const useRun = (id: string) =>
+  useQuery({
+    queryKey: queryKeys.runs.detail(id),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Run>(`${URL}/${encodeURIComponent(id)}`, { signal })).data,
+    refetchInterval: ({ state: { data } }) => (!data || isActive(data) ? 3_000 : false),
+  });
+
+/** Keeps the remaining steps of a rollout from starting. */
+export function useStopRollout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiClient.post(`${URL}/${id}/stop`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all() }),
+  });
+}
+
+/** The latest runs of a rollout. */
+export const useRolloutRuns = (job: number) =>
+  useQuery({
+    queryKey: queryKeys.runs.ofJob(job),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Run[]>(URL, { params: { saved_job_id: job }, signal })).data,
+    refetchInterval: 10_000,
+  });
 
 export const useScheduleRuns = (schedule: number) =>
   useQuery({

@@ -20,8 +20,8 @@ import {
 
 interface SurveyEditorProps {
   questions: SurveyQuestion[];
-  /** Playbooks get the answers as variables; commands use {{ variable }}. */
-  playbook: boolean;
+  /** What becomes of the answers. */
+  help: string;
   onChange: (questions: SurveyQuestion[]) => void;
 }
 
@@ -43,16 +43,13 @@ const readDefault = (question: SurveyQuestion, text: string): unknown => {
 };
 
 /** Edits the questions that a saved job asks when it runs. */
-const SurveyEditor: React.FC<SurveyEditorProps> = ({ questions, playbook, onChange }) => {
+const SurveyEditor: React.FC<SurveyEditorProps> = ({ questions, help, onChange }) => {
   const change = (index: number, value: Partial<SurveyQuestion>) =>
     onChange(questions.map((question, i) => (i === index ? { ...question, ...value } : question)));
   return (
     <Stack spacing={2}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {playbook
-          ? 'Each answer becomes a variable of the playbook. It can also fill in the target as {{ variable }}.'
-          : 'Each answer replaces {{ variable }} in the target and the arguments of the command.'}{' '}
-        Schedules use the answers that you give them, or else the defaults.
+        {help} Schedules use the answers that you give them, or else the defaults.
       </Typography>
       {questions.map((question, index) => (
         // The order of questions only changes by removing one, which remounts the rest.

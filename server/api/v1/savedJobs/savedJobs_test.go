@@ -51,7 +51,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), callerID, false).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
 				mock.ExpectCommit()
 			},
@@ -63,7 +63,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), callerID, false).
+					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(4, time.Now(), time.Now()))
 				mock.ExpectCommit()
 			},
@@ -73,6 +73,19 @@ func TestSavedJobs(t *testing.T) {
 			name: "checks playbook options", method: http.MethodPost, path: "/saved_jobs",
 			body:       `{"name":"Site","playbook":{"playbook_id":12,"place":"minions","tgt":"*","tgtType":"glob","tags":"-e"}}`,
 			wantStatus: http.StatusBadRequest, wantBody: "Tags may only contain",
+		},
+		{
+			name: "refuses a rollout with a job that the caller can't see", method: http.MethodPost, path: "/saved_jobs",
+			body: `{"name":"All","steps":[{"job_id":3,"time_limit":60}]}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WithArgs(callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "Step 1: The saved job was deleted or isn't shared any more.",
+		},
+		{
+			name: "checks the steps of a rollout", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"All","steps":[{"job_id":3,"time_limit":60},{"job_id":3}]}`,
+			wantStatus: http.StatusBadRequest, wantBody: "Step 2: the time limit must be",
 		},
 		{
 			name: "checks the survey", method: http.MethodPost, path: "/saved_jobs",

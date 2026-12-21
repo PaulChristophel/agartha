@@ -161,7 +161,11 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 </Typography>
                 <SurveyEditor
                   questions={questions}
-                  playbook={Boolean(playbook)}
+                  help={
+                    playbook
+                      ? 'Each answer becomes a variable of the playbook. It can also fill in the target as {{ variable }}.'
+                      : 'Each answer replaces {{ variable }} in the target and the arguments of the command.'
+                  }
                   onChange={setQuestions}
                 />
               </Box>

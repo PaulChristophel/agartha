@@ -1,0 +1,380 @@
+package runs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/audit"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/survey"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	maxSteps       = 20
+	maxStepMinutes = 7 * 24 * 60
+	// slack is for signing in and for noticing results, on top of the time limits of the steps.
+	slack = 10 * time.Minute
+)
+
+// ValidateSteps returns what is wrong with the steps of a rollout, or an empty text. It doesn't look
+// at the jobs that they name.
+func ValidateSteps(steps []model.RolloutStep) string {
+	if len(steps) == 0 || len(steps) > maxSteps {
+		return fmt.Sprintf("A rollout has between 1 and %d steps.", maxSteps)
+	}
+	for i, step := range steps {
+		problem := ""
+		switch {
+		case step.JobID == 0:
+			problem = "choose a saved job."
+		case step.Wait < 0 || step.Wait > maxStepMinutes:
+			problem = "the wait can't be longer than 7 days."
+		case i == 0 && step.Wait > 0:
+			problem = "the first step has nothing to wait for."
+		case step.TimeLimit < 1 || step.TimeLimit > maxStepMinutes:
+			problem = "the time limit must be between 1 minute and 7 days."
+		case step.Tgt != "" && (strings.TrimSpace(step.Tgt) == "" || !slices.Contains(targetTypes, step.TgtType)):
+			problem = "the target is not valid."
+		}
+		if problem != "" {
+			return fmt.Sprintf("Step %d: %s", i+1, problem)
+		}
+	}
+	return ""
+}
+
+// CheckSteps tells whether the user can use the jobs of the steps. It returns what is wrong, or an
+// empty text.
+func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, steps []model.RolloutStep) (string, error) {
+	for i, step := range steps {
+		job, problem, err := stepJob(ctx, database, user, step)
+		if err != nil {
+			return "", err
+		}
+		if problem == "" && step.Tgt != "" && job.Playbook == nil && !targeted(job.Job) {
+			problem = noTarget(job.Name)
+		}
+		if problem != "" {
+			return fmt.Sprintf("Step %d: %s", i+1, problem), nil
+		}
+	}
+	return "", nil
+}
+
+func targeted(command model.JobCommand) bool {
+	return command.Client == "local" || command.Client == "ssh"
+}
+
+func noTarget(name string) string {
+	return name + " runs on the Salt master, so it can't have another target."
+}
+
+func stepJob(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep) (model.JobTemplate, string, error) {
+	var job model.JobTemplate
+	err := database.WithContext(ctx).Where("user_id = ? OR shared", user.ID).First(&job, step.JobID).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return job, "The saved job was deleted or isn't shared any more.", nil
+	case err != nil:
+		return job, "", err
+	case len(job.Steps) > 0:
+		return job, "A rollout can't be a step of another one.", nil
+	}
+	return job, "", nil
+}
+
+// PrepareRollout answers the surveys and returns the steps as they will run, so that later changes
+// of the jobs and playbooks don't reach a rollout that already started. Instead, it can return what
+// is wrong. An unattended rollout may only use what the user alone can change, because others would
+// otherwise get the user's rights.
+func PrepareRollout(ctx context.Context, database *gorm.DB, user model.AuthUser, rollout model.JobTemplate, answers map[string]any, unattended bool) ([]model.RunStep, string, error) {
+	values, problem := survey.Resolve(rollout.Survey, answers)
+	if problem != "" {
+		return nil, problem, nil
+	}
+	// The steps check the answers again, so they get them as they were given.
+	given := map[string]any{}
+	for _, question := range rollout.Survey {
+		if _, ok := values[question.Variable]; !ok {
+			continue
+		}
+		if answer := answers[question.Variable]; answer != nil && answer != "" {
+			given[question.Variable] = answer
+		} else {
+			given[question.Variable] = question.Default
+		}
+	}
+	steps := make([]model.RunStep, 0, len(rollout.Steps))
+	for i, step := range rollout.Steps {
+		if step.Tgt != "" {
+			step.Tgt = survey.Command(model.JobCommand{Tgt: step.Tgt}, rollout.Survey, values).Tgt
+		}
+		prepared, problem, err := prepareStep(ctx, database, user, step, given, unattended)
+		if err != nil {
+			return nil, "", err
+		}
+		if problem != "" {
+			return nil, fmt.Sprintf("Step %d: %s", i+1, problem), nil
+		}
+		steps = append(steps, prepared)
+	}
+	return steps, "", nil
+}
+
+func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, step model.RolloutStep, given map[string]any, unattended bool) (model.RunStep, string, error) {
+	job, problem, err := stepJob(ctx, database, user, step)
+	if err != nil || problem != "" {
+		return model.RunStep{}, problem, err
+	}
+	if unattended && job.UserID != user.ID {
+		return model.RunStep{}, job.Name + " belongs to someone else. Save a copy of it for scheduled rollouts.", nil
+	}
+	answers := map[string]any{}
+	for _, question := range job.Survey {
+		if answer, ok := given[question.Variable]; ok {
+			answers[question.Variable] = answer
+		} else if answer, ok := step.Answers[question.Variable]; ok {
+			answers[question.Variable] = answer
+		}
+	}
+	command, playbook, problem := survey.Apply(job, answers)
+	if problem != "" {
+		return model.RunStep{}, job.Name + ": " + problem, nil
+	}
+	prepared := model.RunStep{Name: job.Name, Command: command, Playbook: playbook, Wait: step.Wait, TimeLimit: step.TimeLimit}
+	if playbook == nil {
+		switch {
+		case step.Tgt != "" && !targeted(command):
+			return prepared, noTarget(job.Name), nil
+		case step.Tgt != "":
+			prepared.Command.Tgt, prepared.Command.TgtType = step.Tgt, step.TgtType
+		}
+		if strings.TrimSpace(command.Fun) == "" || (targeted(command) && strings.TrimSpace(prepared.Command.Tgt) == "") {
+			return prepared, job.Name + ": The command needs a function and a target.", nil
+		}
+		return prepared, "", nil
+	}
+	if step.Tgt != "" {
+		playbook.Tgt, playbook.TgtType = step.Tgt, step.TgtType
+	}
+	if problem := ValidatePlaybook(*playbook); problem != "" {
+		return prepared, job.Name + ": " + problem, nil
+	}
+	stored, err := playbooks.Load(ctx, database, user, playbook.PlaybookID, playbook.Version)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return prepared, "", err
+		}
+		return prepared, job.Name + ": " + sentence(err), nil
+	}
+	if unattended && playbook.Version == 0 && stored.Owner != user.Username {
+		return prepared, job.Name + ": " + sentence(errForeignPlaybook), nil
+	}
+	playbook.Version = stored.ContentVersion
+	problem, err = CheckCredentials(ctx, database, user, playbook)
+	if problem != "" {
+		problem = job.Name + ": Credentials: " + problem
+	}
+	return prepared, problem, err
+}
+
+// NeedsMaster tells whether a step runs a playbook from the Salt master.
+func NeedsMaster(steps []model.RunStep) bool {
+	return slices.ContainsFunc(steps, func(step model.RunStep) bool {
+		return step.Playbook != nil && step.Playbook.Place == model.OnMaster
+	})
+}
+
+// StartRollout stores a rollout. The service then runs its steps one after another. It signs in to
+// Salt as the user for each, because the rollout can take longer than a browser session.
+func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep) (model.JobRun, error) {
+	limit := slack
+	for _, step := range steps {
+		limit += time.Duration(step.Wait+step.TimeLimit) * time.Minute
+	}
+	run := model.JobRun{
+		UserID: user.ID, SavedJobID: &job.ID, Name: job.Name, State: model.RunRunning, Steps: steps,
+		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: time.Now().Add(limit),
+	}
+	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
+		return run, fmt.Errorf("store the rollout: %w", err)
+	}
+	s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
+	return run, nil
+}
+
+// StopRollout keeps the remaining steps of a rollout from starting. It returns false if the rollout
+// was over already.
+func (s *Service) StopRollout(run model.JobRun, username string) bool {
+	return s.finish(run, model.RunFailed, username+" stopped the rollout. A step that had already started goes on.")
+}
+
+// scheduleRollout turns the run of a schedule into a rollout.
+func (s *Service) scheduleRollout(run model.JobRun, schedule model.JobSchedule) {
+	entry := audit.StartJob(s.work, s.database, schedule.User, "schedule.run", schedule.Job.Name+": rollout", nil)
+	fail := func(message string) {
+		audit.FinishJob(context.WithoutCancel(s.work), s.database, entry, 500, message, "")
+		s.finish(run, model.RunFailed, message)
+	}
+	steps, problem, err := PrepareRollout(s.work, s.database, schedule.User, schedule.Job, schedule.Answers, true)
+	if err != nil {
+		s.report("prepare a rollout", err)
+		fail("The rollout can't be loaded.")
+		return
+	}
+	if problem != "" {
+		fail(problem)
+		return
+	}
+	run.State, run.Steps = model.RunRunning, steps
+	err = s.database.WithContext(s.work).Model(&run).Where("state = ?", model.RunStarting).Select("State", "Steps").Updates(&run).Error
+	if err != nil {
+		s.report("start a rollout", err)
+		fail("The rollout can't be started.")
+		return
+	}
+	audit.FinishJob(context.WithoutCancel(s.work), s.database, entry, 200, "", "")
+	s.report("advance rollouts", s.advance(s.work))
+}
+
+// decision is what comes next in a rollout: a step, or its end. Without either, it has to wait.
+type decision struct {
+	step     int
+	start    bool
+	state    string
+	message  string
+	problems []model.RunProblem
+}
+
+// decide looks at the latest step of a rollout, which is nil before the first one.
+func decide(run model.JobRun, latest *model.JobRun, now time.Time) decision {
+	next, ready := 0, now
+	if latest != nil {
+		switch latest.State {
+		case model.RunStarting, model.RunRunning:
+			return decision{}
+		case model.RunSucceeded:
+		default:
+			message := fmt.Sprintf("Step %d of %d, %s, failed.", latest.Step+1, len(run.Steps), latest.Name)
+			if latest.Step+1 < len(run.Steps) {
+				message += " The steps after it didn't run."
+			}
+			if latest.Message != "" {
+				message += " " + latest.Message
+			}
+			return decision{state: model.RunFailed, message: message, problems: latest.Problems}
+		}
+		next = latest.Step + 1
+		if next >= len(run.Steps) {
+			return decision{state: model.RunSucceeded}
+		}
+		if latest.FinishedAt != nil {
+			ready = latest.FinishedAt.Add(time.Duration(run.Steps[next].Wait) * time.Minute)
+		}
+	}
+	switch {
+	case now.After(run.Deadline):
+		return decision{state: model.RunFailed, message: fmt.Sprintf("The time limit was reached before step %d of %d could start.", next+1, len(run.Steps))}
+	case now.Before(ready):
+		return decision{}
+	}
+	return decision{step: next, start: true}
+}
+
+// advance starts the next steps of the rollouts whose last step succeeded, and ends the others.
+func (s *Service) advance(ctx context.Context) error {
+	type ending struct {
+		run  model.JobRun
+		what decision
+	}
+	var ended []ending
+	var started []model.JobRun
+	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ended, started = nil, nil
+		var rollouts []model.JobRun
+		// Other servers skip the locked rows, so that a step starts only once.
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("state = ? AND steps IS NOT NULL", model.RunRunning).Order("id").Find(&rollouts).Error
+		if err != nil {
+			return err
+		}
+		for _, run := range rollouts {
+			var steps []model.JobRun
+			if err := tx.Where("parent_id = ?", run.ID).Order("step DESC").Limit(1).Find(&steps).Error; err != nil {
+				return err
+			}
+			var latest *model.JobRun
+			if len(steps) > 0 {
+				latest = &steps[0]
+			}
+			what := decide(run, latest, time.Now())
+			if what.state != "" {
+				ended = append(ended, ending{run, what})
+			}
+			if !what.start {
+				continue
+			}
+			step := newStep(run, what.step)
+			if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
+				return err
+			}
+			started = append(started, step)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, item := range ended {
+		item.run.Problems = append([]model.RunProblem{}, item.what.problems...)
+		s.finish(item.run, item.what.state, item.what.message)
+	}
+	for _, run := range started {
+		s.pending.Go(func() { s.runStep(run) })
+	}
+	return nil
+}
+
+func newStep(rollout model.JobRun, index int) model.JobRun {
+	step := rollout.Steps[index]
+	deadline := time.Now().Add(time.Duration(step.TimeLimit) * time.Minute)
+	if rollout.Deadline.Before(deadline) {
+		deadline = rollout.Deadline
+	}
+	return model.JobRun{
+		UserID: rollout.UserID, ParentID: &rollout.ID, Step: index, Name: step.Name, State: model.RunStarting,
+		Playbook: step.Playbook, Command: &step.Command,
+		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: deadline,
+	}
+}
+
+func (s *Service) runStep(run model.JobRun) {
+	var user model.AuthUser
+	if err := s.database.WithContext(s.work).First(&user, run.UserID).Error; err != nil {
+		s.report("load the user of a rollout", err)
+		s.finish(run, model.RunFailed, "The user can't be loaded.")
+		return
+	}
+	if !user.IsActive {
+		s.finish(run, model.RunFailed, "The account of the owner is disabled.")
+		return
+	}
+	job := Job{Name: run.Name, Playbook: run.Playbook}
+	summary, payload := job.Name, map[string]any(nil)
+	if job.Playbook == nil {
+		job.Command = *run.Command
+		payload = saltapi.Payload(job.Command)
+	} else {
+		summary = Summary(job.Name, *job.Playbook)
+	}
+	entry := audit.StartJob(s.work, s.database, user, "rollout.step", summary, payload)
+	s.execute(run, user, job, entry, true, s.signInAs(user))
+}

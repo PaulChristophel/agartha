@@ -44,8 +44,16 @@ type Run struct {
 	Problems          []model.RunProblem `json:"problems"`
 	Message           string             `json:"message"`
 	NotificationError string             `json:"notification_error"`
-	CreatedAt         time.Time          `json:"created_at"`
-	FinishedAt        *time.Time         `json:"finished_at"`
+	// Steps are set for a rollout. They have a run once they started.
+	Steps      []Step     `json:"steps"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
+// Step is a step of a rollout.
+type Step struct {
+	model.RunStep
+	Run *Run `json:"run"`
 }
 
 // Input is what to run: a saved job with the answers to its survey, or a playbook with its options.
@@ -74,6 +82,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.GET("/runs", h.list)
 	rg.POST("/runs", h.create)
 	rg.GET("/runs/:id", h.detail)
+	rg.POST("/runs/:id/stop", h.stopRollout)
 	rg.POST("/runs/master/:run/stop", h.stop)
 }
 
@@ -83,13 +92,14 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 //	@Description	Returns the latest 50 jobs that Agartha started for the caller. Superusers see the runs of any schedule or job.
 //	@Tags			Runs
 //	@Produce		json
-//	@Param			schedule_id	query		int		false	"Only the runs of this schedule"
-//	@Param			jid			query		string	false	"Only the run of this Salt job"
-//	@Success		200			{array}		Run
-//	@Failure		400			{object}	httputil.HTTPError400
-//	@Failure		401			{object}	httputil.HTTPError401
-//	@Failure		403			{object}	httputil.HTTPError403
-//	@Failure		500			{object}	httputil.HTTPError500
+//	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
+//	@Param			saved_job_id	query		int		false	"Only the runs of this rollout"
+//	@Param			jid				query		string	false	"Only the run of this Salt job"
+//	@Success		200				{array}		Run
+//	@Failure		400				{object}	httputil.HTTPError400
+//	@Failure		401				{object}	httputil.HTTPError401
+//	@Failure		403				{object}	httputil.HTTPError403
+//	@Failure		500				{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs [get]
 //	@Security		Bearer
 func (h handler) list(c *gin.Context) {
@@ -107,9 +117,21 @@ func (h handler) list(c *gin.Context) {
 		}
 		query = query.Where("schedule_id = ?", id)
 	}
+	job := c.Query("saved_job_id")
+	if job != "" {
+		id, err := strconv.ParseUint(job, 10, 63)
+		if err != nil {
+			httputil.NewError(c, http.StatusBadRequest, "The saved job is not valid.")
+			return
+		}
+		query = query.Where("saved_job_id = ?", id)
+	}
 	jid := c.Query("jid")
 	if jid != "" {
 		query = query.Where("jid = ?", jid)
+	} else {
+		// The steps of a rollout show with it.
+		query = query.Where("parent_id IS NULL")
 	}
 	if (schedule == "" && jid == "") || !user.IsSuperuser {
 		query = query.Where("user_id = ?", user.ID)
@@ -129,7 +151,7 @@ func (h handler) list(c *gin.Context) {
 // detail retrieves a run.
 //
 //	@Summary		Get a run.
-//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job.
+//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
@@ -141,26 +163,80 @@ func (h handler) list(c *gin.Context) {
 //	@Router			/api/v1/runs/{id} [get]
 //	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
-	user, ok := currentUser(c)
+	_, run, ok := h.find(c)
 	if !ok {
 		return
 	}
+	shown := ToRun(run)
+	if len(run.Steps) > 0 {
+		var steps []model.JobRun
+		if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
+			fail(c, "load", err)
+			return
+		}
+		for _, step := range steps {
+			if step.Step < len(shown.Steps) {
+				started := ToRun(step)
+				shown.Steps[step.Step].Run = &started
+			}
+		}
+	}
+	c.JSON(http.StatusOK, shown)
+}
+
+// stopRollout ends a rollout before its next step.
+//
+//	@Summary		Stop a rollout.
+//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on.
+//	@Tags			Runs
+//	@Produce		json
+//	@Param			id	path		int	true	"Run ID"
+//	@Success		200	{object}	Stopped
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/runs/{id}/stop [post]
+//	@Security		Bearer
+func (h handler) stopRollout(c *gin.Context) {
+	user, run, ok := h.find(c)
+	if !ok {
+		return
+	}
+	audit.From(c).Describe("%s", run.Name)
+	if len(run.Steps) == 0 {
+		httputil.NewError(c, http.StatusBadRequest, "Only rollouts can be stopped here.")
+		return
+	}
+	c.JSON(http.StatusOK, Stopped{Stopping: h.service.StopRollout(run, user.Username)})
+}
+
+// find loads the requested run. Superusers find those of others too, as in the lists.
+func (h handler) find(c *gin.Context) (model.AuthUser, model.JobRun, bool) {
 	var run model.JobRun
+	user, ok := currentUser(c)
+	if !ok {
+		return user, run, false
+	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
-	if err != nil {
-		err = gorm.ErrRecordNotFound
+	if err == nil {
+		query := h.database.WithContext(c.Request.Context())
+		if !user.IsSuperuser {
+			query = query.Where("user_id = ?", user.ID)
+		}
+		err = query.First(&run, id).Error
 	} else {
-		err = h.database.WithContext(c.Request.Context()).Where("user_id = ?", user.ID).First(&run, id).Error
+		err = gorm.ErrRecordNotFound
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		httputil.NewError(c, http.StatusNotFound, "Run not found.")
-		return
+		return user, run, false
 	}
 	if err != nil {
 		fail(c, "load", err)
-		return
+		return user, run, false
 	}
-	c.JSON(http.StatusOK, ToRun(run))
+	return user, run, true
 }
 
 // create runs a saved job or a playbook.
@@ -206,6 +282,10 @@ func (h handler) create(c *gin.Context) {
 		}
 		if err != nil {
 			fail(c, "start", err)
+			return
+		}
+		if len(job.Steps) > 0 {
+			h.startRollout(c, user, job, input.Answers)
 			return
 		}
 		command, playbook, problem := survey.Apply(job, input.Answers)
@@ -260,6 +340,32 @@ func (h handler) create(c *gin.Context) {
 	// The job adds its ID to this entry later.
 	record.Save()
 	run, err := h.service.Start(c.Request.Context(), user, job, token, master, record.ID())
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	c.JSON(http.StatusAccepted, ToRun(run))
+}
+
+func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any) {
+	record := audit.From(c)
+	record.SetAction("rollout.run")
+	record.Describe("%s, %d steps", job.Name, len(job.Steps))
+	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, answers, false)
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	// Rather now than after some of the steps.
+	if runs.NeedsMaster(steps) && !saltaccess.From(c).MasterCommands {
+		httputil.NewError(c, http.StatusForbidden, sentence(runs.ErrMasterDenied))
+		return
+	}
+	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps)
 	if err != nil {
 		fail(c, "start", err)
 		return
@@ -325,6 +431,10 @@ func ToRun(run model.JobRun) Run {
 	}
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
+	}
+	shown.Steps = make([]Step, len(run.Steps))
+	for i, step := range run.Steps {
+		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown
 }

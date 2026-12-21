@@ -105,7 +105,7 @@ func (s *Service) claim(tx *gorm.DB, schedule model.JobSchedule) (model.JobRun, 
 	if run.Message != "" {
 		run.State, run.FinishedAt = model.RunMissed, &now
 	}
-	if err := tx.Omit("User", "Schedule").Create(&run).Error; err != nil {
+	if err := tx.Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, err
 	}
 	schedule.NextRun = nil
@@ -129,7 +129,7 @@ func newRun(schedule model.JobSchedule, name string) model.JobRun {
 // StartSchedule runs the job of a schedule now, in the same way as when its time comes.
 func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string) (model.JobRun, error) {
 	run := newRun(schedule, name)
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule").Create(&run).Error; err != nil {
+	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
 	s.pending.Go(func() { s.runSchedule(run) })
@@ -153,6 +153,10 @@ func (s *Service) runSchedule(run model.JobRun) {
 		return
 	case !schedule.User.IsActive:
 		s.finish(run, model.RunFailed, "The account of the owner is disabled.")
+		return
+	}
+	if len(schedule.Job.Steps) > 0 {
+		s.scheduleRollout(run, schedule)
 		return
 	}
 	command, playbook, problem := survey.Apply(schedule.Job, schedule.Answers)

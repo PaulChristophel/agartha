@@ -37,6 +37,8 @@ const (
 	saveTimeout = 10 * time.Second
 )
 
+var errForeignPlaybook = errors.New("the playbook belongs to someone else, so the saved job must name a fixed version")
+
 var active = []string{model.RunStarting, model.RunRunning}
 
 // Service runs jobs in the background. Several servers can share a database.
@@ -74,6 +76,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.report("start what is due", s.startDue(ctx))
 		s.report("follow runs", s.watch(ctx))
 		s.report("end abandoned runs", s.endAbandoned(ctx))
+		s.report("advance rollouts", s.advance(ctx))
 		if time.Since(cleaned) > time.Hour {
 			cleaned = time.Now()
 			s.report("clean up the history", s.cleanUp(ctx))
@@ -120,7 +123,7 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 		UserID: user.ID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
 		Playbook: job.Playbook, Deadline: time.Now().Add(userLimit),
 	}
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule").Create(&run).Error; err != nil {
+	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
 	signIn := s.signInAs(user)
@@ -199,7 +202,7 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 		}
 		if unattended && job.Playbook.Version == 0 && playbook.Owner != user.Username {
 			// Otherwise the owner of the playbook could run anything with the rights of this user.
-			return launch{}, errors.New("the playbook belongs to someone else, so the saved job must name a fixed version")
+			return launch{}, errForeignPlaybook
 		}
 	}
 	var bundle credentials.Bundle
@@ -331,11 +334,12 @@ func (s *Service) watch(ctx context.Context) error {
 	return nil
 }
 
-// endAbandoned ends runs whose server stopped before Salt had the job.
+// endAbandoned ends runs whose server stopped before Salt had the job. Rollouts are no work of a
+// single server.
 func (s *Service) endAbandoned(ctx context.Context) error {
 	var abandoned []model.JobRun
 	err := s.database.WithContext(ctx).
-		Where("state IN ? AND jid = '' AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
+		Where("state IN ? AND jid = '' AND steps IS NULL AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
 		Find(&abandoned).Error
 	for _, run := range abandoned {
 		s.finish(run, model.RunFailed, "Agartha was stopped while it worked on this run.")
@@ -351,8 +355,8 @@ func (s *Service) cleanUp(ctx context.Context) error {
 }
 
 // finish stores the result and tells about it. If several servers come to the result at the same
-// time, only one of them does.
-func (s *Service) finish(run model.JobRun, state, message string) {
+// time, only one of them does, and gets true.
+func (s *Service) finish(run model.JobRun, state, message string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
 	now := time.Now()
@@ -361,7 +365,7 @@ func (s *Service) finish(run model.JobRun, state, message string) {
 		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt").Updates(&run)
 	if result.Error != nil {
 		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
-		return
+		return false
 	}
 	if result.RowsAffected == 1 && run.ScheduleID != nil {
 		s.pending.Go(func() { s.tell(run) })
@@ -369,6 +373,10 @@ func (s *Service) finish(run model.JobRun, state, message string) {
 	if result.RowsAffected == 1 && run.Secrets != "" && len(run.Minions) > 0 {
 		s.pending.Go(func() { s.removeSecrets(run) })
 	}
+	if result.RowsAffected == 1 && run.ParentID != nil {
+		s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
+	}
+	return result.RowsAffected == 1
 }
 
 const maxNamedMinions = 20
@@ -406,6 +414,9 @@ func (s *Service) tell(run model.JobRun) {
 
 func describe(run model.JobRun) notify.Message {
 	message := notify.Message{Event: run.State, Path: "/schedules?schedule=" + fmt.Sprint(*run.ScheduleID)}
+	if len(run.Steps) > 0 {
+		message.Path = "/rollout/" + fmt.Sprint(run.ID)
+	}
 	if run.JID != "" {
 		message.Path = "/job/" + run.JID
 	}
