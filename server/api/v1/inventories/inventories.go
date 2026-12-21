@@ -42,7 +42,9 @@ type Inventory struct {
 	// DeviceCount is how many devices it lists. The list of inventories leaves out the devices.
 	DeviceCount int `json:"device_count"`
 	// UsedBy is how many saved jobs of all users run on it.
-	UsedBy    int       `json:"used_by"`
+	UsedBy int `json:"used_by"`
+	// Source is the Git repository that the devices come from, or null.
+	Source    *Source   `json:"source"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -66,14 +68,19 @@ type Input struct {
 
 type handler struct {
 	database *gorm.DB
+	syncer   *Syncer
 }
 
 // AddRoutes registers the inventories with the caller's Salt authorization middleware.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
-	h := handler{database: database}
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, syncer *Syncer) {
+	h := handler{database: database, syncer: syncer}
 	rg.GET("/inventories", h.list)
 	rg.POST("/inventories", h.create)
 	rg.POST("/inventories/parse", h.parse)
+	rg.POST("/inventories/git", h.look)
+	rg.PUT("/inventories/:id/source", h.setSource)
+	rg.DELETE("/inventories/:id/source", h.removeSource)
+	rg.POST("/inventories/:id/sync", h.syncSource)
 	rg.GET("/inventories/:id", h.get)
 	rg.PUT("/inventories/:id", h.update)
 	rg.DELETE("/inventories/:id", h.remove)
@@ -97,7 +104,7 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	var stored []model.Inventory
-	err := h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").
+	err := h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").Preload("Source.User").
 		Where(teams.Visible(model.SharedInventory, user.ID)).Order("lower(name), id").Find(&stored).Error
 	if err != nil {
 		fail(c, "list", err)
@@ -246,7 +253,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("User", "EditedBy").Create(&inventory).Error; err != nil {
+		if err := tx.Omit("User", "EditedBy", "Source").Create(&inventory).Error; err != nil {
 			return err
 		}
 		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
@@ -293,13 +300,20 @@ func (h handler) update(c *gin.Context) {
 		inventory.EditedByID, inventory.EditedBy = &user.ID, &user
 	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		err := tx.Omit("User", "EditedBy").
+		if err := CheckFollowed(tx, inventory); err != nil {
+			return err
+		}
+		err := tx.Omit("User", "EditedBy", "Source").
 			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
 		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
 	})
+	if errors.Is(err, ErrFollows) {
+		httputil.NewError(c, http.StatusBadRequest, "The devices come from a Git repository, so change them there. If they just changed, reload the page.")
+		return
+	}
 	if err != nil {
 		fail(c, "update", err)
 		return
@@ -377,7 +391,7 @@ func (h handler) find(c *gin.Context) (model.AuthUser, model.Inventory, teams.Ac
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
-		err = h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").
+		err = h.database.WithContext(c.Request.Context()).Preload("User").Preload("EditedBy").Preload("Source.User").
 			Where(teams.Visible(model.SharedInventory, user.ID)).First(&inventory, id).Error
 	} else {
 		err = gorm.ErrRecordNotFound
@@ -478,7 +492,7 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 		count = len(inventory.Devices.Devices)
 	}
 	return Inventory{
-		DeviceCount: count, Devices: inventory.Devices, Ansible: inventory.Ansible,
+		DeviceCount: count, Source: toSource(inventory.Source), Devices: inventory.Devices, Ansible: inventory.Ansible,
 		Name: inventory.Name, Description: inventory.Description,
 		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,

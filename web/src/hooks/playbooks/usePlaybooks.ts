@@ -26,7 +26,9 @@ export interface SourceInput {
   folder: string;
   /** The path of the playbook in the folder. */
   entry: string;
-  /** The Git access token to use. */
+  /** What an SSH server must identify itself with, as looking the repository up returned it. */
+  host_key: string;
+  /** The Git access token to use or, for SSH, the SSH key. */
   credential_id: number | null;
   /** Whether the server looks for new commits on its own. */
   automatic: boolean;
@@ -90,6 +92,9 @@ export interface Repository extends ImportedPlaybook {
   commit: string;
   /** Minutes between two looks for new commits, or 0 if the server doesn’t do that. */
   every: number;
+  /** What the server identified itself with, for SSH. */
+  host_key: string;
+  fingerprint: string;
 }
 
 export interface PlaybookVersion {
@@ -170,7 +175,7 @@ export const useImportPlaybook = () =>
 /** Reads a repository without storing anything. */
 export const useLookUpRepository = () =>
   useMutation({
-    mutationFn: async (source: Omit<SourceInput, 'entry' | 'automatic'>) =>
+    mutationFn: async (source: Omit<SourceInput, 'entry' | 'automatic' | 'host_key'>) =>
       (await apiClient.post<Repository>(`${URL}/git`, source)).data,
   });
 

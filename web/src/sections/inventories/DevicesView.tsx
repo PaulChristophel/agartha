@@ -26,15 +26,18 @@ import {
   type DeviceList,
   useSaveInventory,
   type DeviceGroup,
+  useInventorySource,
 } from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import GroupDialog from './GroupDialog.tsx';
+import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
 import { merge, groupsOf } from './deviceList.ts';
 import ConnectionTest from './ConnectionTest.tsx';
 import VariablesField from './VariablesField.tsx';
+import SourceStatus from '../git/SourceStatus.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
 import ImportDevicesDialog from './ImportDevicesDialog.tsx';
 import { readVariables, variablesText } from './variables.ts';
@@ -60,7 +63,12 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
   const [group, setGroup] = useState<DeviceGroup | null>(null);
   const [importing, setImporting] = useState(false);
   const save = useSaveInventory();
+  const [following, setFollowing] = useState(false);
+  const follow = useInventorySource();
   const editable = stored?.editable ?? true;
+  const source = stored?.source;
+  // The devices themselves are changed in Git then.
+  const listEditable = editable && !source;
 
   // Wraps the setters, so that every change can be saved.
   const change =
@@ -89,7 +97,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           description,
           tgt: runner.trim(),
           tgtType: DEVICES,
-          devices: { ...devices, variables },
+          devices: source ? devices : { ...devices, variables },
           ...sharing,
         },
       },
@@ -152,8 +160,15 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           <Typography variant="h6" sx={{ flexGrow: 1 }}>
             Devices ({list.devices.length})
           </Typography>
-          {editable && (
+          {listEditable && (
             <>
+              <Button
+                disabled={Boolean(stored) && changed}
+                title={stored && changed ? 'Save or discard your changes first' : undefined}
+                onClick={() => setFollowing(true)}
+              >
+                Follow a Git repository…
+              </Button>
               <Button onClick={() => setImporting(true)}>Import…</Button>
               <Button variant="outlined" onClick={() => setEditing({})}>
                 Add device
@@ -161,6 +176,21 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
             </>
           )}
         </Stack>
+        {source && (
+          <SourceStatus
+            source={source}
+            part={`file ${source.file}`}
+            effect="Agartha reads new commits on its own."
+            kept="The list keeps its devices, and can be edited here again."
+            editable={editable}
+            disabled={changed}
+            pending={follow.isPending}
+            failure={follow.error}
+            onSync={() => follow.mutate({ id: stored.id, source: 'sync' })}
+            onStop={() => follow.mutate({ id: stored.id, source: null })}
+            onChange={() => setFollowing(true)}
+          />
+        )}
         {list.devices.length > 10 && (
           <TextField
             size="small"
@@ -179,7 +209,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
                   <TableCell>User</TableCell>
                   <TableCell>Groups</TableCell>
                   <TableCell>SSH key</TableCell>
-                  {editable && <TableCell>Actions</TableCell>}
+                  {listEditable && <TableCell>Actions</TableCell>}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -197,7 +227,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
                       ))}
                     </TableCell>
                     <TableCell>{device.host_keys?.length ? 'Trusted' : 'Not yet'}</TableCell>
-                    {editable && (
+                    {listEditable && (
                       <TableCell>
                         <Button size="small" onClick={() => setEditing({ device })}>
                           Edit
@@ -244,12 +274,12 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
               <Chip
                 key={item.name}
                 label={`${item.name} (${size}${Object.keys(item.variables ?? {}).length > 0 ? ', variables' : ''}${item.children?.length ? `, contains ${item.children.join(', ')}` : ''})`}
-                onClick={editable ? () => setGroup(item) : undefined}
+                onClick={listEditable ? () => setGroup(item) : undefined}
               />
             ))}
           </Stack>
         )}
-        {editable && (
+        {listEditable && (
           <VariablesField
             label="Variables of all devices"
             value={text}
@@ -332,6 +362,24 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           }}
         />
       )}
+      {following && (
+        <SourceDialog
+          inventory={stored}
+          draft={{
+            name,
+            description,
+            tgt: runner.trim(),
+            tgtType: DEVICES,
+            devices: list,
+            ...sharing,
+          }}
+          onClose={() => setFollowing(false)}
+          onSaved={({ id }) => {
+            setFollowing(false);
+            if (!stored) navigate(`/devices/${id}`, { replace: true });
+          }}
+        />
+      )}
       {importing && (
         <ImportDevicesDialog
           onClose={() => setImporting(false)}
@@ -354,7 +402,13 @@ const DevicesView: React.FC = () => {
   if (isNew) return <DevicesForm key="new" />;
   if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
   if (!data) return <CircularProgress color="success" />;
-  return <DevicesForm key={data.id} stored={data} />;
+  // Devices from Git replace what the form shows.
+  return (
+    <DevicesForm
+      key={[data.id, data.source?.url, data.source?.file, data.source?.commit].join(' ')}
+      stored={data}
+    />
+  );
 };
 
 export default DevicesView;

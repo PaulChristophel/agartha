@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
@@ -108,7 +109,7 @@ func TestUpdatePlaybook(t *testing.T) {
 			AddRoutes(router.Group("", func(c *gin.Context) {
 				c.Set("user_id", uint(callerID))
 				c.Set("username", "caller")
-			}, middleware.ActiveUserRequired(database)), database, NewSyncer(database, nil, nil, 0, zap.NewNop()))
+			}, middleware.ActiveUserRequired(database)), database, NewSyncer(&gitsource.Follower{Database: database, Client: gitsource.NewClient(nil), Log: zap.NewNop()}))
 			body, err := json.Marshal(Input{Name: "New", Content: test.content, Version: 2})
 			require.NoError(t, err)
 			response := httptest.NewRecorder()

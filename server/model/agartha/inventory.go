@@ -23,9 +23,11 @@ type Inventory struct {
 	// Ansible is what playbooks get to know about the minions, if anything. Device lists hold that
 	// themselves.
 	Ansible *InventoryAnsible `gorm:"type:jsonb;serializer:json"`
-	UserID  uint              `gorm:"not null;index"`
-	User    AuthUser          `gorm:"foreignKey:UserID;references:ID"`
-	Shared  bool              `gorm:"not null;index"`
+	// Source is the Git repository that the devices come from, if any.
+	Source *InventorySource `gorm:"foreignKey:InventoryID;references:ID;constraint:OnDelete:CASCADE"`
+	UserID uint             `gorm:"not null;index"`
+	User   AuthUser         `gorm:"foreignKey:UserID;references:ID"`
+	Shared bool             `gorm:"not null;index"`
 	// EditedByID is set if someone other than the owner changed the target, until the owner saves it.
 	// Such an inventory is never used unattended with the rights of the owner.
 	EditedByID *uint     `gorm:"column:edited_by_id"`

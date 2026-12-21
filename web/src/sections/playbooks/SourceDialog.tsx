@@ -4,15 +4,12 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCredentials.ts';
 import {
   type Repository,
   useSavePlaybook,
@@ -23,6 +20,10 @@ import {
 } from 'src/hooks/playbooks/usePlaybooks.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import HostKeyCheck from '../git/HostKeyCheck.tsx';
+import AutomaticField from '../git/AutomaticField.tsx';
+import RepositoryFields from '../git/RepositoryFields.tsx';
 
 interface SourceDialogProps {
   /** Without a stored playbook, the dialog creates one. */
@@ -48,18 +49,19 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
   const [automatic, setAutomatic] = useState(current?.automatic ?? true);
   // It stays if only following fails, so that a second try doesn't create another one.
   const [created, setCreated] = useState<PlaybookDetail>();
-  const { data: enabled = false } = useCredentialStatus();
-  const { data: credentials = [] } = useCredentials(false, enabled);
-  const tokens = credentials.filter(({ kind }) => kind === 'git_token');
+  // The key of an SSH server has to be checked once.
+  const [trusted, setTrusted] = useState(false);
   const lookUp = useLookUpRepository();
   const save = useSavePlaybook();
   const follow = usePlaybookSource();
+  const newKey = Boolean(found?.host_key) && found?.host_key !== current?.host_key;
   const pending = lookUp.isPending || save.isPending || follow.isPending;
   const error = lookUp.error ?? save.error ?? follow.error;
 
   const change = (next: Partial<typeof where>) => {
     setWhere({ ...where, ...next });
     setFound(null);
+    setTrusted(false);
     [lookUp, save, follow].forEach((mutation) => mutation.reset());
   };
   const submit = async (event: React.SyntheticEvent) => {
@@ -95,7 +97,12 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
       onSaved(
         await follow.mutateAsync({
           id: stored.id,
-          source: { ...where, entry, automatic: automatic && found.every > 0 },
+          source: {
+            ...where,
+            entry,
+            host_key: found.host_key,
+            automatic: automatic && found.every > 0,
+          },
         })
       );
     } catch {
@@ -109,24 +116,7 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
         <DialogTitle>Follow a Git repository</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField
-              autoFocus
-              required
-              label="Address"
-              placeholder="https://github.com/owner/repository"
-              helperText="The HTTPS address of the repository. SSH addresses don’t work."
-              value={where.url}
-              onChange={(event) => change({ url: event.target.value })}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField
-                fullWidth
-                label="Branch or tag"
-                helperText="Empty for the default branch."
-                value={where.ref}
-                onChange={(event) => change({ ref: event.target.value })}
-              />
+            <RepositoryFields value={where} onChange={change}>
               <TextField
                 fullWidth
                 label="Folder"
@@ -134,29 +124,7 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
                 value={where.folder}
                 onChange={(event) => change({ folder: event.target.value })}
               />
-            </Stack>
-            {enabled && (
-              <TextField
-                select
-                label="Access token"
-                helperText="Private repositories need one. Add it on the Credentials page as a Git access token."
-                value={where.credential_id ?? ''}
-                onChange={(event) =>
-                  change({ credential_id: event.target.value ? Number(event.target.value) : null })
-                }
-              >
-                <MenuItem value="">None</MenuItem>
-                {tokens.map((token) => (
-                  <MenuItem key={token.id} value={token.id}>
-                    {token.name}
-                  </MenuItem>
-                ))}
-                {where.credential_id !== null &&
-                  !tokens.some(({ id }) => id === where.credential_id) && (
-                    <MenuItem value={where.credential_id}>A token of someone else</MenuItem>
-                  )}
-              </TextField>
-            )}
+            </RepositoryFields>
             {found && (
               <>
                 {found.warnings?.map((warning) => (
@@ -186,20 +154,15 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
                     </MenuItem>
                   ))}
                 </TextField>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={automatic && found.every > 0}
-                      disabled={found.every === 0}
-                      onChange={(event) => setAutomatic(event.target.checked)}
-                    />
-                  }
-                  label={
-                    found.every > 0
-                      ? `Look for new commits every ${found.every} minutes`
-                      : 'Agartha is set up not to look for new commits on its own'
-                  }
-                />
+                <AutomaticField every={found.every} checked={automatic} onChange={setAutomatic} />
+                {newKey && (
+                  <HostKeyCheck
+                    fingerprint={found.fingerprint}
+                    changed={Boolean(current?.host_key) && current?.url === found.url}
+                    checked={trusted}
+                    onChange={setTrusted}
+                  />
+                )}
                 <Alert severity="info">
                   Whoever can push to this branch changes what the playbook does
                   {automatic &&
@@ -217,7 +180,11 @@ const SourceDialog: React.FC<SourceDialogProps> = ({ playbook, draft, onSaved, o
           <Button
             type="submit"
             variant="contained"
-            disabled={!where.url.trim() || pending || (found !== null && (!entry || !name.trim()))}
+            disabled={
+              !where.url.trim() ||
+              pending ||
+              (found !== null && (!entry || !name.trim() || (newKey && !trusted)))
+            }
           >
             {found ? 'Follow' : 'Look up'}
           </Button>

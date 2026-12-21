@@ -56,6 +56,51 @@ export interface InventoryInput extends Sharing {
   ansible?: InventoryAnsible;
 }
 
+/** Chooses an Ansible inventory in a Git repository. */
+export interface InventorySourceInput {
+  url: string;
+  /** A branch or tag, or empty for the default branch. */
+  ref: string;
+  /** The path of the inventory. */
+  file: string;
+  /** What an SSH server must identify itself with, as looking the repository up returned it. */
+  host_key: string;
+  /** The Git access token to use or, for SSH, the SSH key. */
+  credential_id: number | null;
+  /** Whether to keep the paths of SSH keys on the runner. */
+  keep_key_files: boolean;
+  /** Whether the server looks for new commits on its own. */
+  automatic: boolean;
+}
+
+/** The Git repository that a device list follows. */
+export interface InventorySource extends InventorySourceInput {
+  commit: string;
+  /** Why the last look failed, or empty. */
+  error: string;
+  checked_at: string;
+  /** Who chose it. */
+  user: string;
+}
+
+/** What a Git repository holds. */
+export interface InventoryRepository {
+  url: string;
+  ref: string;
+  /** The inventory that was read, or empty if none looks like one. */
+  file: string;
+  /** Files that may be inventories. */
+  files: string[] | null;
+  devices: DeviceList | null;
+  warnings: string[];
+  /** The paths of SSH keys that the inventory names. */
+  key_files: string[];
+  commit: string;
+  every: number;
+  host_key: string;
+  fingerprint: string;
+}
+
 /** A named target. */
 export interface Inventory extends InventoryInput {
   id: number;
@@ -67,6 +112,8 @@ export interface Inventory extends InventoryInput {
   edited_by: string;
   /** How many devices it lists. The list of inventories leaves out the devices. */
   device_count?: number;
+  /** While it follows a repository, its devices can’t be edited. */
+  source?: InventorySource | null;
   /** How many saved jobs of all users run on it. */
   used_by: number;
 }
@@ -104,6 +151,38 @@ export function useSaveInventory() {
         ? apiClient.post<Inventory>(URL, input)
         : apiClient.put<Inventory>(`${URL}/${id}`, input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.inventories.all() }),
+  });
+}
+
+/** Reads the device lists of a repository, without storing anything. */
+export const useLookUpInventory = () =>
+  useMutation({
+    mutationFn: async (
+      source: Pick<InventorySourceInput, 'url' | 'ref' | 'file' | 'credential_id'>
+    ) => (await apiClient.post<InventoryRepository>(`${URL}/git`, source)).data,
+  });
+
+/** Changes what a device list follows: `sync` looks for new commits, and null stops following. */
+export function useInventorySource() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      source,
+    }: {
+      id: number;
+      source: InventorySourceInput | 'sync' | null;
+    }) => {
+      const url = `${URL}/${id}`;
+      if (source === 'sync') return (await apiClient.post<Inventory>(`${url}/sync`)).data;
+      if (!source) return (await apiClient.delete<Inventory>(`${url}/source`)).data;
+      return (await apiClient.put<Inventory>(`${url}/source`, source)).data;
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.inventories.detail(String(saved.id)), saved);
+    },
+    // A failure is stored too.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.inventories.all() }),
   });
 }
 

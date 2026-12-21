@@ -9,9 +9,10 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/PaulChristophel/agartha/server/gitsource"
 )
 
 // Repositories may be larger than what is kept of them.
@@ -20,38 +21,13 @@ const maxDownloadSize = 20 << 20
 // importer downloads playbooks, but only from configured hosts. Without that limit, users could
 // make the server request addresses that only it can reach.
 type importer struct {
-	hosts     []string
-	client    *http.Client
-	gitClient *http.Client
+	hosts  gitsource.Hosts
+	client *http.Client
 }
 
-func newImporter(hosts []string) importer {
-	allowed := make([]string, 0, len(hosts))
-	for _, host := range hosts {
-		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
-			allowed = append(allowed, host)
-		}
-	}
-	i := importer{hosts: allowed}
-	redirect := func(request *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("too many redirects")
-		}
-		return i.check(request.URL)
-	}
-	i.client = &http.Client{Timeout: 15 * time.Second, CheckRedirect: redirect}
-	i.gitClient = gitClient(redirect)
-	return i
-}
-
-func (i importer) check(address *url.URL) error {
-	if address.Scheme != "https" || address.Host == "" || address.User != nil {
-		return errors.New("the address must start with https:// and hold no credentials")
-	}
-	if !slices.Contains(i.hosts, strings.ToLower(address.Host)) {
-		return fmt.Errorf("importing from %s is not allowed. Allowed hosts: %s", address.Host, strings.Join(i.hosts, ", "))
-	}
-	return nil
+func newImporter(names []string) importer {
+	hosts := gitsource.NewHosts(names)
+	return importer{hosts: hosts, client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: hosts.Redirect}}
 }
 
 // load downloads a single playbook, or a whole repository or one of its folders.
@@ -63,7 +39,7 @@ func (i importer) load(ctx context.Context, rawURL string) (Imported, error) {
 	if err != nil {
 		return Imported{}, errors.New("the address is not valid")
 	}
-	if err := i.check(address); err != nil {
+	if err := i.hosts.Check(address); err != nil {
 		return Imported{}, err
 	}
 	if source := repositoryArchive(address); source != nil {

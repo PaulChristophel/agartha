@@ -57,6 +57,7 @@ import (
 	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
+	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/PaulChristophel/agartha/server/notify"
@@ -82,6 +83,7 @@ var (
 	credentialBox   *storedcredentials.Box
 	runService      *jobruns.Service
 	playbookSyncer  *playbooks.Syncer
+	inventorySyncer *inventories.Syncer
 	log             *zap.Logger
 )
 
@@ -197,6 +199,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		defer close(done)
 		var services sync.WaitGroup
 		services.Go(func() { playbookSyncer.Run(background) })
+		services.Go(func() { inventorySyncer.Run(background) })
 		runService.Run(background)
 		services.Wait()
 	}()
@@ -303,14 +306,19 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
-	inventories.AddRoutes(saltOperational, db.DB)
+	follower := &gitsource.Follower{
+		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
+		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
+	}
+	inventorySyncer = &inventories.Syncer{Follower: follower}
+	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
 	transfer.AddRoutes(saltOperational, db.DB)
 	notifier := notify.New(notifyOptions)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
-	playbookSyncer = playbooks.NewSyncer(db.DB, playbookOptions.ImportHosts, credentialBox, playbookOptions.SyncInterval, logger.GetLogger())
+	playbookSyncer = playbooks.NewSyncer(follower)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer)
 	validate.AddRoutes(grpV1)
 
