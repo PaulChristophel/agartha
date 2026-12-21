@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.1](https://github.com/PaulChristophel/agartha/compare/v0.43.0...v0.43.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep migrations from failing when another session replaces alter_time ([84f020b](https://github.com/PaulChristophel/agartha/commit/84f020b78454c7f9323d9d0b71717a70336fe411))
+* keep migrations from failing when another session replaces alter_time ([d408c46](https://github.com/PaulChristophel/agartha/commit/d408c468afa6961231f87a267ab1ca01284f07f1))
+
 ## [0.43.0](https://github.com/PaulChristophel/agartha/compare/v0.42.0...v0.43.0) (2026-12-21)
 
 
