@@ -406,8 +406,10 @@ try:
             fail("The requirements can\u2019t be installed:\n" + output)
 
     plugins = os.path.join(project, folder, "callback_plugins")
-    os.makedirs(plugins, exist_ok=True)
-    for path, name in ((plugins, "agartha_progress.py"), (base, "reporter.py")):
+    connections = os.path.join(project, folder, "connection_plugins")
+    for path in (plugins, connections):
+        os.makedirs(path, exist_ok=True)
+    for path, name in ((plugins, "agartha_progress.py"), (connections, "agartha_salt.py"), (base, "reporter.py")):
         with open(os.path.join(path, name), "w", encoding="utf-8") as file:
             file.write(job["files"][name])
 

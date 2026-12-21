@@ -366,3 +366,8 @@ func mockDatabase(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	require.NoError(t, err)
 	return database, mock
 }
+
+func TestParseNeedsUTF8(t *testing.T) {
+	_, err := parse("\xff\xfe-\x00 \x00h\x00o\x00s\x00t\x00s\x00:\x00 \x00a\x00l\x00l\x00")
+	require.ErrorContains(t, err, "UTF-8")
+}

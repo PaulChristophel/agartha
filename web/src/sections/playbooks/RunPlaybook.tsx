@@ -55,7 +55,7 @@ const VERBOSITY = ['Normal', '-v', '-vv', '-vvv', '-vvvv'];
 const MINION_HELP =
   'Agartha copies the playbook to each minion, which then runs it on itself. No SSH keys are involved. Minions don’t wait for each other, so a playbook can’t coordinate steps between servers.';
 const MASTER_HELP =
-  'One Ansible on the Salt master reaches the minions through Salt, so it can coordinate steps between servers. The minions need Python, but neither Ansible nor SSH keys. Every task takes several Salt jobs, so this is slow for many minions. The fetch module doesn’t work.';
+  'One Ansible on the Salt master reaches the minions through Salt, so it can coordinate steps between servers. The minions need Python, but neither Ansible nor SSH keys. Every task takes several Salt jobs, so this is slow for many minions.';
 
 const RUNNER_HELP =
   'One Ansible on a runner reaches devices that have no Salt minion, such as Raspberry Pis, over SSH. The devices and their runner come from a device list on the Inventories page. Tasks for localhost run on the runner itself.';

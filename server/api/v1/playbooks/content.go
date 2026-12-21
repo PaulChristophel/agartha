@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,6 +18,10 @@ const maxContentSize = 512 << 10
 func parse(content string) ([]*yaml.Node, error) {
 	if len(content) > maxContentSize {
 		return nil, fmt.Errorf("the playbook is larger than %d KB", maxContentSize>>10)
+	}
+	// The database only stores UTF-8, and YAML could be UTF-16.
+	if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {
+		return nil, errors.New("the playbook must be saved as UTF-8")
 	}
 	var document yaml.Node
 	if err := yaml.Unmarshal([]byte(content), &document); err != nil {
