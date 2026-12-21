@@ -124,7 +124,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 	input["credentials"], input["user"] = nil, bundle.User
 	delivery := ""
 	if !bundle.Empty() {
-		if delivery, err = credentials.Deliver(ctx, s.database, bundle, nil); err != nil {
+		if delivery, err = s.credentials.Deliver(ctx, s.database, bundle, nil); err != nil {
 			return launch{}, err
 		}
 		input["credentials"] = delivery

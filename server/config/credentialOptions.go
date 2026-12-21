@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -12,11 +13,24 @@ type CredentialOptions struct {
 	// "openssl rand -base64 32". Without it, the credential store is off. Changing it makes the
 	// stored credentials unreadable.
 	Key string `mapstructure:"key" yaml:"key"`
+	// DeliveryKey encrypts credentials on their way to the Salt master, which has the same key as
+	// agartha.delivery_key. It is made like Key, but must differ from it, so that the master can't
+	// read the store.
+	DeliveryKey string `mapstructure:"delivery_key" yaml:"delivery_key"`
 }
 
 // KeyBytes returns the key, or nil if the store is off.
 func (o CredentialOptions) KeyBytes() []byte {
-	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(o.Key))
+	return keyBytes(o.Key)
+}
+
+// DeliveryKeyBytes returns the key of the deliveries, or nil if there is none.
+func (o CredentialOptions) DeliveryKeyBytes() []byte {
+	return keyBytes(o.DeliveryKey)
+}
+
+func keyBytes(text string) []byte {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
 	if err != nil || len(key) != 32 {
 		return nil
 	}
@@ -29,6 +43,12 @@ func (o CredentialOptions) validate() error {
 	}
 	if isPlaceholder(o.Key) || o.KeyBytes() == nil {
 		return errors.New("credentials.key must be 32 random bytes in base64, for example from \"openssl rand -base64 32\"")
+	}
+	if isPlaceholder(o.DeliveryKey) || o.DeliveryKeyBytes() == nil {
+		return errors.New("credentials.key also needs credentials.delivery_key: 32 other random bytes in base64, which the Salt master has as agartha.delivery_key")
+	}
+	if bytes.Equal(o.KeyBytes(), o.DeliveryKeyBytes()) {
+		return errors.New("credentials.delivery_key must differ from credentials.key")
 	}
 	return nil
 }

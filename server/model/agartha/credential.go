@@ -36,7 +36,8 @@ func (Credential) TableName() string {
 
 // CredentialDelivery hands the credentials of one run to Ansible. The agartha ext_pillar of the
 // Salt master gives Payload to Minions as pillar; on the master, the run reads and deletes it.
-// Agartha deletes it as soon as the files are written.
+// Agartha deletes it as soon as the files are written. Payload is encrypted with
+// credentials.delivery_key, which the Salt master has too.
 type CredentialDelivery struct {
 	ID        string            `gorm:"type:char(32);primaryKey"`
 	Minions   []string          `gorm:"type:jsonb;not null;serializer:json"`

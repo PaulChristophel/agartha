@@ -15,24 +15,31 @@ returner, in that order. ``host``, ``port``, ``user``, ``password``, ``dbname``,
 
     ext_pillar:
       - agartha: {}
+    agartha.delivery_key: <the same as credentials.delivery_key of Agartha>
+
+The deliveries are encrypted in the database. This module decrypts them on the master, so minions
+never have the key.
 
 Salt keeps the pillar of each minion in its cache (the ``pillar`` bank, and ``minions/<id>`` before
 Salt 3008). The pgjsonb cache module of Agartha leaves ``agartha_credentials`` out; with another
 cache module, the credentials stay in the cache of the master until the next pillar refresh,
 which Agartha starts right after the delivery.
 
-:depends: psycopg2
+:depends: psycopg2, cryptography
 """
 
+import base64
 import json
 import logging
 
 try:
     import psycopg2
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    HAS_POSTGRES = True
+    HAS_DEPENDENCIES = True
 except ImportError:
-    HAS_POSTGRES = False
+    HAS_DEPENDENCIES = False
 
 log = logging.getLogger(__name__)
 
@@ -42,9 +49,9 @@ KEY = "agartha_credentials"
 
 
 def __virtual__():
-    if HAS_POSTGRES:
+    if HAS_DEPENDENCIES:
         return __virtualname__
-    return False, "The agartha ext_pillar needs psycopg2"
+    return False, "The agartha ext_pillar needs psycopg2 and cryptography"
 
 
 # Where Agartha's database is in the master configuration: an explicit agartha.db section, or
@@ -80,6 +87,15 @@ def _section(opts, prefix, names):
     }
 
 
+def open_delivery(key, delivery, minions, payload):
+    """Decrypts a delivery. Its ID and minions are bound to it, so a changed row doesn't open."""
+    sealed = base64.b64decode(payload["sealed"])
+    bound = "\n".join([delivery, *minions]).encode()
+    return json.loads(
+        AESGCM(base64.b64decode(key)).decrypt(sealed[:12], sealed[12:], bound)
+    )
+
+
 def ext_pillar(minion_id, pillar, *args, **kwargs):  # pylint: disable=unused-argument
     """
     Return the credentials that are waiting for this minion.
@@ -98,15 +114,28 @@ def ext_pillar(minion_id, pillar, *args, **kwargs):  # pylint: disable=unused-ar
     try:
         with connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, payload FROM credential_deliveries"
+                "SELECT id, minions, payload FROM credential_deliveries"
                 " WHERE expires_at > now() AND minions @> %s::jsonb",
                 (json.dumps([minion_id]),),
             )
-            deliveries = dict(cursor.fetchall())
+            rows = cursor.fetchall()
     except psycopg2.Error as error:
         # Before Agartha created the table, or without access to it.
         log.debug("agartha ext_pillar found no deliveries: %s", error)
         return {}
     finally:
         connection.close()
+    deliveries = {}
+    for delivery, minions, payload in rows:
+        try:
+            deliveries[delivery] = open_delivery(
+                __opts__["agartha.delivery_key"], delivery, minions, payload
+            )
+        except (InvalidTag, KeyError, TypeError, ValueError) as error:
+            log.error(
+                "agartha ext_pillar can't decrypt delivery %s; agartha.delivery_key must be the"
+                " same as credentials.delivery_key of Agartha: %s",
+                delivery,
+                type(error).__name__,
+            )
     return {KEY: deliveries} if deliveries else {}

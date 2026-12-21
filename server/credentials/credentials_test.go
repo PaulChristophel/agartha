@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/pem"
 	"strings"
 	"testing"
@@ -26,9 +27,11 @@ func testKeys(t *testing.T) (string, string) {
 }
 
 func TestBox(t *testing.T) {
-	require.Nil(t, NewBox(nil))
-	require.Nil(t, NewBox(make([]byte, 16)))
-	box := NewBox(bytes.Repeat([]byte{7}, 32))
+	delivery := bytes.Repeat([]byte{9}, 32)
+	require.Nil(t, NewBox(nil, delivery))
+	require.Nil(t, NewBox(make([]byte, 16), delivery))
+	require.Nil(t, NewBox(bytes.Repeat([]byte{7}, 32), nil))
+	box := NewBox(bytes.Repeat([]byte{7}, 32), delivery)
 	require.NotNil(t, box)
 
 	secret := Secret{Variables: map[string]any{"db_password": "hunter2"}}
@@ -46,7 +49,7 @@ func TestBox(t *testing.T) {
 	// The kind is bound to the secret, so a changed kind can't open it.
 	_, err = box.Open(model.CredentialVaultPassword, sealed)
 	require.Error(t, err)
-	_, err = NewBox(bytes.Repeat([]byte{8}, 32)).Open(model.CredentialVariables, sealed)
+	_, err = NewBox(bytes.Repeat([]byte{8}, 32), delivery).Open(model.CredentialVariables, sealed)
 	require.Error(t, err)
 	_, err = box.Open(model.CredentialVariables, sealed[:5])
 	require.Error(t, err)
@@ -104,4 +107,25 @@ func TestPayload(t *testing.T) {
 	payload, err = bundle.Payload()
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{VaultFile: "pw\n", KeyFile: "key\n", VariablesFile: `{"a":1}`}, payload)
+}
+
+func TestSealPayload(t *testing.T) {
+	deliveryKey := bytes.Repeat([]byte{9}, 32)
+	box := NewBox(bytes.Repeat([]byte{7}, 32), deliveryKey)
+	payload, err := box.sealPayload("id1", []string{"web1", "web2"}, map[string]string{VaultFile: "hunter2\n"})
+	require.NoError(t, err)
+	require.Len(t, payload, 1)
+	sealed, err := base64.StdEncoding.DecodeString(payload["sealed"])
+	require.NoError(t, err)
+	require.NotContains(t, string(sealed), "hunter2")
+
+	// As the Salt master opens it: a 12-byte nonce, then the ID and minions bound to the text.
+	aead := newAEAD(deliveryKey)
+	plain, err := aead.Open(nil, sealed[:12], sealed[12:], []byte("id1\nweb1\nweb2"))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"vault":"hunter2\n"}`, string(plain))
+	_, err = aead.Open(nil, sealed[:12], sealed[12:], []byte("id1\nweb3"))
+	require.Error(t, err, "another minion")
+	_, err = box.aead.Open(nil, sealed[:12], sealed[12:], []byte("id1\nweb1\nweb2"))
+	require.Error(t, err, "the key of the store")
 }

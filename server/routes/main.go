@@ -91,7 +91,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	saltDBTables = agarthaOptions.DB.Tables
 	notifyOptions = agarthaOptions.Notifications
 	tokenOptions = agarthaOptions.APITokens
-	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes())
+	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
 	if err != nil {
