@@ -207,8 +207,6 @@ swagger:
 podman-test: clean
 	@echo "GITHUB_DATE=$(DATE)"
 	@echo "GITHUB_VERSION=$(VERSION)"
-	podman pull docker.io/library/golang:alpine
-	podman pull docker.io/library/golang:bookworm
 	podman pull docker.io/library/alpine:edge
 	podman pull docker.io/library/debian:bookworm
 	podman build -f glibc.podmanfile --build-arg=ENV=debug --build-arg=GITHUB_DATE=${DATE} --build-arg=GITHUB_VERSION=${VERSION} . -t oitacr.azurecr.io/pmartin47/${BINARY_NAME}:slim-test --target slim

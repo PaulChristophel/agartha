@@ -109,7 +109,12 @@ services:
       - ./docker-compose/etc/minion2:/etc/salt/minion
 
   migrate:
-    image: docker.io/pcm0/build-base:glibc
+    image: localhost/agartha-toolchain:glibc
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: glibc.podmanfile
+      target: toolchain
     depends_on:
       - db
     volumes:
