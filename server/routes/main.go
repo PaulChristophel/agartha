@@ -26,6 +26,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
+	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
 	"github.com/PaulChristophel/agartha/server/api/v1/jobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/netapi"
@@ -294,6 +295,7 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
 	savedJobs.AddRoutes(saltOperational, db.DB)
+	inventories.AddRoutes(saltOperational, db.DB)
 	notifier := notify.New(notifyOptions)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)

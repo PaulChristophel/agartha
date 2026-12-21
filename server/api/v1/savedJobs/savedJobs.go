@@ -137,7 +137,7 @@ func (h handler) create(c *gin.Context) {
 		}
 		return
 	}
-	if !h.checkSteps(c, user, input) {
+	if !h.checkTargets(c, user, input) {
 		return
 	}
 	template := model.JobTemplate{UserID: user.ID}
@@ -187,7 +187,7 @@ func (h handler) update(c *gin.Context) {
 			}
 			return
 		}
-		if !h.checkSteps(c, user, input) {
+		if !h.checkTargets(c, user, input) {
 			return
 		}
 	}
@@ -202,12 +202,15 @@ func (h handler) update(c *gin.Context) {
 	c.JSON(http.StatusOK, toSavedJob(template, user))
 }
 
-// checkSteps answers the request if a rollout names jobs that it can't run. What only shows with the
-// answers to the survey is checked when it starts.
-func (h handler) checkSteps(c *gin.Context, user model.AuthUser, input Input) bool {
+// checkTargets answers the request if the job names an inventory, or a rollout names jobs, that it
+// can't run. What only shows with the answers to the survey is checked when it starts.
+func (h handler) checkTargets(c *gin.Context, user model.AuthUser, input Input) bool {
 	problem, err := runs.CheckSteps(c.Request.Context(), h.database, user, input.Steps)
+	if problem == "" && err == nil && len(input.Steps) == 0 {
+		problem, err = runs.CheckTarget(c.Request.Context(), h.database, user, input.Command, input.Playbook, false)
+	}
 	if err != nil {
-		fail(c, "check the steps of", err)
+		fail(c, "check the targets of", err)
 		return false
 	}
 	if problem != "" {
@@ -289,6 +292,15 @@ func (h handler) resolve(c *gin.Context) {
 		return
 	}
 	command, playbook, problem := survey.Apply(template, input.Answers)
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	problem, err = runs.ResolveTarget(c.Request.Context(), h.database, user, &command, playbook, false)
+	if err != nil {
+		fail(c, "load the inventory of", err)
+		return
+	}
 	if problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return

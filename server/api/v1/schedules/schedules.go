@@ -488,6 +488,15 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 			return false
 		}
 	}
+	// The run checks this again too.
+	if problem, err := runs.CheckTarget(c.Request.Context(), h.database, user, job.Job, job.Playbook, true); err != nil || problem != "" {
+		if err != nil {
+			fail(c, "load the inventory of", err)
+		} else {
+			httputil.NewError(c, http.StatusBadRequest, problem)
+		}
+		return false
+	}
 	tried := input.Answers
 	if input.Webhook != nil {
 		// The values look like those that a webhook will bring.

@@ -75,6 +75,11 @@ const navConfig: (NavLink | NavDivider)[] = [
     icon: icon('ic_saved'),
   },
   {
+    title: 'inventories',
+    path: '/inventories',
+    icon: icon('ic_inventory'),
+  },
+  {
     title: 'schedules',
     path: '/schedules',
     icon: icon('ic_schedule'),

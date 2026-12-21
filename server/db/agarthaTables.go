@@ -10,6 +10,7 @@ func migrateAgarthaTables() error {
 	return DB.AutoMigrate(
 		&agartha.AuthUser{},
 		&agartha.JobTemplate{},
+		&agartha.Inventory{},
 		&agartha.Playbook{},
 		&agartha.PlaybookVersion{},
 		&agartha.UserSettings{},

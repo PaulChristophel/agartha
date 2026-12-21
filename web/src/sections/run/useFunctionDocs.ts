@@ -1,5 +1,7 @@
 import { useRef, useState, useCallback } from 'react';
 
+import { resolveInventory } from 'src/hooks/inventories/useInventories.ts';
+
 import { apiClient } from 'src/api/client.ts';
 
 import type { ClientType } from './command.ts';
@@ -24,7 +26,8 @@ async function findDocMinion(tgt: string, tgtType: string): Promise<string> {
 
 async function fetchDocs(client: ClientType, tgt: string, tgtType: string): Promise<FunctionDocs> {
   const onMaster = client === 'runner' || client === 'wheel';
-  const source = onMaster ? 'master' : await findDocMinion(tgt, tgtType);
+  const target = await resolveInventory({ tgt, tgtType: onMaster ? '' : tgtType });
+  const source = onMaster ? 'master' : await findDocMinion(target.tgt, target.tgtType);
   const { data } = await apiClient.post<{ return: Record<string, unknown>[] }>('/api/v1/netapi/', [
     onMaster
       ? { client: 'runner', fun: `doc.${client}` }

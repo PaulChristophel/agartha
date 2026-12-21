@@ -375,6 +375,14 @@ func (h handler) create(c *gin.Context) {
 		}
 		return
 	}
+	if problem, err := runs.ResolveTarget(c.Request.Context(), h.database, user, &command, input.Playbook, false); err != nil || problem != "" {
+		if err != nil {
+			fail(c, "start", err)
+		} else {
+			httputil.NewError(c, http.StatusBadRequest, problem)
+		}
+		return
+	}
 	record := audit.From(c)
 	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
 	if input.Playbook != nil {

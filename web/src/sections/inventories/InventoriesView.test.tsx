@@ -1,0 +1,66 @@
+import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { it, vi, expect, describe, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import InventoriesView from './InventoriesView.tsx';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+vi.mock('src/api/session.ts', () => ({ useSession: () => ({ authUser: { username: 'me' } }) }));
+vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
+
+const web = {
+  id: 3,
+  name: 'Web servers',
+  description: '',
+  tgt: 'web*',
+  tgtType: 'glob',
+  shared: false,
+  owner: 'me',
+  editable: true,
+  used_by: 2,
+};
+
+const show = async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <InventoriesView />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByText('Web servers');
+};
+
+describe('InventoriesView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.get.mockResolvedValue({
+      data: [web, { ...web, id: 4, name: 'Foreign', owner: 'other', editable: false }],
+    });
+    mocks.put.mockResolvedValue({});
+  });
+
+  it('warns that jobs follow a change', async () => {
+    const user = userEvent.setup();
+    await show();
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Open in Run' })[0]).toHaveAttribute(
+      'href',
+      '/run?tgt=3&tgt_type=inventory&fun=test.ping'
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText(/2 saved jobs use this inventory/)).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Target' }), '.example');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith(
+        '/api/v1/inventories/3',
+        expect.objectContaining({ tgt: 'web*.example', tgtType: 'glob', shared: false })
+      )
+    );
+  });
+});

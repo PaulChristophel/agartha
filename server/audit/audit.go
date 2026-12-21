@@ -50,9 +50,13 @@ var actions = map[string]string{
 	"PUT /api/v1/playbooks/:id":     "playbook.update",
 	"DELETE /api/v1/playbooks/:id":  "playbook.delete",
 
-	"POST /api/v1/saved_jobs":       "saved_job.create",
-	"PUT /api/v1/saved_jobs/:id":    "saved_job.update",
-	"DELETE /api/v1/saved_jobs/:id": "saved_job.delete",
+	"POST /api/v1/saved_jobs":        "saved_job.create",
+	"PUT /api/v1/saved_jobs/:id":     "saved_job.update",
+	"DELETE /api/v1/saved_jobs/:id":  "saved_job.delete",
+	"POST /api/v1/inventories":       "inventory.create",
+	"PUT /api/v1/inventories/:id":    "inventory.update",
+	"DELETE /api/v1/inventories/:id": "inventory.delete",
+
 	// Filling in a survey runs nothing.
 	"POST /api/v1/saved_jobs/:id/resolve": "",
 

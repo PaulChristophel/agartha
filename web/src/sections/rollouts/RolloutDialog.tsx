@@ -16,12 +16,18 @@ import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import {
+  INVENTORY,
+  useInventories,
+  withInventoryName,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { hasTarget } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
-import { hasTarget, TARGET_TYPES } from '../run/command.ts';
+import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import {
   moved,
@@ -70,6 +76,8 @@ const StepFields: React.FC<StepFieldsProps> = ({
   const job = jobs.find(({ id }) => id === step.job_id);
   const questions = openQuestions(job, asked);
   const ownTarget = job?.playbook ?? (job && hasTarget(job.command.client) ? job.command : null);
+  const { data: inventories = [] } = useInventories();
+  const own = ownTarget && withInventoryName(ownTarget, inventories);
   return (
     <Paper variant="outlined" role="group" aria-label={`Step ${index + 1}`} sx={{ p: 2 }}>
       <Stack spacing={2}>
@@ -99,7 +107,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
               : job?.description || undefined
           }
           onChange={(event) =>
-            onChange({ job_id: Number(event.target.value), answers: {}, tgt: '' })
+            onChange({ job_id: Number(event.target.value), answers: {}, tgt: '', tgtType: 'glob' })
           }
         >
           {jobs.map(({ id, name }) => (
@@ -109,39 +117,19 @@ const StepFields: React.FC<StepFieldsProps> = ({
           ))}
         </TextField>
         {ownTarget && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              label="Other target (optional)"
-              placeholder={ownTarget.tgt}
-              value={step.tgt}
-              helperText={
-                step.tgt
-                  ? undefined
-                  : `Runs on ${ownTarget.tgtType === 'glob' ? '' : `${ownTarget.tgtType} `}${ownTarget.tgt}, as in the job.`
-              }
-              onChange={(event) => onChange({ tgt: event.target.value })}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { style: { fontFamily: 'monospace' } },
-              }}
-            />
-            {step.tgt && (
-              <TextField
-                select
-                label="Target type"
-                value={step.tgtType}
-                onChange={(event) => onChange({ tgtType: event.target.value })}
-                sx={{ minWidth: 150 }}
-              >
-                {TARGET_TYPES.map((type) => (
-                  <MenuItem key={type} value={type}>
-                    {type}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-          </Stack>
+          <TargetFields
+            tgt={step.tgt}
+            tgtType={step.tgtType}
+            label="Other target (optional)"
+            typeLabel="Target type"
+            placeholder={own?.tgt}
+            helperText={
+              step.tgt
+                ? undefined
+                : `Runs on ${own?.tgtType === 'glob' ? '' : `${own?.tgtType} `}${own?.tgt}, as in the job.`
+            }
+            onChange={onChange}
+          />
         )}
         {questions.length > 0 && (
           <SurveyFields
@@ -224,6 +212,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     const open = openQuestions(jobOf(step), asked);
     return (
       jobOf(step) !== undefined &&
+      (step.tgtType !== INVENTORY || step.tgt !== '') &&
       waitValid(step) &&
       limitValid(step) &&
       missingAnswer(open, { ...initialAnswers(open), ...step.answers }) === null

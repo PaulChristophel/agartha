@@ -36,6 +36,7 @@ const CATEGORIES: [string, string][] = [
   ['key', 'Minion keys'],
   ['playbook', 'Playbooks'],
   ['saved_job', 'Saved jobs'],
+  ['inventory', 'Inventories'],
   ['rollout', 'Rollouts'],
   ['schedule', 'Schedules'],
   ['notification', 'Notifications'],

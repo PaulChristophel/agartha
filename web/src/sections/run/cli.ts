@@ -11,6 +11,7 @@ import {
 } from './command.ts';
 
 const TARGET_OPTIONS: Record<string, string> = {
+  '--inventory': 'inventory',
   '-E': 'pcre',
   '--pcre': 'pcre',
   '-L': 'list',

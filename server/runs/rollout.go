@@ -66,6 +66,12 @@ func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, ste
 		if problem == "" && step.Tgt != "" && job.Playbook == nil && !targeted(job.Job) {
 			problem = noTarget(job.Name)
 		}
+		if problem == "" && step.Tgt != "" {
+			target := model.JobCommand{Client: "local", Tgt: step.Tgt, TgtType: step.TgtType}
+			if problem, err = CheckTarget(ctx, database, user, target, nil, false); err != nil {
+				return "", err
+			}
+		}
 		if problem != "" {
 			return fmt.Sprintf("Step %d: %s", i+1, problem), nil
 		}
@@ -164,13 +170,17 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 		if strings.TrimSpace(command.Fun) == "" || (targeted(command) && strings.TrimSpace(prepared.Command.Tgt) == "") {
 			return prepared, job.Name + ": The command needs a function and a target.", nil
 		}
-		return prepared, "", nil
+		problem, err := ResolveTarget(ctx, database, user, &prepared.Command, nil, unattended)
+		return prepared, problem, err
 	}
 	if step.Tgt != "" {
 		playbook.Tgt, playbook.TgtType = step.Tgt, step.TgtType
 	}
 	if problem := ValidatePlaybook(*playbook); problem != "" {
 		return prepared, job.Name + ": " + problem, nil
+	}
+	if problem, err := ResolveTarget(ctx, database, user, &prepared.Command, playbook, unattended); err != nil || problem != "" {
+		return prepared, problem, err
 	}
 	stored, err := playbooks.Load(ctx, database, user, playbook.PlaybookID, playbook.Version)
 	if err != nil {

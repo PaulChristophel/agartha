@@ -220,6 +220,15 @@ func (s *Service) runSchedule(run model.JobRun) {
 		s.finish(run, model.RunFailed, "The answers of the schedule don't fit the survey of the job any more: "+problem)
 		return
 	}
+	problem, err = ResolveTarget(s.work, s.database, schedule.User, &command, playbook, true)
+	if err != nil {
+		s.report("load the inventory of a schedule", err)
+		problem = "The inventory can't be loaded."
+	}
+	if problem != "" {
+		s.finish(run, model.RunFailed, problem)
+		return
+	}
 	job := Job{Name: schedule.Job.Name, Command: command, Playbook: playbook}
 	summary, payload := job.Name, map[string]any(nil)
 	if job.Playbook == nil {

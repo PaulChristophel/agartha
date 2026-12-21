@@ -19,7 +19,7 @@ import (
 
 const maxPerPage = 100
 
-var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "rollout", "schedule", "notification", "token", "credential", "cache", "other"}
+var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "inventory", "rollout", "schedule", "notification", "token", "credential", "cache", "other"}
 
 // Entry is an audit entry as the API returns it.
 type Entry struct {
@@ -59,7 +59,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 //	@Tags			AuditLog
 //	@Produce		json
 //	@Param			search		query		string	false	"Text in the username, the summary or the address"
-//	@Param			category	query		string	false	"Kind of action"	Enums(auth, salt, key, playbook, saved_job, rollout, schedule, notification, token, credential, cache, other)
+//	@Param			category	query		string	false	"Kind of action"	Enums(auth, salt, key, playbook, saved_job, inventory, rollout, schedule, notification, token, credential, cache, other)
 //	@Param			failed		query		bool	false	"Only failed requests"
 //	@Param			since		query		string	false	"Earliest time in RFC 3339 format"
 //	@Param			until		query		string	false	"Latest time in RFC 3339 format"

@@ -92,6 +92,15 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
+### Inventories
+
+An inventory is a target with a name, such as `web*` or a list of minions. Create them on the Inventories page, and choose **inventory** as the target type on the Run page, in playbook runs and in the steps of rollouts. On the command line of a saved job, write `salt --inventory 'Web servers' state.apply`.
+
+- Jobs that use an inventory follow its changes. A rollout that already started keeps the targets it started with.
+- Inventories grant no access. Salt's permissions still decide who can run what where.
+- Shared inventories can be used by everyone and changed by their owner. Scheduled jobs may only use the owner's own ones, because someone else could otherwise choose where they run.
+- Jobs whose inventory was deleted don't run.
+
 ### Rollouts
 
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.

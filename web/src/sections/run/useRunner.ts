@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 
+import { resolveInventory } from 'src/hooks/inventories/useInventories.ts';
+
 import { handleRun } from './handleRun.ts';
 import { formatCommandLine } from './cli.ts';
 import type { RunCommand } from './command.ts';
@@ -10,7 +12,8 @@ export function useRunner() {
   const [results, setResults] = useState<RunResult[]>([]);
   const nextId = useRef(0);
 
-  const run = async (command: RunCommand) => {
+  const run = async (given: RunCommand) => {
+    let command = given;
     nextId.current += 1;
     const id = nextId.current;
     const entry: RunResult = {
@@ -24,6 +27,7 @@ export function useRunner() {
 
     let outcome: Partial<RunResult>;
     try {
+      command = await resolveInventory(given);
       const { failed, ...done } = await handleRun(command);
       // The same command, on just the minions where it failed.
       const retry =
@@ -31,6 +35,8 @@ export function useRunner() {
           ? { ...command, tgt: failed.join(','), tgtType: 'list', retryOf: failed.length }
           : undefined;
       outcome = { status: 'success', ...done, retry };
+      // Shows where it ran, instead of the ID of an inventory.
+      if (command !== given) outcome.command = formatCommandLine(command);
     } catch (error) {
       outcome = {
         status: 'error',

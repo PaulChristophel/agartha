@@ -2,6 +2,7 @@ import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import RunView from './RunView.tsx';
 
@@ -15,9 +16,11 @@ vi.mock('src/api/client.ts', () => ({
 const renderAt = async (search: string) => {
   window.history.replaceState({}, '', `/run${search}`);
   render(
-    <MemoryRouter>
-      <RunView />
-    </MemoryRouter>
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <RunView />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   await screen.findByLabelText('Function');
 };
@@ -26,7 +29,14 @@ const sentPayload = () => mocks.post.mock.calls[0][1][0];
 
 describe('RunView', () => {
   beforeEach(() => {
-    mocks.get.mockResolvedValue({ data: { results: [] } });
+    mocks.get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data:
+          url === '/api/v1/inventories'
+            ? [{ id: 3, name: 'Web', tgt: 'web*', tgtType: 'glob' }]
+            : { results: [] },
+      })
+    );
     mocks.post.mockResolvedValue({ data: { return: [{ alpha: true }] } });
   });
 
@@ -42,6 +52,15 @@ describe('RunView', () => {
     await user.click(screen.getByRole('button', { name: 'Run' }));
     expect(sentPayload()).toMatchObject({ client: 'local_batch', batch: '10%', tgt: '*' });
     await waitFor(() => expect(window.location.search).toContain('async=true&batch=10%25'));
+  });
+
+  it('runs on a saved inventory', async () => {
+    const user = userEvent.setup();
+    await renderAt('?tgt=3&tgt_type=inventory&fun=test.ping');
+    expect(await screen.findByText('glob: web*')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText(/salt 'web\*' test.ping/)).toBeVisible();
+    expect(sentPayload()).toMatchObject({ tgt: 'web*', tgt_type: 'glob' });
   });
 
   it('links an asynchronous submission to its job details', async () => {

@@ -17,6 +17,12 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import type { PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSaveJob, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import {
+  INVENTORY,
+  findInventory,
+  useInventories,
+  withInventoryName,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -43,7 +49,9 @@ interface SaveJobDialogProps {
 const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClose, ...props }) => {
   const playbook = props.playbook ?? job?.playbook;
   const original = props.command ?? job?.command;
-  const originalLine = original && !playbook ? formatCommandLine(original) : '';
+  const { data: inventories = [] } = useInventories();
+  const originalLine =
+    original && !playbook ? formatCommandLine(withInventoryName(original, inventories)) : '';
   const username = useSession().authUser?.username;
   const { data: playbooks = [] } = usePlaybooks(Boolean(playbook));
   const stored = playbooks.find(({ id }) => id === playbook?.playbook_id);
@@ -51,7 +59,8 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   const mayFollow = stored?.owner === username;
   const [name, setName] = useState(job ? `${job.name}${copy ? ' copy' : ''}` : '');
   const [description, setDescription] = useState(job?.description ?? '');
-  const [line, setLine] = useState(originalLine);
+  const [changedLine, setLine] = useState<string | null>(null);
+  const line = changedLine ?? originalLine;
   const [shared, setShared] = useState((!copy && job?.shared) ?? false);
   const [latest, setLatest] = useState(
     job?.playbook ? job.playbook.version === 0 : playbook?.version === 0
@@ -60,6 +69,9 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const saveJob = useSaveJob();
+  const target = playbook ?? original;
+  const hidden =
+    target?.tgtType === INVENTORY && findInventory(inventories, target.tgt)?.shared === false;
   const fixed = playbook?.version || stored?.version || 0;
 
   const submit = (event: React.SyntheticEvent) => {
@@ -72,6 +84,14 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
       } catch (error) {
         setLineError(errorMessage(error));
         return;
+      }
+      if (parsed !== original && parsed.tgtType === INVENTORY) {
+        const found = findInventory(inventories, parsed.tgt);
+        if (!found) {
+          setLineError(`There is no inventory ${parsed.tgt}.`);
+          return;
+        }
+        parsed = { ...parsed, tgt: String(found.id) };
       }
     }
     saveJob.mutate(
@@ -146,7 +166,10 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 placeholder="salt '*' state.apply"
                 value={line}
                 error={lineError !== ''}
-                helperText={lineError || 'Written as on the command line.'}
+                helperText={
+                  lineError ||
+                  'Written as on the command line. Use --inventory with its name for a saved inventory.'
+                }
                 onChange={(event) => {
                   setLineError('');
                   setLine(event.target.value);
@@ -192,6 +215,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 Everyone with Salt access will see the whole job, so leave out passwords. Only you
                 and superusers can change it.
                 {stored && !stored.shared && ' To run it, others also need to see the playbook.'}
+                {hidden && ' To run it, others also need the inventory to be shared.'}
               </Alert>
             )}
             {saveJob.error && <Alert severity="error">{errorMessage(saveJob.error)}</Alert>}
