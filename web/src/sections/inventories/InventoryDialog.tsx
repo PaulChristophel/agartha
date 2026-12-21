@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 
+import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -11,12 +13,19 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import type { Sharing } from 'src/hooks/teams/useTeams.ts';
-import { type Inventory, useSaveInventory } from 'src/hooks/inventories/useInventories.ts';
+import {
+  type Inventory,
+  type MinionGroup,
+  useSaveInventory,
+} from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import TargetFields from './TargetFields.tsx';
+import VariablesField from './VariablesField.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import MinionGroupDialog from './MinionGroupDialog.tsx';
+import { readVariables, variablesText } from './variables.ts';
 
 interface InventoryDialogProps {
   /** An existing inventory to change. */
@@ -37,6 +46,11 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
     shared: (!copy && inventory?.shared) ?? false,
     teams: (!copy && inventory?.teams) || [],
   });
+  const [text, setText] = useState(variablesText(inventory?.ansible?.variables));
+  const [groups, setGroups] = useState<MinionGroup[]>(inventory?.ansible?.groups ?? []);
+  // The place of the group to change, or that of a new one.
+  const [editing, setEditing] = useState<number | null>(null);
+  const { variables, error } = readVariables(text);
   const save = useSaveInventory();
   const changes = !copy && inventory && inventory.used_by > 0;
 
@@ -45,7 +59,7 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
     save.mutate(
       {
         id: copy ? undefined : inventory?.id,
-        input: { name, description, ...target, ...sharing },
+        input: { name, description, ...target, ansible: { variables, groups }, ...sharing },
       },
       { onSuccess: onClose }
     );
@@ -76,6 +90,26 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
               onChange={(event) => setDescription(event.target.value)}
             />
             <TargetFields {...target} inventories={false} onChange={setTarget} />
+            <Box>
+              <Typography variant="subtitle2">Ansible groups</Typography>
+              <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+                Playbooks that run on this inventory find its minions in these groups.
+              </Typography>
+              <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
+                {groups.map((group, index) => (
+                  <Chip
+                    key={group.name}
+                    label={`${group.name}: ${group.minions?.join(', ') || 'all minions'}`}
+                    onClick={() => setEditing(index)}
+                    onDelete={() => setGroups(groups.filter((other) => other !== group))}
+                  />
+                ))}
+                <Button size="small" onClick={() => setEditing(groups.length)}>
+                  Add group
+                </Button>
+              </Stack>
+            </Box>
+            <VariablesField label="Ansible variables" value={text} onChange={setText} />
             <SharingFields
               value={sharing}
               disabled={!copy && inventory?.manageable === false}
@@ -89,8 +123,9 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
             )}
             {!copy && inventory?.edited_by && (
               <Alert severity="warning">
-                {inventory.edited_by} changed the target. Schedules, webhooks and API tokens can use
-                it again once the owner has checked and saved it.
+                {inventory.edited_by} changed the target, the variables or the groups. Schedules,
+                webhooks and API tokens can use the inventory again once the owner has checked and
+                saved it.
               </Alert>
             )}
             {changes && (
@@ -108,12 +143,23 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
           <Button
             type="submit"
             variant="contained"
-            disabled={!name.trim() || !target.tgt.trim() || save.isPending}
+            disabled={!name.trim() || !target.tgt.trim() || Boolean(error) || save.isPending}
           >
             Save
           </Button>
         </DialogActions>
       </form>
+      {editing !== null && (
+        <MinionGroupDialog
+          group={groups[editing]}
+          taken={groups.filter((_, index) => index !== editing).map((group) => group.name)}
+          onSave={(group) => {
+            setGroups([...groups.slice(0, editing), group, ...groups.slice(editing + 1)]);
+            setEditing(null);
+          }}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Dialog>
   );
 };

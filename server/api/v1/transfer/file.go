@@ -34,6 +34,8 @@ type Inventory struct {
 	TgtType     string `json:"tgtType"`
 	// Devices are set for the target type devices. The target is then the runner.
 	Devices *model.DeviceList `json:"devices,omitempty"`
+	// Ansible holds the variables and groups of minions.
+	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
 }
 
 // Playbook is one version of a playbook: either a single file, or a project with an entry. A file can

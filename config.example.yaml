@@ -74,8 +74,8 @@ salt:
   external_url: https://salt.example.com
   insecure: false
 playbooks:
-  # Hosts that the server may download Ansible playbooks from over HTTPS. Redirects must stay within
-  # the list. Set to [] to turn the import off.
+  # Hosts that the server may read Ansible playbooks and Git repositories from over HTTPS. Add your
+  # own Git server here. Redirects must stay within the list. Set to [] to turn the import off.
   import_hosts:
     - github.com
     - gist.github.com
@@ -83,6 +83,9 @@ playbooks:
     - gist.githubusercontent.com
     - codeload.github.com
     - gitlab.com
+  # How often to look for new commits in the Git repositories that playbooks follow automatically, at
+  # least 1m. Set to 0 to only do so by hand.
+  sync_interval: 15m
 api_tokens:
   # The longest that an API token lasts, in days. Tokens older than that stop working, even if they
   # were created while the limit was higher. 0 allows tokens that never expire.

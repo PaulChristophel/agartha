@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/credentials"
+	"github.com/PaulChristophel/agartha/server/devices"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 )
@@ -97,7 +99,7 @@ func shellOptions(stdin []byte) map[string]any {
 }
 
 // masterInventory is JSON, which Ansible reads as YAML.
-func masterInventory(minions, groups []string) map[string]any {
+func masterInventory(minions, groups []string, ansible *model.InventoryAnsible) map[string]any {
 	hosts := make(map[string]any, len(minions))
 	for _, id := range minions {
 		hosts[id] = map[string]any{}
@@ -106,11 +108,37 @@ func masterInventory(minions, groups []string) map[string]any {
 	for _, name := range groups {
 		children[name] = map[string]any{"hosts": hosts}
 	}
+	variables := map[string]any{}
+	if ansible != nil {
+		maps.Copy(variables, ansible.Variables)
+		for _, group := range ansible.Groups {
+			addGroup(children, group, minions, hosts)
+		}
+	}
+	variables["ansible_connection"] = "community.general.saltstack"
 	return map[string]any{"all": map[string]any{
 		"hosts":    hosts,
-		"vars":     map[string]any{"ansible_connection": "community.general.saltstack"},
+		"vars":     variables,
 		"children": children,
 	}}
+}
+
+// addGroup adds a group of an inventory, or its variables if all hosts are in the group already.
+func addGroup(children map[string]any, group model.MinionGroup, minions []string, hosts map[string]any) {
+	members := hosts
+	if _, chosen := children[group.Name]; !chosen {
+		members = map[string]any{}
+		for _, id := range minions {
+			if devices.Holds(group, id) {
+				members[id] = map[string]any{}
+			}
+		}
+	}
+	added := map[string]any{"hosts": members}
+	if len(group.Variables) > 0 {
+		added["vars"] = group.Variables
+	}
+	children[group.Name] = added
 }
 
 // startOnMaster runs a playbook on the Salt master, from where Ansible reaches the minions through
@@ -135,7 +163,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		return launch{problems: problems}, nil
 	}
 
-	input := programInput(playbook, job, masterInventory(minions, sortedGroups(job.Groups)))
+	input := programInput(playbook, job, masterInventory(minions, sortedGroups(job.Groups), job.Inventory))
 	// The run takes the credentials from the database and deletes them, so no job holds them.
 	input["credentials"], input["user"] = nil, bundle.User
 	delivery := ""

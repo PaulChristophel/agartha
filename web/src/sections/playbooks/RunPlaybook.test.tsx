@@ -113,6 +113,24 @@ describe('RunPlaybook', () => {
     });
   });
 
+  it('leaves the groups of the inventory to the inventory', async () => {
+    mocks.inventories = [
+      {
+        id: 4,
+        name: 'Web',
+        tgt: 'web*',
+        tgtType: 'glob',
+        ansible: { variables: { port: 80 }, groups: [{ name: 'web', minions: ['web1'] }] },
+      },
+    ];
+    show({
+      playbook: { place: 'minions', tgt: '4', tgtType: 'inventory', groups: ['web', 'blue'] },
+    } as unknown as SavedJob);
+    expect(screen.getByText(/sets the groups web and the variables port/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[0][0].playbook.groups).toEqual(['blue']);
+  });
+
   it('fills in a saved run', async () => {
     mocks.access = { master_commands: true };
     const saved = {

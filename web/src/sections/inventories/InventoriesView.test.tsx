@@ -86,4 +86,28 @@ describe('InventoriesView', () => {
       )
     );
   });
+
+  it('gives minions Ansible groups', async () => {
+    const user = userEvent.setup();
+    await show();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Add group' }));
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'front');
+    await user.type(screen.getByRole('textbox', { name: 'Minions' }), 'web1, web2*');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('front: web1, web2*')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith(
+        '/api/v1/inventories/3',
+        expect.objectContaining({
+          ansible: {
+            variables: {},
+            groups: [{ name: 'front', minions: ['web1', 'web2*'], variables: {} }],
+          },
+        })
+      )
+    );
+  });
 });

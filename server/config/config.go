@@ -109,7 +109,8 @@ func NewConfig() *Config {
 			UsernameClaim: "preferred_username",
 		},
 		Playbooks: PlaybookOptions{
-			ImportHosts: []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
+			ImportHosts:  []string{"github.com", "gist.github.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "codeload.github.com", "gitlab.com"},
+			SyncInterval: 15 * time.Minute,
 		},
 		Notifications: NotificationOptions{
 			Email:    EmailOptions{Security: EmailStartTLS},
@@ -180,6 +181,9 @@ func (c Config) ValidateForServe() error {
 	}
 
 	if err := c.Notifications.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Playbooks.validate(); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.APITokens.validate(); err != nil {

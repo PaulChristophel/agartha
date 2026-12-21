@@ -12,6 +12,7 @@ func migrateAgarthaTables() error {
 		&agartha.JobTemplate{},
 		&agartha.Inventory{},
 		&agartha.Playbook{},
+		&agartha.PlaybookSource{},
 		&agartha.PlaybookVersion{},
 		&agartha.UserSettings{},
 		&agartha.JobSchedule{},

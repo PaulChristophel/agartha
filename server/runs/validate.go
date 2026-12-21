@@ -38,8 +38,10 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 		return "A playbook is required."
 	case job.Version < 0:
 		return "The version must be a number, or 0 for the latest."
-	case job.Devices != nil:
-		return "Devices come from an inventory."
+	case job.Devices != nil || job.Inventory != nil:
+		return "Devices and the variables of minions come from an inventory."
+	case job.Place == model.OnRunner && job.InventoryID != 0:
+		return "A run from a runner takes everything from the inventory that is its target."
 	case !slices.Contains([]string{model.OnMinions, model.OnMaster, model.OnRunner}, job.Place):
 		return "The place must be minions, master or runner."
 	case job.Place == model.OnRunner && job.TgtType != model.TargetInventory:

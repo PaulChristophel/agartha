@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +76,7 @@ func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, ste
 		if problem == "" && step.Tgt != "" {
 			target := model.JobCommand{Client: "local", Tgt: step.Tgt, TgtType: step.TgtType}
 			if job.Playbook != nil {
-				job.Playbook.Tgt, job.Playbook.TgtType = step.Tgt, step.TgtType
+				retarget(job.Playbook, step)
 			}
 			if problem, err = CheckTarget(ctx, database, user, target, job.Playbook, ByHand); err != nil {
 				return "", err
@@ -90,6 +91,17 @@ func CheckSteps(ctx context.Context, database *gorm.DB, user model.AuthUser, ste
 
 func targeted(command model.JobCommand) bool {
 	return command.Client == "local" || command.Client == "ssh"
+}
+
+// retarget moves a playbook to the target of a step. It keeps the variables and groups of its inventory,
+// so that a rollout can start with a part of that.
+func retarget(playbook *model.PlaybookJob, step model.RolloutStep) {
+	if playbook.TgtType == model.TargetInventory && step.TgtType != model.TargetInventory && playbook.Place != model.OnRunner {
+		if id, err := strconv.ParseUint(playbook.Tgt, 10, 63); err == nil {
+			playbook.InventoryID = uint(id)
+		}
+	}
+	playbook.Tgt, playbook.TgtType = step.Tgt, step.TgtType
 }
 
 func noTarget(name string) string {
@@ -183,7 +195,7 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, st
 		return prepared, problem, err
 	}
 	if step.Tgt != "" {
-		playbook.Tgt, playbook.TgtType = step.Tgt, step.TgtType
+		retarget(playbook, step)
 	}
 	if problem := ValidatePlaybook(*playbook); problem != "" {
 		return prepared, job.Name + ": " + problem, nil

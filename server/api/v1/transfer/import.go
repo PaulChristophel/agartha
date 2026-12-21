@@ -132,7 +132,7 @@ func (i *importer) action(equal bool) string {
 }
 
 func (i *importer) storeInventory(item Inventory) (uint, string, error) {
-	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices}
+	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices, Ansible: item.Ansible}
 	if message := input.Validate(); message != "" {
 		return 0, "", problem(message)
 	}
@@ -142,7 +142,7 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	}
 	next := stored
 	next.Name, next.Description, next.Tgt, next.TgtType = input.Name, input.Description, input.Tgt, input.TgtType
-	next.Devices = input.Devices
+	next.Devices, next.Ansible = input.Devices, input.Ansible
 	next.EditedByID = nil
 	if !found {
 		next.UserID = i.user.ID
@@ -151,7 +151,7 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	}
 	action := i.action(same(inventoryOf(stored), inventoryOf(next)))
 	if action == updated {
-		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
@@ -215,6 +215,14 @@ func (i *importer) storePlaybook(versions []Playbook) (uint, string, error) {
 			return 0, "", err
 		}
 	}
+	follows := false
+	if found {
+		var sources int64
+		if err := i.tx.Model(&model.PlaybookSource{}).Where("playbook_id = ?", stored.ID).Count(&sources).Error; err != nil {
+			return 0, "", err
+		}
+		follows = sources > 0
+	}
 	numbers := map[int]int{}
 	equal := stored.Description == last.Description
 	for n, input := range inputs {
@@ -236,6 +244,9 @@ func (i *importer) storePlaybook(versions []Playbook) (uint, string, error) {
 		equal = false
 		if found && !i.update {
 			continue
+		}
+		if follows {
+			return 0, "", problem("Yours follows a Git repository, so change it there or stop following it first.")
 		}
 		stored.Version++
 		numbers[versions[n].Version] = stored.Version

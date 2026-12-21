@@ -44,7 +44,7 @@ const ImportDialog: React.FC<ImportDialogProps> = ({ onImport, onClose }) => {
             fullWidth
             label="Address"
             placeholder="https://github.com/owner/repository"
-            helperText="A public repository, a folder in one, or a single playbook file, on GitHub or GitLab. Nothing is stored until you save."
+            helperText="A public repository, a folder in one, or a single playbook file, on GitHub or GitLab. Nothing is stored until you save. To get later changes too, follow the repository instead."
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             sx={{ my: 1 }}

@@ -127,7 +127,17 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const forksValid = forkText === '' || (/^\d+$/.test(forkText) && forks > 0 && forks <= MAX_FORKS);
   const groupsValid =
     groups.every((name) => GROUP.test(name)) && groups.join('+').length <= MAX_GROUPS_LENGTH;
-  const leftOut = playbook.groups.filter((name) => !groups.includes(name));
+  // The inventory knows better which minions belong to its groups.
+  const ansible =
+    !onRunner && tgtType === INVENTORY
+      ? inventories.find(({ id }) => String(id) === tgt)?.ansible
+      : undefined;
+  const inventoryGroups = ansible?.groups?.map(({ name }) => name) ?? [];
+  const inventoryVariables = Object.keys(ansible?.variables ?? {});
+  const chosenGroups = groups.filter((name) => !inventoryGroups.includes(name));
+  const leftOut = playbook.groups.filter(
+    (name) => !groups.includes(name) && !inventoryGroups.includes(name)
+  );
   const ready =
     !disabled &&
     (onRunner || (groupsValid && !groupText.trim())) &&
@@ -143,7 +153,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     place: (onMaster && 'master') || (onRunner && 'runner') || 'minions',
     tgt: tgt.trim(),
     tgtType,
-    groups: onRunner ? [] : groups,
+    groups: onRunner ? [] : chosenGroups,
     variables,
     tags,
     skipTags,
@@ -273,12 +283,24 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
       {!central && (
         <CapableMinions key={`${tgtType} ${tgt.trim()}`} tgt={tgt.trim()} tgtType={tgtType} />
       )}
+      {(inventoryGroups.length > 0 || inventoryVariables.length > 0) && (
+        <Alert severity="info">
+          The inventory sets{' '}
+          {[
+            inventoryGroups.length > 0 && `the groups ${inventoryGroups.join(', ')}`,
+            inventoryVariables.length > 0 && `the variables ${inventoryVariables.join(', ')}`,
+          ]
+            .filter(Boolean)
+            .join(' and ')}
+          . Variables below win over those of the inventory.
+        </Alert>
+      )}
       {!onRunner && (
         <Autocomplete
           multiple
           freeSolo
-          options={playbook.groups}
-          value={groups}
+          options={playbook.groups.filter((name) => !inventoryGroups.includes(name))}
+          value={chosenGroups}
           inputValue={groupText}
           onInputChange={(_event, value) => setGroupText(value)}
           onChange={(_event, value) => setGroups(value.map((name) => name.trim()).filter(Boolean))}
@@ -360,7 +382,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           <Typography>
             This changes the {onRunner ? 'devices of' : `minions that match ${tgtType}`} “
             {withInventoryName(job, inventories).tgt}”{onRunner && limit && `, limited to ${limit}`}
-            {!onRunner && groups.length > 0 && `, as members of ${groups.join(', ')}`}.
+            {!onRunner && chosenGroups.length > 0 && `, as members of ${chosenGroups.join(', ')}`}.
           </Typography>
           {onMaster && (
             <Typography sx={{ mt: 2 }}>
