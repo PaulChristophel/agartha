@@ -11,10 +11,12 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
-/** What playbooks and device lists show of the repository that they follow. */
+/** What playbooks and device lists show of what they follow. */
 export interface FollowedSource {
   url: string;
   ref: string;
+  /** Set if it is an inventory plugin and no repository. */
+  plugin?: string;
   automatic: boolean;
   commit: string;
   error: string;
@@ -41,7 +43,7 @@ interface SourceStatusProps {
   onChange: () => void;
 }
 
-/** Shows the Git repository that something follows. */
+/** Shows the Git repository or the plugin that something follows. */
 const SourceStatus: React.FC<SourceStatusProps> = ({
   source,
   part,
@@ -60,14 +62,22 @@ const SourceStatus: React.FC<SourceStatusProps> = ({
   return (
     <Stack component={Paper} variant="outlined" spacing={1} sx={{ p: 2, mb: 1 }}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>
-        Follows <strong>{source.url}</strong>
+        Follows <strong>{source.plugin || source.url}</strong>
         {source.ref && `, ${source.ref}`}
         {part && `, ${part}`}
       </Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Commit <code>{source.commit.slice(0, 12)}</code>, checked {formatTime(source.checked_at)}.{' '}
-        {source.automatic ? effect : 'New commits only arrive when someone presses Sync now.'} Set
-        up by {source.user}. To change the contents, change them in Git.
+        {source.plugin ? (
+          'Checked '
+        ) : (
+          <>
+            Commit <code>{source.commit.slice(0, 12)}</code>, checked{' '}
+          </>
+        )}
+        {formatTime(source.checked_at)}.{' '}
+        {source.automatic ? effect : 'Changes only arrive when someone presses Sync now.'} Set up by{' '}
+        {source.user}. To change the contents, change them{' '}
+        {source.plugin ? 'where the plugin finds them' : 'in Git'}.
       </Typography>
       {problem && <Alert severity="error">The last sync failed: {problem}</Alert>}
       {editable && (
@@ -90,7 +100,7 @@ const SourceStatus: React.FC<SourceStatusProps> = ({
       )}
       {stopping && (
         <ConfirmDialog
-          title="Stop following the repository?"
+          title={source.plugin ? 'Stop following the plugin?' : 'Stop following the repository?'}
           action="Stop following"
           disabled={pending}
           onClose={() => setStopping(false)}

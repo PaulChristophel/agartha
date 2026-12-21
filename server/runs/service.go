@@ -106,11 +106,13 @@ type Job struct {
 	SavedJobID *uint
 	// Test is set instead of the others to find out whether a runner reaches its devices.
 	Test *DeviceTest
+	// Lookup is set instead of the others to run an inventory plugin on a runner.
+	Lookup *Lookup
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
 func (j Job) direct() bool {
-	return j.Playbook == nil && j.Test == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
+	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
 
 // session is a signed-in user with the permission that Salt itself can't check completely.
@@ -202,6 +204,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	if job.Test != nil {
 		// Like a playbook from here on, but not one that is stored.
 		return s.launchTest(ctx, user, *job.Test, signIn)
+	}
+	if job.Lookup != nil {
+		return s.launchLookup(ctx, user, *job.Lookup, signIn)
 	}
 	var playbook playbooks.Detail
 	if job.Playbook != nil {

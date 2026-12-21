@@ -39,15 +39,16 @@ type Follower struct {
 func (f *Follower) Minutes() int { return int(f.Every.Minutes()) }
 
 // Run hands what is due to update, until the context ends. T is a model with the columns automatic and
-// checked_at, and id names its primary key. Several servers can share a database.
-func Run[T any](ctx context.Context, f *Follower, column string, id func(T) uint, update func(context.Context, T)) {
-	if f.Every <= 0 || len(f.Client.Hosts) == 0 {
+// checked_at, and id names its primary key. The filter is a condition for what else to look at, and may
+// be empty. Several servers can share a database.
+func Run[T any](ctx context.Context, f *Follower, column, filter string, id func(T) uint, update func(context.Context, T)) {
+	if f.Every <= 0 {
 		return
 	}
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
 	for {
-		due, err := claim(ctx, f, column, id)
+		due, err := claim(ctx, f, column, filter, id)
 		if err != nil && ctx.Err() == nil {
 			f.Log.Error("Failed to look for repositories to read", zap.Error(err))
 		}
@@ -69,11 +70,15 @@ func Run[T any](ctx context.Context, f *Follower, column string, id func(T) uint
 }
 
 // claim takes what is due, so that no other server updates it too.
-func claim[T any](ctx context.Context, f *Follower, column string, id func(T) uint) ([]T, error) {
+func claim[T any](ctx context.Context, f *Follower, column, filter string, id func(T) uint) ([]T, error) {
 	var due []T
 	err := f.Database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("automatic AND checked_at <= ?", time.Now().Add(-f.Every)).Order("checked_at").Limit(atOnce).Find(&due).Error
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("automatic AND checked_at <= ?", time.Now().Add(-f.Every))
+		if filter != "" {
+			query = query.Where(filter)
+		}
+		err := query.Order("checked_at").Limit(atOnce).Find(&due).Error
 		if err != nil || len(due) == 0 {
 			return err
 		}

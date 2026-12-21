@@ -312,11 +312,11 @@ func addServerRoutes(router *gin.Engine) {
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
-	inventorySyncer = &inventories.Syncer{Follower: follower}
-	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
 	transfer.AddRoutes(saltOperational, db.DB)
 	notifier := notify.New(notifyOptions)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
+	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
+	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))

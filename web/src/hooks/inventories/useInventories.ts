@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { apiClient, isApiError } from 'src/api/client.ts';
 
 import type { Sharing } from '../teams/useTeams.ts';
 
@@ -73,8 +73,43 @@ export interface InventorySourceInput {
   automatic: boolean;
 }
 
-/** The Git repository that a device list follows. */
+/** An inventory plugin of Ansible, which a runner runs to find devices. */
+export interface PluginInput {
+  /** The YAML file that configures the plugin and names it. */
+  config: string;
+  runner: string;
+  /** Secret variables and tokens, which the plugin gets as environment variables. */
+  credentials: number[];
+  /** The names of the variables to keep, with wildcards. Empty keeps all. */
+  keep: string[];
+}
+
+export interface PluginSourceInput extends PluginInput {
+  automatic: boolean;
+  /** How often the server runs the plugin. */
+  minutes: number;
+  /** What the plugin found just now. */
+  devices: DeviceList;
+}
+
+/** What a plugin found. */
+export interface LookedUp {
+  devices: DeviceList;
+  warnings: string[];
+  /** The names of variables that held passwords. */
+  left_out: string[];
+  /** Whether the server looks for changes on its own at all. */
+  automatic: boolean;
+}
+
+/** What a device list follows: a Git repository or, if plugin is set, a plugin. */
 export interface InventorySource extends InventorySourceInput {
+  plugin: string;
+  config: string;
+  runner: string;
+  credentials: number[] | null;
+  keep: string[] | null;
+  minutes: number;
   commit: string;
   /** Why the last look failed, or empty. */
   error: string;
@@ -112,7 +147,7 @@ export interface Inventory extends InventoryInput {
   edited_by: string;
   /** How many devices it lists. The list of inventories leaves out the devices. */
   device_count?: number;
-  /** While it follows a repository, its devices can’t be edited. */
+  /** While it follows something, its devices can’t be edited. */
   source?: InventorySource | null;
   /** How many saved jobs of all users run on it. */
   used_by: number;
@@ -162,7 +197,32 @@ export const useLookUpInventory = () =>
     ) => (await apiClient.post<InventoryRepository>(`${URL}/git`, source)).data,
   });
 
-/** Changes what a device list follows: `sync` looks for new commits, and null stops following. */
+const pause = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 1_000);
+  });
+
+/** Runs an inventory plugin and waits for what it finds, without storing anything. */
+export const usePluginLookup = () =>
+  useMutation({
+    mutationFn: async (input: PluginInput): Promise<LookedUp> => {
+      const { id } = (await apiClient.post<{ id: number }>(`${URL}/lookup`, input)).data;
+      // The server gives up after some minutes, and answers with an error then.
+      for (;;) {
+        await pause();
+        try {
+          const { data } = await apiClient.get<LookedUp & { done: boolean }>(`${URL}/lookup/${id}`);
+          if (data.done) return data;
+        } catch (error) {
+          // The server can be briefly unavailable.
+          const status = isApiError(error) ? error.status : null;
+          if (status === null || status < 500) throw error;
+        }
+      }
+    },
+  });
+
+/** Changes what a device list follows: `sync` looks for changes, and null stops following. */
 export function useInventorySource() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -171,10 +231,14 @@ export function useInventorySource() {
       source,
     }: {
       id: number;
-      source: InventorySourceInput | 'sync' | null;
-    }) => {
+      source: InventorySourceInput | PluginSourceInput | 'sync' | null;
+      // The result of a plugin that takes long arrives later.
+    }): Promise<Inventory & { late?: boolean }> => {
       const url = `${URL}/${id}`;
-      if (source === 'sync') return (await apiClient.post<Inventory>(`${url}/sync`)).data;
+      if (source === 'sync') {
+        const { data, status } = await apiClient.post<Inventory>(`${url}/sync`);
+        return { ...data, late: status === 202 };
+      }
       if (!source) return (await apiClient.delete<Inventory>(`${url}/source`)).data;
       return (await apiClient.put<Inventory>(`${url}/source`, source)).data;
     },

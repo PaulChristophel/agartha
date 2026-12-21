@@ -1,15 +1,19 @@
 """Runs a playbook on the Salt master, or on a minion that is the runner of devices.
 
 The arguments are the ID of the run and the place, master or runner. The rest comes as
-JSON on stdin, so that no shell ever reads what users enter. It works in a temporary folder, because the disk of the master may not last.
+JSON on stdin, so that no shell ever reads what users enter. With "lookup" in it, the program runs an
+inventory plugin on the runner instead of a playbook. It works in a temporary folder, because the disk of the master may not last.
 """
 
 import base64
 import concurrent.futures
+import fnmatch
+import gzip
 import io
 import json
 import locale
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -23,6 +27,9 @@ PATIENCE = 15
 # How long a device may take to show its SSH keys, in seconds, and how many are asked at once.
 SCAN_TIME = 10
 SCANS = 32
+
+# How long an inventory plugin may take, in seconds.
+LOOKUP_TIME = 300
 
 ON_RUNNER = sys.argv[2:] == ["runner"]
 PLACE = "runner" if ON_RUNNER else "Salt master"
@@ -214,6 +221,97 @@ def scan(device):
     return sorted({" ".join(words[1:3]) for words in lines if len(words) > 2})
 
 
+class Late(Exception):
+    pass
+
+
+def ring(*_):
+    raise Late
+
+
+# Variables with passwords, which a list of devices never holds.
+PASSWORD = re.compile(r"ansible_(\w+_)?(pass|password|passphrase|private_key)")
+
+
+def plain(value):
+    """Unpacks texts that Ansible marks as no templates. Agartha refuses templates instead."""
+    if isinstance(value, dict):
+        if set(value) == {"__ansible_unsafe"}:
+            return value["__ansible_unsafe"]
+        return {name: plain(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [plain(item) for item in value]
+    return value
+
+
+def look_up(lookup, secrets):
+    """Prints the inventory that a plugin makes, without passwords."""
+    hidden = []
+    if "variables.json" in secrets:
+        with open(secrets["variables.json"], encoding="utf-8") as file:
+            for name, value in json.load(file).items():
+                text = value if isinstance(value, str) else json.dumps(value)
+                os.environ[name] = text
+                if len(text) >= 6:
+                    hidden.append(text)
+    path = os.path.join(base, os.path.basename(lookup["file"]))
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(lookup["config"])
+    os.environ.update(
+        ANSIBLE_INVENTORY_ENABLED="auto",
+        ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED="1",
+        ANSIBLE_DEPRECATION_WARNINGS="0",
+    )
+    signal.signal(signal.SIGALRM, ring)
+    signal.alarm(LOOKUP_TIME)
+    try:
+        with open(os.path.join(base, "errors"), "w+", encoding="utf-8", errors="replace") as errors:
+            status, output = run(
+                ["ansible-inventory", "--inventory", path, "--list", "--export"],
+                stdout=subprocess.PIPE,
+                stderr=errors,
+                encoding="utf-8",
+            )
+            signal.alarm(0)
+            errors.seek(0)
+            message = errors.read()
+    except Late:
+        end_current()
+        fail("The inventory plugin took longer than " + str(LOOKUP_TIME // 60) + " minutes.")
+    if status:
+        # The first line that names the plugin says it all. The rest repeats it.
+        cause = re.search("Failed to parse inventory with .auto. plugin: (.+)", message)
+        message = cause.group(1) if cause else message.strip()[-2000:]
+        for text in hidden:
+            message = message.replace(text, "***")
+        fail(message.replace(path, "the configuration"))
+    left_out = set()
+
+    def pick(variables):
+        kept = {}
+        for name, value in variables.items():
+            value = plain(value)
+            if value and PASSWORD.fullmatch(name):
+                left_out.add(name)
+                continue
+            if any(text in json.dumps(value, ensure_ascii=False) for text in hidden):
+                left_out.add(name)
+                continue
+            if name.startswith("ansible_") or any(fnmatch.fnmatchcase(name, item) for item in lookup["keep"]):
+                kept[name] = value
+        return kept
+
+    found = json.loads(output)
+    hosts = found.pop("_meta", {}).get("hostvars", {})
+    for group in found.values():
+        if "vars" in group:
+            group["vars"] = pick(group["vars"])
+    found["_meta"] = {"hostvars": {name: pick(variables) for name, variables in hosts.items()}}
+    # Large inventories would be too large for an event of Salt otherwise.
+    packed = gzip.compress(json.dumps(found).encode())
+    json.dump({"inventory": base64.b64encode(packed).decode(), "left_out": sorted(left_out)}, sys.stdout)
+
+
 job = json.load(sys.stdin.buffer)
 os.umask(0o077)
 base = os.path.join(tempfile.gettempdir(), "agartha-" + sys.argv[1])
@@ -261,6 +359,9 @@ try:
         ANSIBLE_NOCOLOR="1",
         ANSIBLE_RETRY_FILES_ENABLED="0",
     )
+    if job.get("lookup"):
+        look_up(job["lookup"], secrets)
+        sys.exit(0)
     if ON_RUNNER:
         found = ssh_devices(os.path.join(base, "inventory.json"))
         if job.get("users_differ") and NO_USER:

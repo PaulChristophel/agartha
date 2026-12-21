@@ -78,6 +78,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, syncer *Syncer) {
 	rg.POST("/inventories", h.create)
 	rg.POST("/inventories/parse", h.parse)
 	rg.POST("/inventories/git", h.look)
+	rg.POST("/inventories/lookup", h.startLookup)
+	rg.GET("/inventories/lookup/:lookup", h.readLookup)
 	rg.PUT("/inventories/:id/source", h.setSource)
 	rg.DELETE("/inventories/:id/source", h.removeSource)
 	rg.POST("/inventories/:id/sync", h.syncSource)
@@ -311,7 +313,7 @@ func (h handler) update(c *gin.Context) {
 		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
 	})
 	if errors.Is(err, ErrFollows) {
-		httputil.NewError(c, http.StatusBadRequest, "The devices come from a Git repository, so change them there. If they just changed, reload the page.")
+		httputil.NewError(c, http.StatusBadRequest, "The devices come from what the inventory follows, so change them there. If they just changed, reload the page.")
 		return
 	}
 	if err != nil {

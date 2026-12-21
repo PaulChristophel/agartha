@@ -139,7 +139,26 @@ Good to know:
   - Agartha reads the inventory file and the folders `group_vars` and `host_vars` next to it. It leaves out passwords and what Ansible Vault encrypted, and doesn't run inventory scripts or plugins.
   - The devices can only be changed in Git then. The runner, the trusted SSH keys and the sharing stay in Agartha. A device keeps its trusted keys unless its address changes, and new ones have to be trusted before playbooks can use them.
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
+- An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+
+### Filling device lists from another system
+
+**Fill from another system…** on the page of a device list runs an [inventory plugin](https://docs.ansible.com/ansible/latest/plugins/inventory.html) of Ansible, as Tower does for its dynamic inventories. There are plugins for NetBox, VMware, Proxmox, Amazon, Azure, Google Cloud, Foreman and many more, and one that scans a network with nmap.
+
+1. The plugin runs on a runner, not in Agartha, so only the runner needs access to the other system. It also needs the plugin and the Python packages that the plugin names in its documentation. The Ansible package that Agartha installs has the common plugins, but not all of their Python packages.
+2. Start with an example, or paste the configuration that you use with Ansible or Tower. It is YAML and names the plugin.
+3. Put secrets in a credential of the kind **Secret variables**, named like the environment variables that the plugin reads, such as `NETBOX_TOKEN` or `VMWARE_PASSWORD`. Everyone who can use the list sees the configuration, so Agartha refuses passwords and tokens in it.
+4. **Look up** shows what the plugin finds. **Follow** stores it, and Agartha runs the plugin again as often as you choose, but not more often than `playbooks.sync_interval`.
+
+Good to know:
+
+- Agartha runs the plugin with the Salt permissions and credentials of whoever set it up. They need Salt's permission for `test.ping` and `cmd.run_all` on the runner, and with credentials also for `saltutil.refresh_pillar`, `state.single` and `file.remove`.
+- The devices can only be changed in the other system then. A device keeps its trusted SSH keys unless its address changes, and new ones have to be trusted before playbooks can use them.
+- A list never becomes empty: if the plugin fails or finds nothing, the devices stay, and the page of the list shows why.
+- Passwords are left out, and so are values with `{{` or `{%`. Ansible would run those as templates on the runner, and anyone who can write a comment in the other system could have written them.
+- A list holds at most 2000 devices and 1 MB. **Variables to keep** leaves out what playbooks don't need.
+- Whoever can change entries in the other system decides which devices playbooks run on, also scheduled ones.
 
 ### Options of playbook runs
 

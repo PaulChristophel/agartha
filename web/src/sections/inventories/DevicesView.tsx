@@ -31,7 +31,9 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { every } from './plugins.ts';
 import GroupDialog from './GroupDialog.tsx';
+import PluginDialog from './PluginDialog.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
 import { merge, groupsOf } from './deviceList.ts';
@@ -63,11 +65,11 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
   const [group, setGroup] = useState<DeviceGroup | null>(null);
   const [importing, setImporting] = useState(false);
   const save = useSaveInventory();
-  const [following, setFollowing] = useState(false);
+  const [following, setFollowing] = useState<'git' | 'plugin' | null>(null);
   const follow = useInventorySource();
   const editable = stored?.editable ?? true;
   const source = stored?.source;
-  // The devices themselves are changed in Git then.
+  // The devices themselves are changed where they come from then.
   const listEditable = editable && !source;
 
   // Wraps the setters, so that every change can be saved.
@@ -108,6 +110,23 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
         },
       }
     );
+
+  const followed = {
+    inventory: stored,
+    draft: {
+      name,
+      description,
+      tgt: runner.trim(),
+      tgtType: DEVICES,
+      devices: list,
+      ...sharing,
+    },
+    onClose: () => setFollowing(null),
+    onSaved: ({ id }: Inventory) => {
+      setFollowing(null);
+      if (!stored) navigate(`/devices/${id}`, { replace: true });
+    },
+  };
 
   return (
     <Stack spacing={3}>
@@ -165,7 +184,14 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
               <Button
                 disabled={Boolean(stored) && changed}
                 title={stored && changed ? 'Save or discard your changes first' : undefined}
-                onClick={() => setFollowing(true)}
+                onClick={() => setFollowing('plugin')}
+              >
+                Fill from another system…
+              </Button>
+              <Button
+                disabled={Boolean(stored) && changed}
+                title={stored && changed ? 'Save or discard your changes first' : undefined}
+                onClick={() => setFollowing('git')}
               >
                 Follow a Git repository…
               </Button>
@@ -179,8 +205,12 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
         {source && (
           <SourceStatus
             source={source}
-            part={`file ${source.file}`}
-            effect="Agartha reads new commits on its own."
+            part={source.plugin ? `from ${source.runner}` : `file ${source.file}`}
+            effect={
+              source.plugin
+                ? `Agartha runs the plugin ${every(source.minutes)}.`
+                : 'Agartha reads new commits on its own.'
+            }
             kept="The list keeps its devices, and can be edited here again."
             editable={editable}
             disabled={changed}
@@ -188,8 +218,13 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
             failure={follow.error}
             onSync={() => follow.mutate({ id: stored.id, source: 'sync' })}
             onStop={() => follow.mutate({ id: stored.id, source: null })}
-            onChange={() => setFollowing(true)}
+            onChange={() => setFollowing(source.plugin ? 'plugin' : 'git')}
           />
+        )}
+        {follow.data?.late && (
+          <Alert severity="info">
+            The plugin takes long. Reload this page in a few minutes to see the result.
+          </Alert>
         )}
         {list.devices.length > 10 && (
           <TextField
@@ -362,24 +397,8 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           }}
         />
       )}
-      {following && (
-        <SourceDialog
-          inventory={stored}
-          draft={{
-            name,
-            description,
-            tgt: runner.trim(),
-            tgtType: DEVICES,
-            devices: list,
-            ...sharing,
-          }}
-          onClose={() => setFollowing(false)}
-          onSaved={({ id }) => {
-            setFollowing(false);
-            if (!stored) navigate(`/devices/${id}`, { replace: true });
-          }}
-        />
-      )}
+      {following === 'git' && <SourceDialog {...followed} />}
+      {following === 'plugin' && <PluginDialog {...followed} />}
       {importing && (
         <ImportDevicesDialog
           onClose={() => setImporting(false)}
@@ -402,10 +421,16 @@ const DevicesView: React.FC = () => {
   if (isNew) return <DevicesForm key="new" />;
   if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
   if (!data) return <CircularProgress color="success" />;
-  // Devices from Git replace what the form shows.
+  // Devices from elsewhere replace what the form shows.
   return (
     <DevicesForm
-      key={[data.id, data.source?.url, data.source?.file, data.source?.commit].join(' ')}
+      key={[
+        data.id,
+        data.source?.url,
+        data.source?.file,
+        data.source?.commit,
+        data.source?.plugin && data.source.checked_at,
+      ].join(' ')}
       stored={data}
     />
   );

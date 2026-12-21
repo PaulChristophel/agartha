@@ -28,7 +28,17 @@ func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, play
 	if job.Devices == nil {
 		return launch{}, errors.New("the run has no devices")
 	}
-	runner := job.Devices.Runner
+	input := programInput(playbook, job, devices.Inventory(job.Devices.List))
+	input["host_keys"], input["test"] = devices.HostKeys(job.Devices.List), test
+	title := playbookTitle(playbook)
+	if test {
+		title = "connection test"
+	}
+	return s.startProgram(ctx, salt, job.Devices.Runner, title, input, bundle)
+}
+
+// startProgram starts program.py on a runner.
+func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runner, title string, input map[string]any, bundle credentials.Bundle) (launch, error) {
 	copying := copying{service: s, salt: salt}
 	ready, err := copying.step(ctx, onMinions([]string{runner}, "test.ping", nil, nil), firstAnswer, func(answer any) bool { return answer == true })
 	if errors.Is(err, saltapi.ErrDenied) {
@@ -41,8 +51,6 @@ func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, play
 		return launch{}, fmt.Errorf("the runner %s didn't answer", runner)
 	}
 
-	input := programInput(playbook, job, devices.Inventory(job.Devices.List))
-	input["host_keys"], input["test"] = devices.HostKeys(job.Devices.List), test
 	// The program deletes the files as soon as it has read them.
 	secrets := ""
 	input["credentials"], input["user"], input["users_differ"] = nil, bundle.User, bundle.UsersDiffer
@@ -58,10 +66,6 @@ func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, play
 	stdin, err := json.Marshal(input)
 	if err != nil {
 		return launch{}, fmt.Errorf("encode the playbook: %w", err)
-	}
-	title := playbookTitle(playbook)
-	if test {
-		title = "connection test"
 	}
 	script := programScript(title, randomHex(16), model.OnRunner)
 	started, err := salt.Start(ctx, onMinions(ready, "cmd.run_all", []any{script}, shellOptions(stdin)))
