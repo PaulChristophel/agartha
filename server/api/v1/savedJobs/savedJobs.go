@@ -219,7 +219,7 @@ func (h handler) remove(c *gin.Context) {
 // resolve answers the survey of a saved job.
 //
 //	@Summary		Answer the survey of a saved job.
-//	@Description	Returns the job as it would run with these answers. Unanswered questions get their defaults. Answers fill in the {{ variable }} placeholders of a command, or become variables of a playbook. Nothing runs.
+//	@Description	Returns the job as it would run with these answers. Unanswered questions get their defaults. Answers fill in the placeholders of a command, written as the variable name in double braces, or become variables of a playbook. Nothing runs.
 //	@Tags			SavedJobs
 //	@Accept			json
 //	@Produce		json
