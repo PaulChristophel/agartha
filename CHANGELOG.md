@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.0](https://github.com/PaulChristophel/agartha/compare/v0.41.0...v0.42.0) (2026-12-21)
+
+
+### Features
+
+* share run history with teams, export and import, more playbook options ([54d10a0](https://github.com/PaulChristophel/agartha/commit/54d10a0f0541a8a8fa38652989a4d7f8856a9087))
+* share run history with teams, export and import, more playbook options ([cabd88b](https://github.com/PaulChristophel/agartha/commit/cabd88b7cb6acfdb15738515b000ce00774a8bc4))
+
 ## [0.41.0](https://github.com/PaulChristophel/agartha/compare/v0.40.0...v0.41.0) (2026-12-21)
 
 
