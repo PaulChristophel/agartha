@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.0](https://github.com/PaulChristophel/agartha/compare/v0.46.0...v0.47.0) (2026-12-21)
+
+
+### Features
+
+* read credentials from HashiCorp Vault and 1Password ([7c56cb1](https://github.com/PaulChristophel/agartha/commit/7c56cb1880aa6f3efc2f197abfdfe8c0bffd1b8e))
+
 ## [0.46.0](https://github.com/PaulChristophel/agartha/compare/v0.45.0...v0.46.0) (2026-12-21)
 
 
