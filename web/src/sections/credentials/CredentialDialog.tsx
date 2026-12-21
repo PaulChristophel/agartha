@@ -141,7 +141,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                   vault_password:
                     'Lets the playbook use files encrypted with ansible-vault. A run can use one vault password.',
                   ssh_key:
-                    'For Ansible’s SSH connections and for tasks such as git, which find its file in the variable agartha_ssh_key_file. Plays that connect through SSH can use remote_user: "{{ agartha_ssh_user }}". A run can use one key. Keys with a passphrase aren’t supported.',
+                    'For Ansible’s SSH connections and for tasks such as git, which find its file in the variable agartha_ssh_key_file. Plays that connect through SSH can use remote_user: "{{ agartha_ssh_user }}". A run can use one key, or up to five from a runner, which offers all of them to each device. Keys with a passphrase aren’t supported.',
                   device_login:
                     'Signs in to devices with a password, in runs from a runner. Without a password for sudo, the same one is used. Devices with a user of their own in the inventory keep it. For devices with an SSH key, add that as another credential and fill in only the sudo password here.',
                   git_token:

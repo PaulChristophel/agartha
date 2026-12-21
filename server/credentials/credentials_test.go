@@ -145,3 +145,19 @@ func TestDeviceLogin(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{LoginFile: `{"ansible_user":"pi"}`}, payload)
 }
+
+func TestSeveralKeys(t *testing.T) {
+	var bundle Bundle
+	for _, key := range [][2]string{{"a", ""}, {"b", "pi"}, {"c", ""}, {"d", "pi"}} {
+		require.NoError(t, bundle.addKey(key[0], key[1]))
+	}
+	require.Equal(t, Bundle{PrivateKey: "a", MoreKeys: []string{"b", "c", "d"}, User: "pi"}, bundle)
+	require.NoError(t, bundle.addKey("e", "root"))
+	require.Equal(t, "", bundle.User)
+	require.True(t, bundle.UsersDiffer)
+	require.ErrorContains(t, bundle.addKey("f", ""), "at most 5 SSH keys")
+
+	payload, err := bundle.Payload()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"key": "a", "key-2": "b", "key-3": "c", "key-4": "d", "key-5": "e"}, payload)
+}

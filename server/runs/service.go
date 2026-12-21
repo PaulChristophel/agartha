@@ -224,6 +224,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	if len(bundle.Login) > 0 && job.Playbook.Place != model.OnRunner {
 		return launch{}, errLoginPlace
 	}
+	if len(bundle.MoreKeys) > 0 && job.Playbook.Place != model.OnRunner {
+		return launch{}, errKeysPlace
+	}
 	signedIn, end, err := signIn(ctx)
 	if err != nil {
 		return launch{}, err

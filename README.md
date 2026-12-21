@@ -106,7 +106,7 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 Ansible can manage what can't run a Salt minion, such as Raspberry Pis, network gear or small Linux boards. Agartha doesn't connect to such devices itself, and neither does the Salt master. A **runner** does: an ordinary Salt minion with Ansible and network access to the devices.
 
 1. Set up a Linux machine or container with a Salt minion and Ansible near the devices. It also needs the OpenSSH client and, with ansible-core before 2.19, `sshpass` for sign-ins with a password.
-2. On the Inventories page, choose **New device list**. Enter the minion ID of the runner and add the devices, or import an Ansible inventory (INI, YAML or JSON), such as one from Ansible Tower. Passwords aren't imported.
+2. On the Inventories page, choose **New device list**. Enter the minion ID of the runner and add the devices, or import an Ansible inventory (INI, YAML or JSON), such as one from Ansible Tower. Passwords aren't imported. If the inventory names files with SSH keys, choose whether to use keys from Credentials instead or to keep the paths, because the files are on the runner.
 3. Create a credential for the sign-in: an SSH private key, or a **Device login** with a user, a password and optionally another password for sudo.
 4. **Test connection** shows which devices the runner reaches, and the fingerprints of their SSH keys. Trust the keys, and test again.
 5. Run a playbook with **From a runner, on devices**. This also works in saved jobs, schedules, webhooks and rollouts. **Limit** takes an Ansible host pattern to use only some of the devices.
@@ -116,6 +116,7 @@ Good to know:
 - Ansible refuses devices whose SSH key isn't trusted, or that show another key than the trusted one, and sends them no password. It also trusts the keys in `/etc/ssh/ssh_known_hosts` on the runner. The variable `ansible_host_key_checking: false` turns the check off for a device or group.
 - Users need Salt's permission for `test.ping` and `cmd.run_all` on the runner. With credentials they also need `saltutil.refresh_pillar`, `state.single` and `file.remove` there.
 - Whoever may run commands on a runner can read the credentials that are used on it. Give every group its own runner, so that groups can't reach each other's devices.
+- A run can use up to five SSH keys, and the runner offers all of them to each device. If the credentials have different users, set the users on the devices or groups. A user in the device list always wins.
 - Most Ansible modules need Python on the device. The `raw` module works without it.
 - Boards without SSH, such as an Arduino, are updated through the computer that they are connected to. Add that computer as a device, or use `hosts: localhost` for boards connected to the runner.
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.

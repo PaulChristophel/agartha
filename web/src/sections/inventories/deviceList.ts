@@ -39,6 +39,33 @@ export function merge(list: DeviceList, added: DeviceList): DeviceList {
   };
 }
 
+const KEY_FILES = ['ansible_ssh_private_key_file', 'ansible_private_key_file'];
+
+/** The paths of SSH keys that an inventory names, which are files on the computer that runs Ansible. */
+export function keyFiles({ devices, groups = [], variables }: DeviceList): string[] {
+  const all = [
+    variables,
+    ...devices.map((item) => item.variables),
+    ...groups.map((item) => item.variables),
+  ];
+  const paths = all.flatMap((values) => KEY_FILES.map((name) => values?.[name]).filter(Boolean));
+  return [...new Set(paths.map(String))].sort();
+}
+
+/** Takes these paths out. */
+export function withoutKeyFiles(list: DeviceList): DeviceList {
+  const strip = <T extends { variables?: Record<string, unknown> }>(item: T): T =>
+    item.variables
+      ? {
+          ...item,
+          variables: Object.fromEntries(
+            Object.entries(item.variables).filter(([name]) => !KEY_FILES.includes(name))
+          ),
+        }
+      : item;
+  return { ...strip(list), devices: list.devices.map(strip), groups: list.groups?.map(strip) };
+}
+
 export const sameAddress = (a: Device, b: Device) =>
   (a.address || a.name) === (b.address || b.name) && (a.port || 0) === (b.port || 0);
 
