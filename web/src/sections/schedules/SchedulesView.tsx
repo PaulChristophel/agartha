@@ -27,6 +27,7 @@ import {
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import RunState from './RunState.tsx';
@@ -65,7 +66,8 @@ const SchedulesView: React.FC = () => {
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Agartha runs these saved jobs through the Salt master. Schedules that were added to minions
-        on the Run page aren’t listed here.
+        on the Run page aren’t listed here.{' '}
+        <HelpLink to="scheduling">How scheduling works</HelpLink>
       </Typography>
       {isPending && <CircularProgress color="success" />}
       {failure && <Alert severity="error">{errorMessage(failure)}</Alert>}
