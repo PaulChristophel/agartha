@@ -4,7 +4,7 @@
 
 - Use `pnpm`, never npm or yarn.
 - Use Podman, never Docker.
-- The project uses Go 1.26, Node.js 24, and pnpm 11.
+- The project uses Go 1.27, Node.js 26, and pnpm 12.
 - Preserve unrelated working-tree changes.
 
 ## Validation

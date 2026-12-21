@@ -62,6 +62,14 @@ pnpm --dir web lint
 pnpm --dir web build
 ```
 
+## Container images
+
+`glibc.podmanfile` and `musl.podmanfile` hold everything that the images need. Their first stage, `toolchain`, installs Go, Node.js, pnpm, golangci-lint and swag in the versions at the top of the files, and the compose files use it for development. `images.json` lists the images that a release publishes.
+
+```bash
+podman build --file glibc.podmanfile --target debian --build-arg ENV=debug --tag agartha:test .
+```
+
 ## Database migrations
 
 Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `make migrate` (or starting the server) automatically applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature.

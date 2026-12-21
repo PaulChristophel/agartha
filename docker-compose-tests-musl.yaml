@@ -122,7 +122,12 @@ services:
       - ./docker-compose/etc/minion2:/etc/salt/minion
 
   test:
-    image: docker.io/pcm0/build-base:musl
+    image: localhost/agartha-toolchain:musl
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: musl.podmanfile
+      target: toolchain
     depends_on:
       - db
     volumes:

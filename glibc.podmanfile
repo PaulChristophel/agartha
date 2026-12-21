@@ -1,5 +1,29 @@
+# Tools for building. The compose files use this stage as well. Keep the versions the same in both
+# podmanfiles, and close to those in .github/workflows/quality.yaml.
+ARG GO_VERSION=1.27.5
+ARG NODE_VERSION=26.15.1
+ARG GOLANGCI_LINT_VERSION=2.16.0
+
+FROM docker.io/library/node:${NODE_VERSION}-trixie AS node
+ARG PNPM_VERSION=12.30.1
+RUN npm install --global pnpm@${PNPM_VERSION}
+
+FROM docker.io/golangci/golangci-lint:v${GOLANGCI_LINT_VERSION} AS golangci-lint
+
+FROM docker.io/library/golang:${GO_VERSION}-trixie AS toolchain
+ARG SWAG_VERSION=1.16.6
+RUN apt-get update \
+  && apt-get upgrade -y \
+  && apt-get install -y --no-install-recommends ca-certificates curl git make tzdata \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/ /usr/local/bin/
+COPY --from=node /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+RUN go install github.com/swaggo/swag/cmd/swag@v${SWAG_VERSION}
+WORKDIR /usr/src/app
+
 # Build the application
-FROM docker.io/pcm0/build-base:glibc as builder-glibc
+FROM toolchain AS builder-glibc
 ARG ENV=debug
 ARG SHORT_SHA=devel
 ARG GITHUB_SHA=development
@@ -16,7 +40,7 @@ COPY . .
 RUN ENV=${ENV} make build && go test ./...
 
 # Export it to debian
-FROM debian:bookworm-slim AS debian
+FROM debian:trixie-slim AS debian
 ARG ENV=debug
 ARG USER_ID=1000
 ENV DEBIAN_FRONTEND=noninteractive
@@ -30,7 +54,7 @@ USER ${USER_ID}:${USER_ID}
 ENTRYPOINT ["/usr/local/bin/agartha"]
 
 # Export it to scratch
-FROM scratch as slim
+FROM scratch AS slim
 ARG ENV=debug
 ARG USER_ID=1000
 COPY --from=builder-glibc /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

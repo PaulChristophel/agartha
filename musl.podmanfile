@@ -1,5 +1,26 @@
+# Tools for building. The compose files use this stage as well. Keep the versions the same in both
+# podmanfiles, and close to those in .github/workflows/quality.yaml.
+ARG GO_VERSION=1.27.5
+ARG NODE_VERSION=26.15.1
+ARG GOLANGCI_LINT_VERSION=2.16.0
+
+FROM docker.io/library/node:${NODE_VERSION}-alpine3.25 AS node
+ARG PNPM_VERSION=12.30.1
+RUN npm install --global pnpm@${PNPM_VERSION}
+
+FROM docker.io/golangci/golangci-lint:v${GOLANGCI_LINT_VERSION}-alpine AS golangci-lint
+
+FROM docker.io/library/golang:${GO_VERSION}-alpine3.25 AS toolchain
+ARG SWAG_VERSION=1.16.6
+RUN apk upgrade --no-cache && apk add --no-cache build-base ca-certificates curl git make tzdata
+COPY --from=node /usr/local/bin/ /usr/local/bin/
+COPY --from=node /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+RUN go install github.com/swaggo/swag/cmd/swag@v${SWAG_VERSION}
+WORKDIR /usr/src/app
+
 # Build the application
-FROM docker.io/pcm0/build-base:musl as builder-musl
+FROM toolchain AS builder-musl
 ARG ENV=debug
 ARG SHORT_SHA=devel
 ARG GITHUB_SHA=development

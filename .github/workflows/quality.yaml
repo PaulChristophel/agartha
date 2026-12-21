@@ -9,7 +9,7 @@ permissions:
 jobs:
   quality:
     name: Go, frontend, and migrations
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     services:
       postgres:
         image: postgres:19-alpine
@@ -30,7 +30,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3
         with:
           version: 12.30.1
           runtime: node@26
@@ -56,7 +56,7 @@ jobs:
       - name: Run Go vet
         run: go vet ./...
       - name: Run Go lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.16.0
           args: --build-tags=integration
