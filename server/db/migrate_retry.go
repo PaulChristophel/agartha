@@ -32,7 +32,7 @@ func retryTemporary(options config.DBOptions, migrate func() error) error {
 	}
 }
 
-// isTemporary tells whether an error comes from the database's load or connection rather than from
+// isTemporary tells whether an error comes from the database's load, connection or other sessions rather than from
 // the migration itself.
 func isTemporary(err error) bool {
 	var state interface{ SQLState() string }
@@ -42,7 +42,9 @@ func isTemporary(err error) bool {
 			strings.HasPrefix(code, "08") || // connection failure
 			strings.HasPrefix(code, "40") || // deadlock or serialization failure
 			strings.HasPrefix(code, "53") || // too many connections or other resources
-			strings.HasPrefix(code, "57P") // the server is restarting
+			strings.HasPrefix(code, "57P") || // the server is restarting
+			// Another session changed the same function or table. This code has many other causes.
+			code == "XX000" && strings.Contains(err.Error(), "tuple concurrently updated")
 	}
 	var network net.Error
 	return errors.As(err, &network)

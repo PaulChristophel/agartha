@@ -102,7 +102,33 @@ func ensureSaltCacheIndex(table string) error {
 	return DB.Exec(query).Error
 }
 
+// currentAlterTimeFunctionQuery checks for a function like the one that ensureAlterTimeFunction creates.
+// Salt's setup may have created it with other spacing.
+const currentAlterTimeFunctionQuery = `
+    SELECT EXISTS (
+        SELECT 1
+        FROM pg_proc
+        JOIN pg_language ON pg_language.oid = prolang
+        WHERE pg_proc.oid = to_regprocedure('alter_time()')
+            AND lanname = 'plpgsql'
+            AND prorettype = 'trigger'::regtype
+            AND NOT prosecdef
+            AND proconfig IS NULL
+            AND btrim(regexp_replace(prosrc, '\s+', ' ', 'g')) =
+                'BEGIN NEW.alter_time := current_timestamp; RETURN NEW; END;'
+    );`
+
+// ensureAlterTimeFunction leaves a correct function alone. Replacing it fails if another session,
+// such as Salt's setup, replaces it at the same time.
 func ensureAlterTimeFunction() error {
+	var current bool
+	if err := DB.Raw(currentAlterTimeFunctionQuery).Scan(&current).Error; err != nil {
+		return err
+	}
+	if current {
+		return nil
+	}
+
 	const query = `
     CREATE OR REPLACE FUNCTION alter_time() RETURNS trigger
         LANGUAGE plpgsql
