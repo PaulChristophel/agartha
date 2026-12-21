@@ -1,4 +1,3 @@
-import { parse } from 'yaml';
 import React, { useState } from 'react';
 
 import Alert from '@mui/material/Alert';
@@ -25,6 +24,8 @@ import {
 import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { parsePillar } from '../run/command.ts';
+
 interface CredentialDialogProps {
   credential?: Credential;
   onClose: () => void;
@@ -35,7 +36,7 @@ const mono = { style: { fontFamily: 'monospace' } };
 /** Reads secret variables, written as YAML or JSON. */
 function readVariables(text: string): { variables?: Record<string, unknown>; error: string } {
   try {
-    const value: unknown = parse(text);
+    const value: unknown = parsePillar(text);
     if (isDict(value) && Object.keys(value).length > 0) return { variables: value, error: '' };
     return { error: 'Write the variables as name: value, one per line.' };
   } catch (error) {
