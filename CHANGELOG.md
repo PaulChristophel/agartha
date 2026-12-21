@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.0](https://github.com/PaulChristophel/agartha/compare/v0.47.0...v0.48.0) (2026-12-21)
+
+
+### Features
+
+* fill device lists with inventory plugins of Ansible ([f83e06c](https://github.com/PaulChristophel/agartha/commit/f83e06cc59e4711e40e5344067ddf46dc34f3269))
+
 ## [0.47.0](https://github.com/PaulChristophel/agartha/compare/v0.46.0...v0.47.0) (2026-12-21)
 
 
