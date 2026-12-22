@@ -188,7 +188,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 	if err != nil {
 		return launch{}, err
 	}
-	return launch{jid: started, problems: problems, onMaster: true}, nil
+	return launch{jid: started, problems: problems, onMaster: true, reached: minions}, nil
 }
 
 func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any) (string, error) {

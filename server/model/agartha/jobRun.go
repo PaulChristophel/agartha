@@ -56,6 +56,9 @@ type JobRun struct {
 	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
+	// Reached are the minions that a playbook from the master works on through Salt. Its inventory
+	// names them as hosts.
+	Reached []string `gorm:"type:jsonb;serializer:json"`
 	// Problems are what went wrong on single minions.
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.

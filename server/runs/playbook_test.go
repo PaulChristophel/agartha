@@ -196,7 +196,7 @@ func TestStartOnMaster(t *testing.T) {
 			Tgt: "web*", TgtType: "glob", Groups: []string{"web", "db", "web"}, Variables: map[string]any{"who": "it's {{ me }}"}, Tags: "a,b", Check: true,
 		}, credentials.Bundle{})
 		require.NoError(t, err)
-		require.Equal(t, launch{jid: "2", onMaster: true, problems: []model.RunProblem{{Minion: "web2", Message: noAnswer}}}, got)
+		require.Equal(t, launch{jid: "2", onMaster: true, reached: []string{"web1"}, problems: []model.RunProblem{{Minion: "web2", Message: noAnswer}}}, got)
 
 		command := salt.sent[1]
 		require.Equal(t, "runner_async", command["client"])
