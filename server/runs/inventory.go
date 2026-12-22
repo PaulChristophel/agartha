@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/smartlists"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"gorm.io/gorm"
 )
@@ -45,6 +46,18 @@ func ResolveTarget(ctx context.Context, database *gorm.DB, user model.AuthUser, 
 	}
 	if problem := refuseInventory(user, inventory, start); problem != "" {
 		return problem, nil
+	}
+	if inventory.Smart != nil && onRunner {
+		// Unattended runs only take devices from lists that they may use themselves.
+		usable := func(list model.Inventory) bool { return refuseInventory(user, list, start) == "" }
+		found, err := smartlists.Resolve(ctx, database, user.ID, *inventory.Smart, usable)
+		if err != nil {
+			return "", err
+		}
+		if len(found.List.Devices) == 0 {
+			return "The smart list " + inventory.Name + " finds no devices.", nil
+		}
+		inventory.Devices = &found.List
 	}
 	switch {
 	case inventory.TgtType != model.TargetDevices && onRunner:

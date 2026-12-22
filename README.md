@@ -151,6 +151,7 @@ Good to know:
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+- A **smart list** chooses its devices from other device lists with a filter on names, groups, variables and gathered facts, each time it is used, among the lists that the user may use. Each source list becomes a group `list_<name>` with that list's variables. `POST /api/v1/inventories/smart` tries a filter.
 - **Run a command** on a device list runs one Ansible module on its devices, as the `ansible` command does, from the list's runner (`POST /api/v1/runs/adhoc`). Salt has to let the user run `cmd.run_all` on the runner, as for playbooks from it.
 - After each playbook, every run keeps Ansible's recap for each host: ok, changed, failed, unreachable, skipped, rescued and ignored. For device lists, Agartha also keeps how the last playbook went on each device and the facts that `gather_facts` or `setup` found there, without the shell's environment and without what `set_fact` sets. The device list shows both under **Last playbook**; `GET /api/v1/inventories/{id}/statuses` returns them.
 

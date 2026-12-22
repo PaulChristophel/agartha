@@ -3,11 +3,14 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PaulChristophel/agartha/server/smartlists"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"gorm.io/gorm"
@@ -141,6 +144,24 @@ func deviceInventory(run model.JobRun) uint {
 	return uint(id)
 }
 
+// sourcesOf maps the devices of a smart list to the lists that they come from, or returns nil for
+// other lists.
+func sourcesOf(ctx context.Context, database *gorm.DB, user, inventory uint) (map[string]uint, error) {
+	var stored model.Inventory
+	err := database.WithContext(ctx).Select("id", "smart").First(&stored, inventory).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && stored.Smart == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	found, err := smartlists.Resolve(ctx, database, user, *stored.Smart, nil)
+	if err != nil {
+		return nil, err
+	}
+	return found.Sources, nil
+}
+
 // storeDevices keeps how a playbook went on each device of an inventory, and the facts it gathered.
 // A later run wins; facts stay until a run gathers new ones.
 func storeDevices(ctx context.Context, database *gorm.DB, run model.JobRun, recaps []model.HostRecap, facts map[string]map[string]any, now time.Time) error {
@@ -148,10 +169,22 @@ func storeDevices(ctx context.Context, database *gorm.DB, run model.JobRun, reca
 	if inventory == 0 || len(recaps) == 0 {
 		return nil
 	}
+	// The devices of a smart list belong to the lists that it looks in.
+	sources, err := sourcesOf(ctx, database, run.UserID, inventory)
+	if err != nil {
+		return err
+	}
 	statuses := make([]model.DeviceStatus, 0, len(recaps))
 	for _, recap := range recaps {
+		list, known := sources[recap.Host]
+		if sources == nil {
+			list, known = inventory, true
+		}
+		if !known {
+			continue
+		}
 		status := model.DeviceStatus{
-			InventoryID: inventory, Host: recap.Host, RunID: run.ID, RunName: run.Name, Recap: recap, UpdatedAt: now,
+			InventoryID: list, Host: recap.Host, RunID: run.ID, RunName: run.Name, Recap: recap, UpdatedAt: now,
 		}
 		if gathered, ok := facts[recap.Host]; ok {
 			status.Facts, status.FactsAt = gathered, &now
@@ -159,12 +192,14 @@ func storeDevices(ctx context.Context, database *gorm.DB, run model.JobRun, reca
 		statuses = append(statuses, status)
 	}
 	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The inventory may be gone.
-		var exists int64
-		if err := tx.Model(&model.Inventory{}).Where("id = ?", inventory).Count(&exists).Error; err != nil || exists == 0 {
-			return err
-		}
 		for _, status := range statuses {
+			// The list may be gone.
+			var exists int64
+			if err := tx.Model(&model.Inventory{}).Where("id = ?", status.InventoryID).Count(&exists).Error; err != nil {
+				return err
+			} else if exists == 0 {
+				continue
+			}
 			columns := []string{"run_id", "run_name", "recap", "updated_at"}
 			if status.Facts != nil {
 				columns = append(columns, "facts", "facts_at")

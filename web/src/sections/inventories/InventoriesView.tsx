@@ -107,7 +107,11 @@ const InventoriesView: React.FC = () => {
                     )}
                   </TableCell>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
-                    {listsDevices(inventory) ? (
+                    {listsDevices(inventory) && inventory.smart ? (
+                      <>
+                        Smart list from runner <code>{inventory.tgt}</code>
+                      </>
+                    ) : listsDevices(inventory) ? (
                       <>
                         {inventory.device_count}{' '}
                         {inventory.device_count === 1 ? 'device' : 'devices'} from runner{' '}

@@ -20,6 +20,8 @@ type Inventory struct {
 	TgtType string `gorm:"type:varchar(32);not null"`
 	// Devices is set if the inventory lists devices.
 	Devices *DeviceList `gorm:"type:jsonb;serializer:json"`
+	// Smart chooses the devices from other device lists instead. Devices stays empty then.
+	Smart *SmartFilter `gorm:"type:jsonb;serializer:json"`
 	// Ansible is what playbooks get to know about the minions, if anything. Device lists hold that
 	// themselves.
 	Ansible *InventoryAnsible `gorm:"type:jsonb;serializer:json"`

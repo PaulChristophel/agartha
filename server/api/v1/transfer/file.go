@@ -36,6 +36,17 @@ type Inventory struct {
 	Devices *model.DeviceList `json:"devices,omitempty"`
 	// Ansible holds the variables and groups of minions.
 	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
+	// Smart chooses the devices from other device lists, which it names.
+	Smart *SmartFilter `json:"smart,omitempty"`
+}
+
+// SmartFilter is the filter of a smart device list, with the names of the lists to look in.
+type SmartFilter struct {
+	Sources   []string          `json:"sources,omitempty"`
+	Names     []string          `json:"names,omitempty"`
+	Groups    []string          `json:"groups,omitempty"`
+	Variables []model.Condition `json:"variables,omitempty"`
+	Facts     []model.Condition `json:"facts,omitempty"`
 }
 
 // Playbook is one version of a playbook: either a single file, or a project with an entry. A file can

@@ -81,6 +81,24 @@ Ansible refuses a device that suddenly shows another key. That is normal after y
 
 Open the [playbook](/playbooks), choose **From a runner, on devices** and pick your list. **Limit** takes a name or a group if you only want some of the devices.
 
+## Choose devices with a filter
+
+A **smart list** has no devices of its own. Its filter chooses them from other device lists each time it is used, so it follows their changes. Choose **Chosen from other lists** when you create a device list, and fill in any of these; a device has to match all of them:
+
+| Part | Example | Matches |
+| --- | --- | --- |
+| Look in | Lobby, Labs | Only these lists; empty for all you can use |
+| Names | `pi-*, kiosk-?` | Any of the patterns |
+| Groups | `displays` | Devices in the group, or in a group inside it |
+| Variables | `site = lobby` | As the device gets them from its list, groups and itself |
+| Facts | `ansible_architecture = aarch64` | From the last playbook that gathered facts there; `default_ipv4.address = 10.1.*` reaches inside |
+
+Patterns take `*` and `?`. The page shows the devices that the filter finds while you type.
+
+Each list that devices come from becomes a group named `list_` and the name of the list, such as `list_lobby`. It holds the variables that the list sets for all of its devices, and **Limit** takes it too. The groups of the lists come along. If two lists have a device of the same name, the older list wins.
+
+A smart list finds devices among the lists that *whoever uses it* may use, so sharing it shares no devices. Schedules, webhooks and API tokens only take devices from lists that they could use on their own. How playbooks went and the facts they gathered are kept with the list that each device comes from. A smart list has its own runner, which has to reach all the devices it finds, and it can't be offered to salt-ssh.
+
 ## Run a command on them
 
 For a quick look or a one-off fix, **Run a command** on the device list runs one Ansible module on its devices, as the `ansible` command does, without writing a playbook. Pick a module and type its arguments:

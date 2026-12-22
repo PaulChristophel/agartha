@@ -50,11 +50,21 @@ describe('DevicesView', () => {
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.endsWith('/statuses')
         ? statuses
-        : url.startsWith('/api/v1/inventories/')
-          ? stored
-          : { enabled: false },
+        : url === '/api/v1/inventories'
+          ? [{ ...stored, id: 5, name: 'Lobby' }]
+          : url.startsWith('/api/v1/inventories/')
+            ? stored
+            : { enabled: false },
     }));
-    mocks.post.mockResolvedValue({ data: stored });
+    mocks.post.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/smart')
+        ? {
+            devices: { devices: [{ name: 'pi1', address: '192.0.2.1', groups: ['list_lobby'] }] },
+            sources: { pi1: 5 },
+            warnings: ['pi1 is in more than one list; the one in list 5 counts.'],
+          }
+        : stored,
+    }));
     mocks.put.mockResolvedValue({ data: stored });
   });
 
@@ -149,5 +159,27 @@ describe('DevicesView', () => {
     expect(screen.getByText('Debian 13')).toBeInTheDocument();
     expect(screen.getByText('3906 MB')).toBeInTheDocument();
     expect(mocks.get).toHaveBeenCalledWith('/api/v1/inventories/5/statuses', expect.anything());
+  });
+
+  it('stores a smart list with its filter instead of devices', async () => {
+    const user = userEvent.setup();
+    show('new');
+    await user.type(screen.getByLabelText(/^Name/), 'Pis');
+    await user.type(screen.getByLabelText(/^Runner/), 'runner1');
+    await user.click(screen.getByRole('button', { name: 'Chosen from other lists' }));
+    await user.type(screen.getByLabelText('Names'), 'pi*');
+    await user.type(screen.getByLabelText('Variables'), 'site = lobby');
+    expect(await screen.findByText(/more than one list/)).toBeInTheDocument();
+    expect(screen.getByText('list_lobby')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const saved = mocks.post.mock.calls.find(([url]) => url === '/api/v1/inventories');
+    expect(saved?.[1]).toMatchObject({
+      name: 'Pis',
+      tgt: 'runner1',
+      tgtType: 'devices',
+      saltSsh: false,
+      smart: { names: ['pi*'], variables: [{ key: 'site', value: 'lobby' }], sources: [] },
+    });
+    expect(saved?.[1]).not.toHaveProperty('devices');
   });
 });
