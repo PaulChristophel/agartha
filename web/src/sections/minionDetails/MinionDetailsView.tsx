@@ -14,6 +14,7 @@ import StartIcon from '@mui/icons-material/Start';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import useAnsibleFacts from 'src/hooks/saltMinion/useAnsibleFacts.ts';
 import useSaltMinionID from 'src/hooks/saltMinion/useSaltMinionID.ts';
 import useCachePaginated from 'src/hooks/saltCache/useCachePaginated.ts';
 
@@ -68,6 +69,10 @@ const MinionDetailsView: React.FC = () => {
     error: minionError,
   } = useSaltMinionID(minionID || '');
 
+  // The facts tab shows only when a playbook gathered facts on the minion.
+  const { data: ansibleFacts, isLoading: isLoadingAnsibleFacts } = useAnsibleFacts(minionID || '');
+  const hasAnsibleFacts = Boolean(ansibleFacts);
+
   const minionData = useMemo(() => ({ grains, pillar }), [grains, pillar]);
 
   useEffect(() => {
@@ -116,23 +121,25 @@ const MinionDetailsView: React.FC = () => {
       a.label.localeCompare(b.label)
     );
 
-    // Create the final tabs array with Grains and Pillar first, other keys next, and HighState last
+    // Create the final tabs array with Grains, Pillar and any Ansible facts first, other keys next,
+    // and HighState last
     const newTabs = [
       { label: 'Grains', key: 'grains' },
       { label: 'Pillar', key: 'pillar' },
+      ...(hasAnsibleFacts ? [{ label: 'Ansible facts', key: 'ansible-facts' }] : []),
       ...otherTabs,
-      { label: 'Ansible facts', key: 'ansible-facts' },
       { label: 'HighState', key: 'conformity' },
     ];
 
     setTabs(newTabs);
-  }, [minionID, migratedCaches, newCacheCaches, oldBankCaches]);
+  }, [minionID, migratedCaches, newCacheCaches, oldBankCaches, hasAnsibleFacts]);
 
   if (
     isLoadingMigratedCaches ||
     isLoadingOldBankCaches ||
     isLoadingNewCacheCaches ||
-    isLoadingMinionData
+    isLoadingMinionData ||
+    isLoadingAnsibleFacts
   ) {
     return <CircularProgress color="success" />; // Render loading state if grainData is not available
   }
@@ -146,8 +153,8 @@ const MinionDetailsView: React.FC = () => {
     if (key === 'grains' || key === 'pillar') {
       return <DataViewer data={minionData[key]} />;
     }
-    if (key === 'ansible-facts') {
-      return <AnsibleFactsView minion={minionID || ''} />;
+    if (key === 'ansible-facts' && ansibleFacts) {
+      return <AnsibleFactsView facts={ansibleFacts} />;
     }
     if (key === 'conformity') {
       return <ConformityDetailsView />; // Render ConformityDetailsView for the new tab
