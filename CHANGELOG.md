@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.55.0](https://github.com/PaulChristophel/agartha/compare/v0.54.0...v0.55.0) (2026-12-22)
+
+
+### Features
+
+* edit rollouts as a graph ([ab8dff0](https://github.com/PaulChristophel/agartha/commit/ab8dff0abee37a8f5acec4a78e8e62a0f185958b))
+* edit rollouts as a graph ([2f668c7](https://github.com/PaulChristophel/agartha/commit/2f668c7540985073b444564272cc25d883addef0))
+
 ## [0.54.0](https://github.com/PaulChristophel/agartha/compare/v0.53.0...v0.54.0) (2026-12-22)
 
 
