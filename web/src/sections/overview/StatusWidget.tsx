@@ -79,9 +79,10 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
     };
 
     if (sessionStatus === 'authenticated') {
+      setSaltVersionError(null);
       void fetchSaltVersion();
-    } else {
-      setSaltVersionError('Missing auth token');
+    } else if (sessionStatus === 'anonymous') {
+      setSaltVersionError('Signed out');
       setIsSaltVersionLoading(false);
     }
   }, [sessionStatus]);

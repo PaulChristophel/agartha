@@ -3,7 +3,7 @@ import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { Route, Routes, MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { sessionStore } from 'src/api/session.ts';
+import { useSession, sessionStore } from 'src/api/session.ts';
 
 import AuthWrapper from './AuthWrapper.tsx';
 
@@ -58,6 +58,27 @@ describe('AuthWrapper', () => {
 
     expect(await screen.findByText('protected page')).toBeInTheDocument();
     expect(sessionStore.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('shows pages only once the session is marked as signed in', async () => {
+    mocks.getSession.mockResolvedValue({ id: 1, username: 'alice' });
+    const seen: string[] = [];
+    const Page = () => {
+      const { status } = useSession();
+      seen.push(status);
+      return <div>page {status}</div>;
+    };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthWrapper>
+            <Page />
+          </AuthWrapper>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText('page authenticated')).toBeInTheDocument();
+    expect(seen.every((status) => status === 'authenticated')).toBe(true);
   });
 
   it('shows the page when the preferences can’t be loaded', async () => {
