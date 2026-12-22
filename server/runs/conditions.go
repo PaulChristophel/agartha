@@ -40,6 +40,39 @@ func approved(run model.JobRun, step int) bool {
 	return slices.ContainsFunc(run.Approvals, func(approval model.Approval) bool { return approval.Step == step })
 }
 
+// approvalWait is how long a step waits for an approval.
+func approvalWait(step model.RunStep) time.Duration {
+	if step.ApprovalTimeout > 0 {
+		return time.Duration(step.ApprovalTimeout) * time.Minute
+	}
+	return approvalLimit
+}
+
+// span says a duration in words, such as "4 hours" or "90 minutes".
+func span(wait time.Duration) string {
+	minutes := int(wait.Minutes())
+	unit := func(count int, name string) string {
+		if count == 1 {
+			return "1 " + name
+		}
+		return fmt.Sprintf("%d %ss", count, name)
+	}
+	switch {
+	case minutes%(24*60) == 0:
+		return unit(minutes/(24*60), "day")
+	case minutes%60 == 0:
+		return unit(minutes/60, "hour")
+	}
+	return unit(minutes, "minute")
+}
+
+// stillAsking tells whether a rollout still waits for an approval of a step that has no run.
+func stillAsking(run model.JobRun, steps []model.JobRun) bool {
+	return slices.ContainsFunc(run.Asked, func(asked model.Asked) bool {
+		return !approved(run, asked.Step) && !slices.ContainsFunc(steps, func(step model.JobRun) bool { return step.Step == asked.Step })
+	})
+}
+
 // deadline is the end of a rollout. The time limits don't count while it waits for someone.
 func deadline(run model.JobRun, now time.Time) time.Time {
 	if run.WaitingSince == nil {
@@ -110,9 +143,11 @@ func stand(step model.RunStep, after []model.StepAfter, before []Standing, start
 // Without any, the rollout has to wait.
 type decision struct {
 	start, ask []int
-	state      string
-	message    string
-	problems   []model.RunProblem
+	// expire are the steps that waited too long for an approval. They count as failed.
+	expire   []int
+	state    string
+	message  string
+	problems []model.RunProblem
 }
 
 // decide looks at the steps of a rollout that started so far.
@@ -123,8 +158,8 @@ func decide(run model.JobRun, started []model.JobRun, now time.Time) decision {
 		switch {
 		case standing.State == model.RunStarting || standing.State == model.RunRunning:
 			running = true
-		case standing.State == StepApproval && now.Sub(*standing.AskedAt) > approvalLimit:
-			over = fmt.Sprintf("Nobody approved step %d of %d within 7 days.", i+1, len(run.Steps))
+		case standing.State == StepApproval && now.Sub(*standing.AskedAt) >= approvalWait(run.Steps[i]):
+			what.expire = append(what.expire, i)
 		case standing.State == StepApproval:
 			waiting = true
 		case standing.Due == nil:
@@ -144,7 +179,7 @@ func decide(run model.JobRun, started []model.JobRun, now time.Time) decision {
 		return decision{}
 	case over != "":
 		return decision{state: model.RunFailed, message: over}
-	case running || waiting || len(what.start) > 0 || len(what.ask) > 0:
+	case running || waiting || len(what.start) > 0 || len(what.ask) > 0 || len(what.expire) > 0:
 		return what
 	}
 	return conclude(run, started, standings)

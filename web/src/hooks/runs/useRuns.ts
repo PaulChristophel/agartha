@@ -87,6 +87,8 @@ export interface RunStep {
   wait: number;
   /** Whether someone has to let it start. */
   approval?: boolean;
+  /** Minutes to wait for the approval; 0 or missing is 7 days. */
+  approval_timeout?: number;
   time_limit: number;
   /** Missing until the step starts. */
   run: Run | null;

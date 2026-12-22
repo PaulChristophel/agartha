@@ -126,7 +126,15 @@ func TestDecideAsksForApproval(t *testing.T) {
 	require.Equal(t, decision{}, decide(rollout, first, now), "the time limit pauses")
 	require.Equal(t, now.Add(59*time.Minute), deadline(rollout, now))
 	rollout.Asked[0].At = ago(8 * 24 * time.Hour)
-	require.Equal(t, "Nobody approved step 2 of 2 within 7 days.", decide(rollout, first, now).message)
+	require.Equal(t, decision{expire: []int{1}}, decide(rollout, first, now), "after 7 days, the step fails")
+	rollout.Asked[0].At = ago(3 * time.Hour)
+	rollout.Steps[1].ApprovalTimeout = 4 * 60
+	require.Equal(t, decision{}, decide(rollout, first, now), "within its own time limit")
+	rollout.Asked[0].At = ago(4 * time.Hour)
+	require.Equal(t, decision{expire: []int{1}}, decide(rollout, first, now), "after its own time limit")
+	require.True(t, stillAsking(rollout, first))
+	require.False(t, stillAsking(rollout, ran(rollout, good, bad)))
+	rollout.Steps[1].ApprovalTimeout = 0
 
 	rollout.WaitingSince, rollout.Deadline = nil, now.Add(time.Hour)
 	rollout.Approvals = []model.Approval{{Step: 1, By: "me"}}
@@ -176,4 +184,31 @@ func TestValidateSteps(t *testing.T) {
 	require.Contains(t, conditional(after(0, "maybe")), "not valid")
 	require.Contains(t, conditional(after(0, "success"), after(0, "failure")), "same step")
 	require.Contains(t, ValidateSteps([]model.RolloutStep{valid, {JobID: 1, TimeLimit: 60, After: []model.StepAfter{}, Approval: true}}), "needs no approval")
+}
+
+func TestTimedOutApprovalFollowsTheFailure(t *testing.T) {
+	now := time.Now()
+	rollout := model.JobRun{State: model.RunRunning, Deadline: now.Add(time.Hour), Steps: []model.RunStep{
+		{Name: "Build"}, {Name: "Deploy", Approval: true, ApprovalTimeout: 60}, {Name: "Tell", After: []model.StepAfter{after(1, model.AfterFailure)}},
+	}}
+	timedOut := ran(rollout, good, bad)
+	require.Equal(t, decision{start: []int{2}}, decide(rollout, timedOut, now))
+	what := decide(rollout, ran(rollout, good, bad, good), now)
+	require.Equal(t, model.RunSucceeded, what.state)
+	require.Contains(t, what.message, "Step 2 of 3, Deploy, failed, so step 3, Tell, ran.")
+}
+
+func TestSpan(t *testing.T) {
+	for minutes, said := range map[int]string{1: "1 minute", 90: "90 minutes", 60: "1 hour", 240: "4 hours", 24 * 60: "1 day", 7 * 24 * 60: "7 days"} {
+		require.Equal(t, said, span(time.Duration(minutes)*time.Minute))
+	}
+}
+
+func TestApprovalTimeoutNeedsAnApproval(t *testing.T) {
+	steps := []model.RolloutStep{{JobID: 1, TimeLimit: 60}, {JobID: 2, TimeLimit: 60, ApprovalTimeout: 30}}
+	require.Contains(t, ValidateSteps(steps), "only a step that needs an approval can wait for one")
+	steps[1].Approval = true
+	require.Empty(t, ValidateSteps(steps))
+	steps[1].ApprovalTimeout = 8 * 24 * 60
+	require.Contains(t, ValidateSteps(steps), "at most 7 days")
 }

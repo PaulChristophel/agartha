@@ -52,6 +52,7 @@ import {
   startsFirst,
   withoutStep,
   type StepDraft,
+  approvalTimeoutValid,
 } from './steps.ts';
 
 const MAX_STEPS = 20;
@@ -210,10 +211,22 @@ const StepFields: React.FC<StepFieldsProps> = ({
           />
         )}
         {!first && step.approval && (
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Whoever started the rollout can approve it, and superusers. Without an approval, the
-            rollout ends after 7 days.
-          </Typography>
+          <>
+            <TextField
+              type="number"
+              label="Minutes to wait for the approval"
+              placeholder="7 days"
+              value={step.approval_timeout}
+              error={!approvalTimeoutValid(step)}
+              onChange={(event) => onChange({ approval_timeout: event.target.value })}
+              slotProps={{ htmlInput: { min: 1, max: 10_080 }, inputLabel: { shrink: true } }}
+            />
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Whoever started the rollout can approve it, and superusers. If nobody does in time, at
+              most 7 days, the step counts as failed: steps that follow its failure start, and the
+              others don’t.
+            </Typography>
+          </>
         )}
       </Stack>
     </Paper>
@@ -254,6 +267,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
       (step.tgtType !== INVENTORY || step.tgt !== '') &&
       waitValid(step) &&
       limitValid(step) &&
+      approvalTimeoutValid(step) &&
       missingAnswer(open, { ...initialAnswers(open), ...step.answers }) === null
     );
   };

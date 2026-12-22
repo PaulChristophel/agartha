@@ -10,7 +10,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Project | [Playbook](/playbooks) | Can follow a branch in Git, or be edited here |
 | Inventory | [Inventory](/inventories) | A named group of minions, or a **device list** |
 | Dynamic inventory | **Fill from another system…** on a device list | Uses the same Ansible plugins |
-| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval |
+| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval, which times out as failed |
 | Survey | **Ask for values when it runs…** | |
 | Schedule | [Schedule](/schedules) | Runs with your own permissions |
 | Webhook | **After a push or tag in Git** in a schedule | |

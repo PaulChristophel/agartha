@@ -10,11 +10,25 @@ import {
   withoutStep,
   totalMinutes,
   formatMinutes,
+  approvalTimeoutValid,
 } from './steps.ts';
 
 describe('rollout steps', () => {
   it('formats minutes', () => {
     expect([0, 5, 60, 90].map(formatMinutes)).toEqual(['0 min', '5 min', '1 h', '1 h 30 min']);
+  });
+
+  it('keeps the approval time limit only for steps that need an approval', () => {
+    const drafts = [
+      { ...newStep(0), job_id: 1, approval: true, approval_timeout: '30' },
+      { ...newStep(1), job_id: 2, approval: true, approval_timeout: '240' },
+      { ...newStep(2), job_id: 3, approval: true, approval_timeout: '' },
+      { ...newStep(3), job_id: 4, approval: false, approval_timeout: '15' },
+    ];
+    expect(savedSteps(drafts).map((step) => step.approval_timeout)).toEqual([0, 240, 0, 0]);
+    expect(approvalTimeoutValid({ ...drafts[1], approval_timeout: '0' })).toBe(false);
+    expect(approvalTimeoutValid({ ...drafts[1], approval_timeout: '20000' })).toBe(false);
+    expect(approvalTimeoutValid(drafts[2])).toBe(true);
   });
 
   it('drops the wait of whichever step comes first', () => {
@@ -33,6 +47,7 @@ describe('rollout steps', () => {
         any: false,
         wait: 0,
         approval: false,
+        approval_timeout: 0,
         time_limit: 60,
       },
       {
@@ -44,6 +59,7 @@ describe('rollout steps', () => {
         any: false,
         wait: 15,
         approval: false,
+        approval_timeout: 0,
         time_limit: 60,
       },
     ]);

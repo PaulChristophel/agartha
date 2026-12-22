@@ -81,7 +81,12 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
         {run
           ? `Started ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
           : asks
-            ? `Waiting since ${formatTime(step.asked_at ?? undefined)}`
+            ? `Waiting since ${formatTime(step.asked_at ?? undefined)}, fails without an approval at ${formatTime(
+                new Date(
+                  new Date(step.asked_at ?? 0).getTime() +
+                    (step.approval_timeout || 10_080) * 60_000
+                ).toISOString()
+              )}`
             : due && step.wait > 0
               ? `${step.approval ? 'Asks for approval' : 'Starts'} at ${formatTime(due)}`
               : [

@@ -104,6 +104,8 @@ type Step struct {
 	Wait      int                `json:"wait,omitempty"`
 	Approval  bool               `json:"approval,omitempty"`
 	TimeLimit int                `json:"time_limit"`
+	// ApprovalTimeout is in minutes; 0 is 7 days.
+	ApprovalTimeout int `json:"approval_timeout,omitempty"`
 }
 
 // Question is a model.SurveyQuestion without its empty fields.
