@@ -107,7 +107,8 @@ type gathered struct {
 	recaps []model.HostRecap
 	// facts are by the name of the host in the inventory of Ansible.
 	facts map[string]map[string]any
-	// minionFacts are by minion, for a run on the minions themselves, where every host is localhost.
+	// minionFacts are by minion, for runs whose hosts are minions: on the minions themselves, where
+	// every host is localhost, or from the master, which reaches minions through Salt.
 	minionFacts map[string]map[string]any
 }
 
@@ -134,9 +135,7 @@ func (s *Service) recapHosts(ctx context.Context, run model.JobRun) gathered {
 		}
 		result.recaps = append(result.recaps, output.recaps(minion)...)
 		facts := output.facts()
-		if own := factsOfMinion(run, facts); own != nil {
-			result.minionFacts[item.ID] = own
-		}
+		maps.Copy(result.minionFacts, factsOfMinions(run, item.ID, facts))
 		maps.Copy(result.facts, facts)
 	}
 	return result
@@ -145,13 +144,26 @@ func (s *Service) recapHosts(ctx context.Context, run model.JobRun) gathered {
 // selfHost is the host of the inventory that a playbook on minions works on.
 const selfHost = "localhost"
 
-// factsOfMinion returns the facts that a playbook gathered on the minion that it ran on, or nil if
-// the run worked on other hosts than the minion itself.
-func factsOfMinion(run model.JobRun, facts map[string]map[string]any) map[string]any {
-	if run.Playbook == nil || run.OnMaster || run.Playbook.Place == model.OnMaster || run.Playbook.Place == model.OnRunner {
+// factsOfMinions returns, by minion, the facts that a playbook gathered on minions. A run on the
+// minions gathers them on the minion that answered, as localhost. A run from the master names the
+// minions that it reached through Salt as hosts. Other hosts, which a playbook can add, aren't
+// minions of the run. A run from a runner works on devices, which aren't minions.
+func factsOfMinions(run model.JobRun, answered string, facts map[string]map[string]any) map[string]map[string]any {
+	switch {
+	case run.Playbook == nil || run.Playbook.Place == model.OnRunner:
 		return nil
+	case run.OnMaster || run.Playbook.Place == model.OnMaster:
+		found := map[string]map[string]any{}
+		for _, minion := range run.Reached {
+			if facts[minion] != nil {
+				found[minion] = facts[minion]
+			}
+		}
+		return found
+	case facts[selfHost] != nil:
+		return map[string]map[string]any{answered: facts[selfHost]}
 	}
-	return facts[selfHost]
+	return nil
 }
 
 // storeMinionFacts keeps the facts that a playbook gathered on the minions that it ran on. A later

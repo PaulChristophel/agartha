@@ -185,7 +185,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		return
 	}
 	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", started.jid)
-	run.JID, run.OnMaster, run.Secrets = started.jid, started.onMaster, started.secrets
+	run.JID, run.OnMaster, run.Secrets, run.Reached = started.jid, started.onMaster, started.secrets, started.reached
 	run.Minions, run.Problems = append([]string{}, started.minions...), append([]model.RunProblem{}, started.problems...)
 	if started.jid == "" {
 		state, message := model.RunSucceeded, ""
@@ -203,7 +203,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {

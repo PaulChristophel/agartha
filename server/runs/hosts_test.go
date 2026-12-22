@@ -63,23 +63,30 @@ func TestDeviceInventory(t *testing.T) {
 	require.Zero(t, deviceInventory(model.JobRun{}))
 }
 
-func TestFactsOfMinion(t *testing.T) {
-	facts := map[string]map[string]any{
-		"localhost": {"ansible_architecture": "x86_64"},
-		"pi1":       {"ansible_architecture": "aarch64"},
-	}
-	for place, want := range map[string]map[string]any{
-		model.OnMinions: facts["localhost"],
-		"":              facts["localhost"],
-		model.OnMaster:  nil,
-		model.OnRunner:  nil,
-	} {
+func TestFactsOfMinions(t *testing.T) {
+	onMinions := model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnMinions}}
+	// A minion runs the playbook on itself, as localhost.
+	local := map[string]map[string]any{"localhost": {"ansible_architecture": "x86_64"}}
+	for _, place := range []string{model.OnMinions, ""} {
 		run := model.JobRun{Playbook: &model.PlaybookJob{Place: place}}
-		require.Equal(t, want, factsOfMinion(run, facts), place)
+		require.Equal(t, map[string]map[string]any{"web1": local["localhost"]}, factsOfMinions(run, "web1", local), place)
 	}
-	// A run that went to the master after all, and other jobs, don't belong to a minion.
-	require.Nil(t, factsOfMinion(model.JobRun{OnMaster: true, Playbook: &model.PlaybookJob{Place: model.OnMinions}}, facts))
-	require.Nil(t, factsOfMinion(model.JobRun{}, facts))
-	// Without gather_facts, there is nothing to keep.
-	require.Nil(t, factsOfMinion(model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnMinions}}, nil))
+	require.Nil(t, factsOfMinions(onMinions, "web1", nil), "without gather_facts there is nothing to keep")
+
+	// The master names the minions that it reaches through Salt. Hosts that the playbook added aren't
+	// minions of the run, and a minion that gathered nothing has nothing to keep.
+	fromMaster := map[string]map[string]any{
+		"web1":   {"ansible_architecture": "x86_64"},
+		"web2":   {"ansible_architecture": "aarch64"},
+		"added1": {"ansible_architecture": "armv7l"},
+	}
+	reached := []string{"web1", "web2", "web3"}
+	want := map[string]map[string]any{"web1": fromMaster["web1"], "web2": fromMaster["web2"]}
+	require.Equal(t, want, factsOfMinions(model.JobRun{Reached: reached, Playbook: &model.PlaybookJob{Place: model.OnMaster}}, "", fromMaster))
+	require.Equal(t, want, factsOfMinions(model.JobRun{OnMaster: true, Reached: reached, Playbook: &model.PlaybookJob{Place: model.OnMinions}}, "", fromMaster))
+	require.Empty(t, factsOfMinions(model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnMaster}}, "", fromMaster), "a run from before Reached was stored")
+
+	// A runner works on devices, and other jobs aren't playbooks.
+	require.Nil(t, factsOfMinions(model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnRunner}}, "runner1", fromMaster))
+	require.Nil(t, factsOfMinions(model.JobRun{}, "web1", local))
 }

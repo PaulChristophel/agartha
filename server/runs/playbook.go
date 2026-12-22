@@ -40,6 +40,8 @@ type launch struct {
 	minions  []string
 	problems []model.RunProblem
 	onMaster bool
+	// reached are the minions that a playbook from the master works on through Salt.
+	reached []string
 	// secrets is the folder of the credentials on the minions.
 	secrets string
 }

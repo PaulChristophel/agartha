@@ -29,7 +29,7 @@ type AnsibleFacts struct {
 // GetAnsibleFacts retrieves the facts that Ansible last gathered on a minion.
 //
 //	@Summary		Get the Ansible facts of a minion.
-//	@Description	Returns the facts that the last playbook to gather them found on the minion, when the playbook ran on the minion itself, without the environment of the shell. Playbooks from the master or a runner don't count.
+//	@Description	Returns the facts that the last playbook to gather them found on the minion, when the playbook ran on the minion itself or reached it from the Salt master, without the environment of the shell. Playbooks from a runner don't count.
 //	@Tags			SaltMinion
 //	@Produce		json
 //	@Success		200	{object}	AnsibleFacts
