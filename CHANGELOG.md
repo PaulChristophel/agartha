@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.53.0](https://github.com/PaulChristophel/agartha/compare/v0.52.0...v0.53.0) (2026-12-22)
+
+
+### Features
+
+* compare runners with salt-ssh on the help page ([e8ff867](https://github.com/PaulChristophel/agartha/commit/e8ff867306c115505ef596f52f66b8cbc54be5e3))
+* offer device lists to salt-ssh ([dea3fba](https://github.com/PaulChristophel/agartha/commit/dea3fba9cc7cbe0d65945a0551d9aa41778d6902))
+* offer device lists to salt-ssh, and more help ([e738f30](https://github.com/PaulChristophel/agartha/commit/e738f30f0cc3e6629c65dd8ed15c57c637a2edcd))
+* show examples of webhook jobs on the help page ([c35111c](https://github.com/PaulChristophel/agartha/commit/c35111c051b8cccfbfb3c2dd5eef1bd48db859e6))
+
 ## [0.52.0](https://github.com/PaulChristophel/agartha/compare/v0.51.0...v0.52.0) (2026-12-21)
 
 
