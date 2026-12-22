@@ -121,3 +121,96 @@ export function moved<T>(items: T[], from: number, to: number): T[] {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
+
+/** The conditions of a step, with what the form leaves implicit written out. */
+export const explicitAfter = (drafts: StepDraft[], index: number): DraftAfter[] =>
+  index === 0 ? [] : (drafts[index].after ?? [{ key: drafts[index - 1].key, when: 'success' }]);
+
+/** Whether a step waits, directly or through others, for another one. */
+function follows(drafts: StepDraft[], key: number, earlier: number): boolean {
+  const seen = new Set<number>();
+  const visit = (current: number): boolean => {
+    if (current === earlier) return true;
+    if (seen.has(current)) return false;
+    seen.add(current);
+    const index = drafts.findIndex((step) => step.key === current);
+    return index >= 0 && explicitAfter(drafts, index).some(({ key: next }) => visit(next));
+  };
+  return explicitAfter(
+    drafts,
+    drafts.findIndex((step) => step.key === key)
+  ).some(({ key: next }) => visit(next));
+}
+
+/** Puts each step after those it waits for, keeping the order otherwise. */
+function sorted(drafts: StepDraft[]): StepDraft[] {
+  const explicit = drafts.map((step, index) => ({ ...step, after: explicitAfter(drafts, index) }));
+  const left = [...explicit];
+  const done: StepDraft[] = [];
+  while (left.length > 0) {
+    const ready = left.findIndex((step) =>
+      step.after!.every(({ key }) => done.some((placed) => placed.key === key))
+    );
+    // There are no loops, so one is always ready.
+    done.push(...left.splice(ready, 1));
+  }
+  return done;
+}
+
+/**
+ * Lets a step wait for another one's result. Returns why not, if it can't: a step can't wait for
+ * itself, twice for the same step, or for one that waits for it.
+ */
+export function connected(
+  drafts: StepDraft[],
+  fromKey: number,
+  toKey: number,
+  when: StepAfter['when']
+): StepDraft[] | string {
+  const from = drafts.findIndex(({ key }) => key === fromKey);
+  const to = drafts.findIndex(({ key }) => key === toKey);
+  if (from < 0 || to < 0 || from === to) return 'A step can’t wait for itself.';
+  if (explicitAfter(drafts, to).some(({ key }) => key === fromKey)) {
+    return `Step ${to + 1} already waits for step ${from + 1}.`;
+  }
+  if (follows(drafts, fromKey, toKey)) {
+    return `Step ${from + 1} already waits for step ${to + 1}, so this would go in a circle.`;
+  }
+  const next =
+    to > from
+      ? drafts.map((step, index) => ({
+          ...step,
+          after: index === to ? explicitAfter(drafts, to) : step.after,
+        }))
+      : drafts.map((step, index) => ({ ...step, after: explicitAfter(drafts, index) }));
+  const added = next.map((step) =>
+    step.key === toKey ? { ...step, after: [...(step.after ?? []), { key: fromKey, when }] } : step
+  );
+  return to > from ? added : sorted(added);
+}
+
+/** Adds a step that waits for a result of another one. */
+export const addedAfter = (
+  drafts: StepDraft[],
+  fromKey: number,
+  when: StepAfter['when'],
+  key: number
+): StepDraft[] => [...drafts, { ...newStep(key), after: [{ key: fromKey, when }] }];
+
+/** Changes or removes what a step waits for. Without any condition left, it starts with the rollout. */
+export function changedCondition(
+  drafts: StepDraft[],
+  fromKey: number,
+  toKey: number,
+  when: StepAfter['when'] | null
+): StepDraft[] {
+  const to = drafts.findIndex(({ key }) => key === toKey);
+  const after = explicitAfter(drafts, to)
+    .map((condition) =>
+      condition.key === fromKey ? { ...condition, when: when ?? condition.when } : condition
+    )
+    .filter((condition) => when !== null || condition.key !== fromKey);
+  return drafts.map((step, index) =>
+    index === to ? { ...step, after, any: after.length > 1 && Boolean(step.any) } : step
+  );
+}
