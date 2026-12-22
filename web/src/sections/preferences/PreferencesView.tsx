@@ -81,7 +81,7 @@ const PreferencesView: React.FC = () => {
         onSubmit={(event: React.SyntheticEvent) => {
           event.preventDefault();
           save.mutate(
-            { ...draft, theme: saved.theme },
+            { ...draft, theme: saved.theme, dashboard: saved.dashboard },
             { onSuccess: (preferences) => setDraft(preferences) }
           );
         }}

@@ -34,6 +34,21 @@ Choose **Schedule…** next to one of your own saved jobs, or **New schedule** o
 
 Scheduled jobs run with your permissions. That's why you can only schedule jobs that you own. [Scheduling](/help/scheduling) explains it for playbooks, Salt and `salt-run`.
 
+## The dashboard
+
+The **Dashboard**, the first page after you sign in, shows what needs you:
+
+- **Waiting for you**: rollout steps that wait for your approval, and when they fail without it.
+- **Recent failures**: your runs that failed in the last day, and the failed Salt returns then.
+- **Coming up**: the next scheduled runs.
+- **Quiet minions**: accepted minions that returned nothing for 3 days. They may be off or broken.
+- **Devices**: devices that the last playbook couldn't reach or failed on, by device list.
+- **Sync problems**: playbooks and device lists that couldn't get the latest from Git or their inventory plugin.
+- **Recent activity**: the latest entries of the audit log, for superusers.
+- **Expiring soon**: your API tokens that expire within a week.
+
+Each card shows only what you may see. **Arrange** hides cards and changes their order. The choice is saved with your preferences, and cards added in later versions appear at the end.
+
 ## When something fails
 
 - [Jobs](/jobs) lists what ran. Open a job to see the output of each minion.

@@ -1,5 +1,7 @@
 import type { Run } from 'src/hooks/runs/useRuns.ts';
 
+import type { DashboardLayout } from 'src/api/preferences.ts';
+
 export const DAY = 24 * 60 * 60_000;
 
 /** Where a run is shown. */
@@ -24,4 +26,14 @@ export function waitingSteps(run: Run) {
         ]
       : []
   );
+}
+
+/**
+ * Puts the cards in the user's order, then the cards that the order doesn't name in their usual
+ * order. Names of cards that don't exist, or that the user may not see, drop out.
+ */
+export function arrange(cards: readonly string[], layout: DashboardLayout) {
+  const named = layout.order.filter((id) => cards.includes(id));
+  const ordered = [...named, ...cards.filter((id) => !named.includes(id))];
+  return ordered.map((id) => ({ id, shown: !layout.hidden.includes(id) }));
 }

@@ -80,6 +80,16 @@ Once the application is running, open your web browser and navigate to http://lo
 
 The **Help** page in the app has guides for users: getting started, coming from Ansible Tower, devices without Salt, and permissions. Their texts are in [web/src/help](web/src/help). The sections below go into more detail, also for administrators.
 
+### Dashboard
+
+The dashboard has cards for what needs attention: rollout steps that wait for an approval, recent failures, the next scheduled runs, accepted minions without recent returns, devices that the last playbook failed on, playbooks and device lists that failed to sync, the latest audit entries (superusers only) and API tokens that expire within a week. Each user can hide cards and change their order with **Arrange**; the choice is stored in the `dashboard` field of their preferences (`GET` and `PUT /api/v1/preferences`).
+
+The cards use these read-only endpoints, which need permission to read Salt data and show only what the user may see:
+
+- `POST /api/v1/dashboard/quiet_minions` takes the accepted minion IDs and returns those without a return in the last days.
+- `GET /api/v1/dashboard/devices` returns devices in trouble, grouped by device list.
+- `GET /api/v1/dashboard/sync_problems` returns playbooks and device lists whose last sync failed.
+
 ### Schedules and notifications
 
 Saved jobs hold a command or a playbook run. Their owner can schedule them on the Schedules page, once or repeatedly.

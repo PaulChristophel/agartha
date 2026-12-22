@@ -1,69 +1,57 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 import Grid from '@mui/material/Grid';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
+import Typography from '@mui/material/Typography';
 
 import { useSession } from 'src/api/session.ts';
+import { usePreferences } from 'src/api/preferences.ts';
 
 import AccessNote from 'src/components/AccessNote.tsx';
 
-import SyncCard from './SyncCard.tsx';
-import TokensCard from './TokensCard.tsx';
-import KeysWidget from './KeysWidget.tsx';
-import WaitingCard from './WaitingCard.tsx';
-import DevicesCard from './DevicesCard.tsx';
-import ActivityCard from './ActivityCard.tsx';
-import StatusWidget from './StatusWidget.tsx';
-import FailuresCard from './FailuresCard.tsx';
-import UpcomingCard from './UpcomingCard.tsx';
-import ConformityWidget from './ConformityWidget.tsx';
-import QuietMinionsCard from './QuietMinionsCard.tsx';
-
-const SMALL = { xs: 12, sm: 6, md: 4, lg: 3 };
-const WIDE = { xs: 12, md: 6, xl: 3 };
+import { arrange } from './cards.ts';
+import { CARDS } from './registry.tsx';
+import ArrangeDialog from './ArrangeDialog.tsx';
 
 const AppView: React.FC = () => {
   const superuser = useSession().authUser?.is_superuser ?? false;
+  const { dashboard } = usePreferences();
+  const [arranging, setArranging] = useState(false);
+  const cards = CARDS.filter((card) => superuser || !card.superuserOnly);
+  const shown = arrange(
+    cards.map((card) => card.id),
+    dashboard
+  ).filter((row) => row.shown);
   return (
     <Container maxWidth="xl">
       <AccessNote of="jobs" />
+      <Stack direction="row" sx={{ justifyContent: 'flex-end', mb: 2 }}>
+        <Button size="small" onClick={() => setArranging(true)}>
+          Arrange
+        </Button>
+      </Stack>
+      {shown.length === 0 && (
+        <Typography sx={{ color: 'text.secondary' }}>
+          Every card is hidden. Choose Arrange to show some.
+        </Typography>
+      )}
       <Grid container spacing={3}>
-        <Grid size={WIDE}>
-          <WaitingCard />
-        </Grid>
-        <Grid size={WIDE}>
-          <FailuresCard />
-        </Grid>
-        <Grid size={WIDE}>
-          <UpcomingCard />
-        </Grid>
-        <Grid size={WIDE}>
-          <QuietMinionsCard />
-        </Grid>
-        <Grid size={WIDE}>
-          <DevicesCard />
-        </Grid>
-        <Grid size={WIDE}>
-          <SyncCard />
-        </Grid>
-        {superuser && (
-          <Grid size={WIDE}>
-            <ActivityCard />
-          </Grid>
-        )}
-        <Grid size={WIDE}>
-          <TokensCard />
-        </Grid>
-        <Grid size={SMALL}>
-          <ConformityWidget />
-        </Grid>
-        <Grid size={SMALL}>
-          <KeysWidget />
-        </Grid>
-        <Grid size={SMALL}>
-          <StatusWidget />
-        </Grid>
+        {shown.map(({ id }) => {
+          const card = cards.find((other) => other.id === id)!;
+          return (
+            <Grid key={id} size={card.size}>
+              {card.element}
+            </Grid>
+          );
+        })}
       </Grid>
+      <ArrangeDialog
+        open={arranging}
+        onClose={() => setArranging(false)}
+        cards={cards.map(({ id, title }) => ({ id, title }))}
+      />
     </Container>
   );
 };
