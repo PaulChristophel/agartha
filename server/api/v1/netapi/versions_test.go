@@ -111,3 +111,20 @@ type deniedSalt struct{}
 func (deniedSalt) Call(context.Context, model.JobCommand) ([]any, error) {
 	return nil, saltapi.ErrDenied
 }
+
+func TestRecordedVersions(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	got, ok := parseRecorded(`{"salt": "3008.6", "ansible": "2.22.1"}`, at)
+	if !ok || got.Salt != "3008.6" || got.Ansible != "2.22.1" || got.AnsibleProblem != "" || !got.CheckedAt.Equal(at) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	got, ok = parseRecorded(`{"salt": "3008.6", "ansible": ""}`, at)
+	if !ok || got.AnsibleProblem == "" {
+		t.Fatalf("without Ansible: %+v, %v", got, ok)
+	}
+	for _, data := range []string{`{"ansible": "2.22.1"}`, `"3008.6"`, `not json`} {
+		if _, ok := parseRecorded(data, at); ok {
+			t.Fatalf("accepted %s", data)
+		}
+	}
+}
