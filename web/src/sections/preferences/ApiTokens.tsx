@@ -19,6 +19,8 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { TOKENS_URL, useApiTokens, type ApiToken } from 'src/hooks/tokens/useApiTokens.ts';
+
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -28,25 +30,13 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
-interface ApiToken {
-  id: number;
-  name: string;
-  prefix: string;
-  owner: string;
-  created_at: string;
-  last_used_at: string | null;
-  expires_at: string | null;
-  /** Set when the list arrives, since pages must not read the clock while they render. */
-  expired?: boolean;
-}
-
 interface Limits {
   /** 0 if tokens may last without end. */
   max_days: number;
   default_days: number;
 }
 
-const URL = '/api/v1/tokens';
+const URL = TOKENS_URL;
 const PRESETS: [number, string][] = [
   [7, 'A week'],
   [30, '30 days'],
@@ -139,16 +129,7 @@ const ApiTokens: React.FC = () => {
   const [created, setCreated] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const all = superuser && everyone;
-  const { data: tokens = [], error } = useQuery({
-    queryKey: queryKeys.tokens.list(all),
-    queryFn: async ({ signal }) =>
-      (await apiClient.get<ApiToken[]>(URL, { params: all ? { all: true } : {}, signal })).data.map(
-        (token) => ({
-          ...token,
-          expired: token.expires_at !== null && new Date(token.expires_at).getTime() < Date.now(),
-        })
-      ),
-  });
+  const { data: tokens = [], error } = useApiTokens(all);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.tokens.all() });
   const create = useMutation({
     mutationFn: async () =>

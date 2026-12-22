@@ -6,8 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Run } from 'src/hooks/runs/useRuns.ts';
 
 import SyncCard from './SyncCard.tsx';
+import TokensCard from './TokensCard.tsx';
 import WaitingCard from './WaitingCard.tsx';
 import DevicesCard from './DevicesCard.tsx';
+import ActivityCard from './ActivityCard.tsx';
 import FailuresCard from './FailuresCard.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
 import { runPage, waitingSteps } from './cards.ts';
@@ -18,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   keys: { minions: ['web1', 'web2'], isLoading: false, error: null as Error | null },
   failedReturns: 0,
+  superuser: true,
+}));
+vi.mock('src/api/session.ts', () => ({
+  useSession: () => ({ authUser: { is_superuser: mocks.superuser } }),
 }));
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
 vi.mock('src/hooks/netapi/wheel/useKeys.ts', () => ({ default: () => mocks.keys }));
@@ -58,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.keys = { minions: ['web1', 'web2'], isLoading: false, error: null };
   mocks.failedReturns = 0;
+  mocks.superuser = true;
 });
 
 describe('helpers', () => {
@@ -274,5 +281,65 @@ describe('cards', () => {
       '/devices/4'
     );
     expect(screen.getByText(/auth failed/)).toBeInTheDocument();
+  });
+
+  it('lists the tokens that expire within a week', async () => {
+    const days = (n: number) => later(n * 24 * 60);
+    mocks.get.mockResolvedValue({
+      data: [
+        { id: 1, name: 'ci', expires_at: days(3), last_used_at: null },
+        { id: 2, name: 'later', expires_at: days(30), last_used_at: null },
+        { id: 3, name: 'gone', expires_at: ago(60), last_used_at: null },
+        { id: 4, name: 'forever', expires_at: null, last_used_at: null },
+        { id: 5, name: 'deploy', expires_at: days(1), last_used_at: ago(10) },
+      ],
+    });
+    show(<TokensCard />);
+    await screen.findByText('API token ci');
+    expect(
+      screen.getAllByRole('link', { name: /API token/ }).map((link) => link.textContent)
+    ).toEqual(['API token deploy', 'API token ci']);
+    expect(screen.getByText(/Expires in 3 days, never used/)).toBeInTheDocument();
+  });
+
+  it('shows the latest activity to superusers', async () => {
+    mocks.get.mockResolvedValue({
+      data: {
+        count: 2,
+        results: [
+          {
+            id: 2,
+            time: ago(1),
+            username: 'alice',
+            known: true,
+            action: 'token.create',
+            summary: 'ci',
+            status: 201,
+            details: {},
+          },
+          {
+            id: 1,
+            time: ago(2),
+            username: 'mallory',
+            known: false,
+            action: 'auth.login',
+            summary: '',
+            status: 401,
+            details: { reason: 'wrong password' },
+          },
+        ],
+      },
+    });
+    show(<ActivityCard />);
+    expect(await screen.findByText(/alice · /)).toBeInTheDocument();
+    expect(screen.getByText(/: wrong password$/)).toBeInTheDocument();
+    expect(screen.getByText(/mallory \(unknown\) · .* · failed \(401\)/)).toBeInTheDocument();
+  });
+
+  it('shows no activity to others', () => {
+    mocks.superuser = false;
+    const { container } = show(<ActivityCard />);
+    expect(container).toBeEmptyDOMElement();
+    expect(mocks.get).not.toHaveBeenCalled();
   });
 });

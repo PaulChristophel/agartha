@@ -11,61 +11,7 @@ import type { AuditEntry } from 'src/hooks/auditLog/useAuditLog.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 
-const ACTIONS: Record<string, string> = {
-  'auth.login': 'Sign in',
-  'auth.logout': 'Sign out',
-  'salt.run': 'Run Salt command',
-  'salt.login': 'Connect to Salt',
-  'key.accept': 'Accept minion key',
-  'key.reject': 'Reject minion key',
-  'key.delete': 'Delete minion key',
-  'key.write': 'Write minion key',
-  'key.run': 'Run key command',
-  'playbook.create': 'Create playbook',
-  'playbook.import': 'Import playbook',
-  'playbook.update': 'Change playbook',
-  'playbook.delete': 'Delete playbook',
-  'playbook.follow': 'Follow Git repository',
-  'playbook.unfollow': 'Stop following Git repository',
-  'playbook.sync': 'Update playbook from Git',
-  'playbook.run': 'Run playbook',
-  'playbook.stop': 'Stop playbook',
-  'saved_job.create': 'Create saved job',
-  'saved_job.update': 'Change saved job',
-  'saved_job.delete': 'Delete saved job',
-  'import.run': 'Import file',
-  'inventory.create': 'Create inventory',
-  'inventory.import': 'Read devices from Git',
-  'inventory.follow': 'Make inventory follow a source',
-  'inventory.lookup': 'Run inventory plugin',
-  'inventory.unfollow': 'Stop following Git repository',
-  'inventory.sync': 'Update devices from Git',
-  'inventory.test': 'Test devices',
-  'inventory.update': 'Change inventory',
-  'inventory.delete': 'Delete inventory',
-  'rollout.run': 'Start rollout',
-  'rollout.step': 'Run rollout step',
-  'rollout.stop': 'Stop rollout',
-  'rollout.approve': 'Approve rollout step',
-  'schedule.create': 'Create schedule',
-  'schedule.update': 'Change schedule',
-  'schedule.delete': 'Delete schedule',
-  'schedule.run': 'Run scheduled job',
-  'notification.test': 'Test notification',
-  'token.create': 'Create API token',
-  'token.delete': 'Revoke API token',
-  'credential.create': 'Store credential',
-  'credential.update': 'Change credential',
-  'credential.delete': 'Delete credential',
-  'team.create': 'Create team',
-  'team.update': 'Change team',
-  'team.delete': 'Delete team',
-  'team.add_member': 'Add team member',
-  'team.remove_member': 'Remove team member',
-  'cache.create': 'Write Salt cache',
-  'cache.delete': 'Delete Salt cache',
-  'other.change': 'Other change',
-};
+import { actionLabel } from './actions.ts';
 
 const Result: React.FC<{ status: number }> = ({ status }) => {
   if (status === 0) return <Chip size="small" color="warning" label="Not finished" />;
@@ -101,7 +47,7 @@ const AuditRow: React.FC<{ entry: AuditEntry }> = ({ entry }) => {
           {entry.username}
           {!entry.known && ' (not verified)'}
         </TableCell>
-        <TableCell>{ACTIONS[entry.action] ?? entry.action}</TableCell>
+        <TableCell>{actionLabel(entry.action)}</TableCell>
         <TableCell sx={{ overflowWrap: 'anywhere' }}>
           {entry.action.startsWith('auth.') ? details.reason : entry.summary}
         </TableCell>
