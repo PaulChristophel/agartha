@@ -11,9 +11,11 @@ import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
+import ToggleButton from '@mui/material/ToggleButton';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
@@ -45,13 +47,16 @@ import {
   newStep,
   canMoveUp,
   waitValid,
+  connected,
   draftSteps,
   limitValid,
   savedAfter,
   savedSteps,
+  addedAfter,
   startsFirst,
   withoutStep,
   type StepDraft,
+  changedCondition,
   approvalTimeoutValid,
 } from './steps.ts';
 
@@ -67,6 +72,8 @@ interface StepFieldsProps {
   onChange: (change: Partial<StepDraft>) => void;
   onMove: (to: number) => void;
   onRemove: () => void;
+  /** Whether the steps show as a graph, where their order follows from their conditions. */
+  inGraph?: boolean;
 }
 
 const openQuestions = (job: SavedJob | undefined, asked: Set<string>) =>
@@ -81,6 +88,7 @@ const StepFields: React.FC<StepFieldsProps> = ({
   onChange,
   onMove,
   onRemove,
+  inGraph = false,
 }) => {
   const job = jobs.find(({ id }) => id === step.job_id);
   const questions = openQuestions(job, asked);
@@ -94,20 +102,24 @@ const StepFields: React.FC<StepFieldsProps> = ({
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="subtitle2">Step {index + 1}</Typography>
           <Box>
-            <Button
-              size="small"
-              disabled={!canMoveUp(steps, index)}
-              onClick={() => onMove(index - 1)}
-            >
-              Up
-            </Button>
-            <Button
-              size="small"
-              disabled={index === steps.length - 1 || !canMoveUp(steps, index + 1)}
-              onClick={() => onMove(index + 1)}
-            >
-              Down
-            </Button>
+            {!inGraph && (
+              <>
+                <Button
+                  size="small"
+                  disabled={!canMoveUp(steps, index)}
+                  onClick={() => onMove(index - 1)}
+                >
+                  Up
+                </Button>
+                <Button
+                  size="small"
+                  disabled={index === steps.length - 1 || !canMoveUp(steps, index + 1)}
+                  onClick={() => onMove(index + 1)}
+                >
+                  Down
+                </Button>
+              </>
+            )}
             <Button size="small" color="error" disabled={steps.length === 1} onClick={onRemove}>
               Remove
             </Button>
@@ -256,6 +268,8 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
   });
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
+  const [view, setView] = useState<'graph' | 'list'>('graph');
+  const [selectedKey, setSelectedKey] = useState<number | null>(null);
   const save = useSaveJob();
 
   const asked = new Set(questions.map(({ variable }) => variable));
@@ -272,6 +286,37 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     );
   };
   const hidden = steps.some((step) => !reachesAll(jobOf(step), sharing));
+  const nextKey = () => Math.max(...steps.map(({ key }) => key)) + 1;
+  const selected = Math.max(
+    0,
+    steps.findIndex(({ key }) => key === selectedKey)
+  );
+  const changeStep = (step: StepDraft) => (change: Partial<StepDraft>) =>
+    setSteps((current) =>
+      current.map((item) => (item.key === step.key ? { ...item, ...change } : item))
+    );
+  const stepFields = (step: StepDraft, index: number) => (
+    <StepFields
+      key={step.key}
+      step={step}
+      index={index}
+      steps={steps}
+      jobs={jobs}
+      asked={asked}
+      inGraph={view === 'graph'}
+      onChange={changeStep(step)}
+      onMove={(to) => setSteps((current) => moved(current, index, to))}
+      onRemove={() => {
+        setSteps((current) => withoutStep(current, step.key));
+        setSelectedKey(null);
+      }}
+    />
+  );
+  const graphSteps = steps.map((step, index) => ({
+    name: jobOf(step)?.name ?? 'Choose a job',
+    after: savedAfter(step, index, steps),
+    incomplete: !complete(step),
+  }));
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -334,42 +379,65 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
               value={description}
               onChange={(event) => setDescription(event.target.value)}
             />
-            {steps.map((step, index) => (
-              <StepFields
-                key={step.key}
-                step={step}
-                index={index}
-                steps={steps}
-                jobs={jobs}
-                asked={asked}
-                onChange={(change) =>
-                  setSteps((current) =>
-                    current.map((item) => (item.key === step.key ? { ...item, ...change } : item))
-                  )
-                }
-                onMove={(to) => setSteps((current) => moved(current, index, to))}
-                onRemove={() => setSteps((current) => withoutStep(current, step.key))}
-              />
-            ))}
-            <Button
-              size="small"
-              sx={{ alignSelf: 'flex-start' }}
-              disabled={steps.length >= MAX_STEPS}
-              onClick={() =>
-                setSteps((current) => [
-                  ...current,
-                  newStep(Math.max(...current.map(({ key }) => key)) + 1),
-                ])
-              }
-            >
-              Add step
-            </Button>
-            <RolloutGraph
-              steps={steps.map((step, index) => ({
-                name: jobOf(step)?.name ?? '…',
-                after: savedAfter(step, index, steps),
-              }))}
-            />
+            <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+              <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
+                Steps
+              </Typography>
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                aria-label="Show the steps"
+                value={view}
+                onChange={(_event, value: 'graph' | 'list' | null) => value && setView(value)}
+              >
+                <ToggleButton value="graph">Graph</ToggleButton>
+                <ToggleButton value="list">List</ToggleButton>
+              </ToggleButtonGroup>
+            </Stack>
+            {view === 'graph' ? (
+              <>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Click a step to change it. Click the + of a step to add one after it, or drag it
+                  onto another step, which then waits for this one. Click a line to change or remove
+                  it.
+                </Typography>
+                <RolloutGraph
+                  steps={graphSteps}
+                  editing={{
+                    selected,
+                    canAdd: steps.length < MAX_STEPS,
+                    onSelect: (index) => setSelectedKey(steps[index].key),
+                    onAdd: (index, when) => {
+                      const key = nextKey();
+                      setSteps(addedAfter(steps, steps[index].key, when, key));
+                      setSelectedKey(key);
+                    },
+                    onConnect: (from, to, when) => {
+                      const next = connected(steps, steps[from].key, steps[to].key, when);
+                      if (typeof next === 'string') return next;
+                      setSteps(next);
+                      return null;
+                    },
+                    onCondition: (from, to, when) =>
+                      setSteps(changedCondition(steps, steps[from].key, steps[to].key, when)),
+                  }}
+                />
+                {stepFields(steps[selected], selected)}
+              </>
+            ) : (
+              <>
+                {steps.map(stepFields)}
+                <Button
+                  size="small"
+                  sx={{ alignSelf: 'flex-start' }}
+                  disabled={steps.length >= MAX_STEPS}
+                  onClick={() => setSteps((current) => [...current, newStep(nextKey())])}
+                >
+                  Add step
+                </Button>
+                <RolloutGraph steps={graphSteps} />
+              </>
+            )}
             {surveyOpen ? (
               <Box>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
