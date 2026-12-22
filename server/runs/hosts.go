@@ -102,18 +102,27 @@ func (o playbookOutput) facts() map[string]map[string]any {
 	return found
 }
 
-// recapHosts reads the recaps of a playbook run from its results. It returns nil for other runs.
-func (s *Service) recapHosts(ctx context.Context, run model.JobRun) ([]model.HostRecap, map[string]map[string]any) {
+// gathered is what a playbook run learned about the hosts that it worked on.
+type gathered struct {
+	recaps []model.HostRecap
+	// facts are by the name of the host in the inventory of Ansible.
+	facts map[string]map[string]any
+	// minionFacts are by minion, for a run on the minions themselves, where every host is localhost.
+	minionFacts map[string]map[string]any
+}
+
+// recapHosts reads the recaps and facts of a playbook run from its results. It finds nothing for
+// other runs.
+func (s *Service) recapHosts(ctx context.Context, run model.JobRun) gathered {
 	if (run.Playbook == nil && run.AdHoc == nil) || run.JID == "" {
-		return nil, nil
+		return gathered{}
 	}
 	found, err := s.records.results(ctx, run.JID)
 	if err != nil {
 		s.report("read the recap of a playbook", err)
-		return nil, nil
+		return gathered{}
 	}
-	var recaps []model.HostRecap
-	facts := map[string]map[string]any{}
+	result := gathered{facts: map[string]map[string]any{}, minionFacts: map[string]map[string]any{}}
 	for _, item := range found {
 		output, ok := outputIn(item.Return.Data)
 		if !ok {
@@ -123,10 +132,44 @@ func (s *Service) recapHosts(ctx context.Context, run model.JobRun) ([]model.Hos
 		if run.OnMaster {
 			minion = ""
 		}
-		recaps = append(recaps, output.recaps(minion)...)
-		maps.Copy(facts, output.facts())
+		result.recaps = append(result.recaps, output.recaps(minion)...)
+		facts := output.facts()
+		if own := factsOfMinion(run, facts); own != nil {
+			result.minionFacts[item.ID] = own
+		}
+		maps.Copy(result.facts, facts)
 	}
-	return recaps, facts
+	return result
+}
+
+// selfHost is the host of the inventory that a playbook on minions works on.
+const selfHost = "localhost"
+
+// factsOfMinion returns the facts that a playbook gathered on the minion that it ran on, or nil if
+// the run worked on other hosts than the minion itself.
+func factsOfMinion(run model.JobRun, facts map[string]map[string]any) map[string]any {
+	if run.Playbook == nil || run.OnMaster || run.Playbook.Place == model.OnMaster || run.Playbook.Place == model.OnRunner {
+		return nil
+	}
+	return facts[selfHost]
+}
+
+// storeMinionFacts keeps the facts that a playbook gathered on the minions that it ran on. A later
+// run wins.
+func storeMinionFacts(ctx context.Context, database *gorm.DB, run model.JobRun, facts map[string]map[string]any, now time.Time) error {
+	if len(facts) == 0 {
+		return nil
+	}
+	rows := make([]model.MinionFacts, 0, len(facts))
+	for _, minion := range sortedKeys(facts) {
+		rows = append(rows, model.MinionFacts{Minion: minion, RunID: run.ID, RunName: run.Name, Facts: facts[minion], FactsAt: now})
+	}
+	return database.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "minion"}},
+		DoUpdates: clause.AssignmentColumns([]string{"run_id", "run_name", "facts", "facts_at"}),
+		// An older run that finishes late doesn't win over a newer one.
+		Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "minion_facts.run_id <= excluded.run_id"}}},
+	}).Create(&rows).Error
 }
 
 // deviceInventory returns the inventory whose devices a run from a runner worked on, or 0.
