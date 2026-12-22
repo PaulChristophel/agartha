@@ -64,6 +64,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/PaulChristophel/agartha/server/notify"
+	"github.com/PaulChristophel/agartha/server/overrides"
 	jobruns "github.com/PaulChristophel/agartha/server/runs"
 	gormsessions "github.com/gin-contrib/sessions/gorm"
 	swaggerfiles "github.com/swaggo/files"
@@ -78,13 +79,10 @@ var (
 	casOptions       config.CASOptions
 	oidcOptions      config.OIDCOptions
 	singleLogout     bool
-	maxFailedSignIns int
 	saltOptions      config.SaltOptions
 	playbookOptions  config.PlaybookOptions
 	authMethods      []string
-	notifyOptions    config.NotificationOptions
 	forwardOptions   config.ForwardOptions
-	tokenOptions     config.APITokenOptions
 	credentialBox    *storedcredentials.Box
 	runService       *jobruns.Service
 	playbookSyncer   *playbooks.Syncer
@@ -92,19 +90,20 @@ var (
 	log              *zap.Logger
 )
 
+// settingsInterval is how often each server looks for settings that superusers changed on
+// another server.
+const settingsInterval = 30 * time.Second
+
 func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	options = agarthaOptions.HTTP
 	ldapOptions = agarthaOptions.LDAP
 	casOptions = agarthaOptions.CAS
 	oidcOptions = agarthaOptions.OIDC
 	singleLogout = agarthaOptions.Auth.SingleLogout
-	maxFailedSignIns = agarthaOptions.Auth.MaxFailedSignIns
 	saltOptions = agarthaOptions.Salt
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
-	notifyOptions = agarthaOptions.Notifications
 	forwardOptions = agarthaOptions.Forward
-	tokenOptions = agarthaOptions.APITokens
 	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
 	credentialBox.Connect(secretstores.New(agarthaOptions.Credentials.StoreHosts))
 	var err error
@@ -171,6 +170,13 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	router.Use(sessions.Sessions("agarthaAuthSession", store))
 	// Stops after the server, so that the last requests are forwarded too.
 	defer forward.Start(forwardOptions, logger.GetLogger()).Stop()
+	// Superusers can change some settings on the administration page. They take effect before the
+	// routes start, and later while Agartha runs.
+	settingsContext, stopSettings := context.WithCancel(context.Background())
+	defer stopSettings()
+	if err := overrides.Start(settingsContext, db.DB, settingsInterval, logger.GetLogger()); err != nil {
+		return err
+	}
 	addServerRoutes(router)
 	addStaticRoutes(router, frontend)
 
@@ -279,7 +285,8 @@ func addServerRoutes(router *gin.Engine) {
 	authRoute := router.Group("/auth", audit.Log(db.DB))
 	auth.SetOptions([]byte(options.Secret), authMethods, ldapOptions, casOptions, options.CookieSecure)
 	auth.SetSSOOptions(oidcOptions, singleLogout)
-	auth.SetSignInLimit(maxFailedSignIns, len(options.TrustedProxies) > 0)
+	auth.SetSignInLimit(config.Current().Auth.MaxFailedSignIns, len(options.TrustedProxies) > 0)
+	config.Subscribe(func(c config.Config) { auth.SetMaxFailedSignIns(c.Auth.MaxFailedSignIns) })
 	auth.AddRoutes(authRoute, router.Group("", audit.Log(db.DB)))
 	auth.AddSessionRoutes(authRoute.Group(
 		"",
@@ -289,14 +296,14 @@ func addServerRoutes(router *gin.Engine) {
 
 	grpV1 := router.Group(
 		"/api/v1",
-		middleware.APITokenAuth(db.DB, tokenOptions.MaxDays),
+		middleware.APITokenAuth(db.DB, func() int { return config.Current().APITokens.MaxDays }),
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
 		audit.Log(db.DB),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
-	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
+	tokens.AddRoutes(grpV1, db.DB, func() config.APITokenOptions { return config.Current().APITokens })
 	teams.AddRoutes(grpV1, db.DB)
 	admin.AddRoutes(grpV1, db.DB, saltOptions)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
@@ -323,7 +330,7 @@ func addServerRoutes(router *gin.Engine) {
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
 	transfer.AddRoutes(saltOperational, db.DB)
-	notifier := notify.New(notifyOptions)
+	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)

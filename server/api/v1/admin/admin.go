@@ -72,6 +72,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions) 
 	group.GET("/users", h.users)
 	group.PUT("/users/:id", h.update)
 	group.GET("/settings", h.settings)
+	group.PUT("/settings/:key", h.changeSetting)
+	group.DELETE("/settings/:key", h.resetSetting)
 	group.GET("/status", h.status)
 }
 
@@ -210,7 +212,7 @@ var errLast = errors.New("last superuser")
 // settings returns the configuration that Agartha runs with.
 //
 //	@Summary		Show the settings.
-//	@Description	Returns every setting as Agartha read it at startup, and whether it came from an environment variable, the configuration file or the defaults. Secrets only tell whether they are set. Settings change in the configuration and take effect after a restart.
+//	@Description	Returns every setting that Agartha runs with, and whether it came from an environment variable, the configuration file, the administration page or the defaults. Secrets only tell whether they are set. Editable settings can be changed on the administration page unless the configuration file or an environment variable sets them; the others change in the configuration and take effect after a restart.
 //	@Tags			Administration
 //	@Produce		json
 //	@Success		200	{array}		config.Setting
@@ -219,7 +221,7 @@ var errLast = errors.New("last superuser")
 //	@Router			/api/v1/admin/settings [get]
 //	@Security		Bearer
 func (h handler) settings(c *gin.Context) {
-	settings := config.Settings
+	settings := config.CurrentSettings()
 	if settings == nil {
 		settings = []config.Setting{}
 	}

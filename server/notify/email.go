@@ -18,8 +18,8 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 )
 
-func (n *Notifier) email(ctx context.Context, to []string, message Message) error {
-	options := n.options.Email
+func (n *Notifier) email(ctx context.Context, notifications config.NotificationOptions, to []string, message Message) error {
+	options := notifications.Email
 	if options.Server == "" {
 		return errors.New("email is not configured")
 	}
@@ -31,14 +31,13 @@ func (n *Notifier) email(ctx context.Context, to []string, message Message) erro
 	if err != nil {
 		return errors.New("the address of the mail server is not valid")
 	}
-	if err := n.deliver(ctx, host, from.Address, to, compose(from, to, message.Title, n.text(message))); err != nil {
+	if err := n.deliver(ctx, options, host, from.Address, to, compose(from, to, message.Title, text(notifications, message))); err != nil {
 		return fmt.Errorf("the email can't be sent: %w", err)
 	}
 	return nil
 }
 
-func (n *Notifier) deliver(ctx context.Context, host, from string, to []string, content []byte) error {
-	options := n.options.Email
+func (n *Notifier) deliver(ctx context.Context, options config.EmailOptions, host, from string, to []string, content []byte) error {
 	connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", options.Server)
 	if err != nil {
 		return err

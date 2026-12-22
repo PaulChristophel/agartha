@@ -17,7 +17,7 @@ func TestDescribe(t *testing.T) {
 	file.SetConfigType("yaml")
 	require.NoError(t, file.ReadConfig(strings.NewReader("db:\n  user: agartha\n")))
 	found := map[string]Setting{}
-	for _, setting := range describe(merged, file) {
+	for _, setting := range describe(merged, file, nil) {
 		found[setting.Key] = setting
 	}
 	require.Equal(t, Setting{Key: "http.port", Env: "AGARTHA_HTTP_PORT", Value: "9000", Source: SourceEnvironment}, found["http.port"])

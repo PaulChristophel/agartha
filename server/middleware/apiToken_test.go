@@ -70,7 +70,7 @@ func TestAPITokens(t *testing.T) {
 				user = c.GetString("username") + " " + name
 				c.Status(http.StatusNoContent)
 			}
-			group := router.Group("/api/v1", APITokenAuth(database, test.maxDays))
+			group := router.Group("/api/v1", APITokenAuth(database, func() int { return test.maxDays }))
 			group.POST("/runs", handle)
 			group.DELETE("/tokens/:id", handle)
 			request := httptest.NewRequest(test.method, test.path, nil)

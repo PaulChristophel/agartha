@@ -1,3 +1,8 @@
+# Superusers can change some settings on the administration page, where they take effect at once:
+# notifications (url, email and channels), api_tokens.max_days, api_tokens.default_days and
+# auth.max_failed_sign_ins. A value in this file or in an environment variable wins over the page
+# and locks the setting there. Leave those keys out to let superusers choose; set them to fix them,
+# for example to keep the lifetime of API tokens short.
 http:
   host: ""
   port: 8080

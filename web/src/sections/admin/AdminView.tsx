@@ -8,17 +8,22 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Switch from '@mui/material/Switch';
+import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
+import EditIcon from '@mui/icons-material/Edit';
+import LockIcon from '@mui/icons-material/Lock';
+import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import {
   useSettings,
+  type Setting,
   useChangeUser,
   useAdminUsers,
   type AdminUser,
@@ -31,6 +36,7 @@ import { useSession } from 'src/api/session.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import SettingDialog from './SettingDialog.tsx';
 import CredentialTypes from './CredentialTypes.tsx';
 
 type Change = { user: AdminUser; is_superuser?: boolean; is_active?: boolean };
@@ -142,14 +148,38 @@ const Users: React.FC = () => {
   );
 };
 
-const SOURCES = { environment: 'Environment', file: 'File', default: 'Default' } as const;
+const SOURCES = {
+  environment: 'Environment',
+  file: 'File',
+  database: 'This page',
+  default: 'Default',
+} as const;
+
+const LOCKS = {
+  environment: 'An environment variable sets this, so it can only be changed there.',
+  file: 'The configuration file sets this, so it can only be changed there.',
+} as const;
+
+const shownValue = (setting: Setting) => {
+  if (setting.channels) {
+    return setting.channels.length
+      ? setting.channels.map(({ name, type }) => `${name} (${type})`).join(', ')
+      : 'None';
+  }
+  if (setting.secret) return <Chip size="small" label={setting.set ? 'Set' : 'Not set'} />;
+  return setting.value;
+};
 
 const Settings: React.FC = () => {
   const { data: settings = [], error, isPending } = useSettings();
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<Setting | null>(null);
+  const [onlyEditable, setOnlyEditable] = useState(false);
   const wanted = search.trim().toLowerCase();
-  const shown = settings.filter(({ key, value, env }) =>
-    [key, value, env].some((text) => text.toLowerCase().includes(wanted))
+  const shown = settings.filter(
+    ({ key, value, env, editable }) =>
+      (!onlyEditable || editable) &&
+      [key, value, env].some((text) => text.toLowerCase().includes(wanted))
   );
 
   if (isPending) return <CircularProgress />;
@@ -157,16 +187,28 @@ const Settings: React.FC = () => {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        What Agartha runs with, as it read it at startup. Change these in the configuration file or
-        the environment variables, such as the values of your deployment, and restart Agartha.
-        Secrets only show whether they are set.
+        What Agartha runs with. Settings with a pencil can be changed here and take effect at once.
+        The configuration file and environment variables, such as the values of your deployment, win
+        over this page, so settings that they fix show a lock. Everything else changes there and
+        needs a restart. Secrets only show whether they are set.
       </Typography>
-      <TextField
-        size="small"
-        label="Search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-      />
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+        <TextField
+          size="small"
+          label="Search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          sx={{ flex: 1 }}
+        />
+        <Stack direction="row" sx={{ alignItems: 'center' }}>
+          <Switch
+            checked={onlyEditable}
+            onChange={(event) => setOnlyEditable(event.target.checked)}
+            slotProps={{ input: { 'aria-label': 'Only settings that can be changed here' } }}
+          />
+          <Typography variant="body2">Only editable</Typography>
+        </Stack>
+      </Stack>
       <TableContainer component={Paper}>
         <Table size="small" aria-label="Settings">
           <TableHead>
@@ -175,6 +217,7 @@ const Settings: React.FC = () => {
               <TableCell>Value</TableCell>
               <TableCell>From</TableCell>
               <TableCell>Environment variable</TableCell>
+              <TableCell />
             </TableRow>
           </TableHead>
           <TableBody>
@@ -182,19 +225,44 @@ const Settings: React.FC = () => {
               <TableRow key={setting.key}>
                 <TableCell sx={{ fontFamily: 'monospace' }}>{setting.key}</TableCell>
                 <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
-                  {setting.secret ? (
-                    <Chip size="small" label={setting.set ? 'Set' : 'Not set'} />
-                  ) : (
-                    setting.value
+                  {shownValue(setting)}
+                  {setting.ignored && (
+                    <Typography
+                      variant="body2"
+                      sx={{ color: 'warning.main', fontFamily: 'inherit', wordBreak: 'normal' }}
+                    >
+                      A stored value isn’t used: {setting.ignored}.
+                    </Typography>
                   )}
                 </TableCell>
                 <TableCell>{SOURCES[setting.source]}</TableCell>
                 <TableCell sx={{ fontFamily: 'monospace' }}>{setting.env}</TableCell>
+                <TableCell padding="checkbox">
+                  {setting.editable && setting.locked && (
+                    <Tooltip title={LOCKS[setting.locked]}>
+                      <LockIcon
+                        fontSize="small"
+                        aria-label={`${setting.key} is locked`}
+                        sx={{ color: 'text.disabled', m: 1 }}
+                      />
+                    </Tooltip>
+                  )}
+                  {setting.editable && !setting.locked && (
+                    <IconButton
+                      size="small"
+                      aria-label={`Change ${setting.key}`}
+                      onClick={() => setEditing(setting)}
+                    >
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </TableContainer>
+      {editing && <SettingDialog setting={editing} onClose={() => setEditing(null)} />}
     </Stack>
   );
 };
@@ -227,7 +295,7 @@ const Status: React.FC = () => {
   );
 };
 
-/** Lets superusers manage users and see the settings and state of Agartha. */
+/** Lets superusers manage users, see and change the settings, and see the state of Agartha. */
 const AdminView: React.FC = () => {
   const [tab, setTab] = useState(0);
   return (

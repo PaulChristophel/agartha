@@ -1,0 +1,234 @@
+import React, { useState } from 'react';
+
+import Alert from '@mui/material/Alert';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
+import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DeleteIcon from '@mui/icons-material/Delete';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+
+import {
+  type Setting,
+  useResetSetting,
+  useChangeSetting,
+  type ChannelInput,
+} from 'src/hooks/admin/useAdmin.ts';
+
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
+const NUMBERS = ['api_tokens.max_days', 'api_tokens.default_days', 'auth.max_failed_sign_ins'];
+
+const HELP: Record<string, string> = {
+  'api_tokens.max_days':
+    'The longest that an API token lasts, in days. Lowering it also ends older tokens. 0 allows tokens that never expire.',
+  'api_tokens.default_days':
+    'The lifetime that the page suggests for new tokens, in days. 0 suggests no end, if the maximum allows it.',
+  'auth.max_failed_sign_ins':
+    'How many wrong passwords are allowed before Agartha makes people wait. 0 turns the limit off.',
+  'notifications.url': 'Agartha’s own address, for links in notifications.',
+  'notifications.email.server': 'The mail server, with its port, such as smtp.example.org:587.',
+  'notifications.email.from': 'The address that notifications come from.',
+  'notifications.email.security': 'How the connection to the mail server is protected.',
+  'notifications.email.username': 'The user to sign in to the mail server as, if it needs one.',
+  'notifications.email.password':
+    'The password of the mail server. It isn’t shown again; reset the setting to remove it.',
+  'notifications.channels':
+    'Where people can send notifications of scheduled jobs. Addresses of webhooks stay secret: leave one empty to keep it.',
+};
+
+const CHANNEL_TYPES: ChannelInput['type'][] = ['teams', 'slack', 'webhook', 'email'];
+
+const ChannelsEditor: React.FC<{
+  channels: ChannelInput[];
+  known: Set<string>;
+  onChange: (channels: ChannelInput[]) => void;
+}> = ({ channels, known, onChange }) => {
+  const update = (index: number, change: Partial<ChannelInput>) =>
+    onChange(channels.map((channel, i) => (i === index ? { ...channel, ...change } : channel)));
+  return (
+    <Stack spacing={2}>
+      {channels.map((channel, index) => (
+        // The rows have no identity of their own while names are typed.
+
+        <Stack key={index} direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+          <TextField
+            size="small"
+            label="Name"
+            value={channel.name}
+            onChange={(event) => update(index, { name: event.target.value })}
+            sx={{ width: 160 }}
+          />
+          <TextField
+            select
+            size="small"
+            label="Type"
+            value={channel.type}
+            onChange={(event) =>
+              update(index, { type: event.target.value as ChannelInput['type'] })
+            }
+            sx={{ width: 120 }}
+          >
+            {CHANNEL_TYPES.map((type) => (
+              <MenuItem key={type} value={type}>
+                {type}
+              </MenuItem>
+            ))}
+          </TextField>
+          {channel.type === 'email' ? (
+            <TextField
+              size="small"
+              label="Send to"
+              helperText="Email addresses, separated by commas"
+              value={channel.to.join(', ')}
+              onChange={(event) =>
+                update(index, {
+                  to: event.target.value
+                    .split(',')
+                    .map((address) => address.trim())
+                    .filter(Boolean),
+                })
+              }
+              sx={{ flex: 1 }}
+            />
+          ) : (
+            <TextField
+              size="small"
+              type="password"
+              autoComplete="off"
+              label="Address"
+              placeholder={
+                known.has(`${channel.name}\u0000${channel.type}`) ? 'Unchanged' : 'https://…'
+              }
+              slotProps={{ inputLabel: { shrink: true } }}
+              value={channel.url}
+              onChange={(event) => update(index, { url: event.target.value })}
+              sx={{ flex: 1 }}
+            />
+          )}
+          <IconButton
+            aria-label={`Remove ${channel.name || 'channel'}`}
+            onClick={() => onChange(channels.filter((_, i) => i !== index))}
+          >
+            <DeleteIcon />
+          </IconButton>
+        </Stack>
+      ))}
+      <Button
+        sx={{ alignSelf: 'flex-start' }}
+        onClick={() => onChange([...channels, { name: '', type: 'teams', url: '', to: [] }])}
+      >
+        Add channel
+      </Button>
+    </Stack>
+  );
+};
+
+const initialText = (setting: Setting) => (setting.secret ? '' : setting.value);
+
+/** Changes an editable setting, or resets it to its default. */
+const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
+  setting,
+  onClose,
+}) => {
+  const change = useChangeSetting();
+  const reset = useResetSetting();
+  const [text, setText] = useState(initialText(setting));
+  const shown = setting.channels ?? [];
+  const [channels, setChannels] = useState<ChannelInput[]>(
+    shown.map(({ name, type, to }) => ({ name, type, to, url: '' }))
+  );
+  const known = new Set(
+    shown.filter((channel) => channel.has_url).map(({ name, type }) => `${name}\u0000${type}`)
+  );
+  const isChannels = setting.key === 'notifications.channels';
+  const isNumber = NUMBERS.includes(setting.key);
+  const busy = change.isPending || reset.isPending;
+  const error = change.error ?? reset.error;
+
+  const save = () => {
+    let value: unknown = text;
+    if (isChannels) value = channels;
+    else if (isNumber) value = Number(text);
+    change.mutate({ key: setting.key, value }, { onSuccess: onClose });
+  };
+
+  let field: React.ReactNode;
+  if (isChannels) {
+    field = <ChannelsEditor channels={channels} known={known} onChange={setChannels} />;
+  } else if (setting.key === 'notifications.email.security') {
+    field = (
+      <TextField select label="Security" value={text} onChange={(e) => setText(e.target.value)}>
+        <MenuItem value="starttls">STARTTLS</MenuItem>
+        <MenuItem value="tls">TLS</MenuItem>
+        <MenuItem value="none">None (only without a username)</MenuItem>
+      </TextField>
+    );
+  } else {
+    field = (
+      <TextField
+        autoFocus
+        label="Value"
+        type={setting.secret ? 'password' : isNumber ? 'number' : 'text'}
+        autoComplete="off"
+        placeholder={setting.secret && setting.set ? 'Unchanged' : undefined}
+        slotProps={{ inputLabel: { shrink: true }, htmlInput: isNumber ? { min: 0 } : undefined }}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    );
+  }
+
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth={isChannels ? 'md' : 'sm'}>
+      <DialogTitle sx={{ fontFamily: 'monospace' }}>{setting.key}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          {HELP[setting.key] && (
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              {HELP[setting.key]}
+            </Typography>
+          )}
+          {setting.ignored && (
+            <Alert severity="warning">The stored value isn’t used: {setting.ignored}.</Alert>
+          )}
+          {field}
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            Takes effect at once. If the configuration file or {setting.env} sets it later, that
+            wins.
+          </Typography>
+          {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        {setting.stored && (
+          <Button
+            color="error"
+            disabled={busy}
+            onClick={() => reset.mutate(setting.key, { onSuccess: onClose })}
+            sx={{ mr: 'auto' }}
+          >
+            Reset to default
+          </Button>
+        )}
+        <Button onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          onClick={save}
+          disabled={busy || (!isChannels && setting.secret && text === '')}
+        >
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+export default SettingDialog;

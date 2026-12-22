@@ -374,16 +374,39 @@ func isExampleHost(host string) bool {
 var AgarthaConfig *Config
 
 func InitConfig() error {
+	v, err := load(nil)
+	if err != nil {
+		return err
+	}
+	file = readFile()
+	Settings = describe(v, file, nil)
+	AgarthaConfig = &Config{}
+	if err := v.Unmarshal(AgarthaConfig); err != nil {
+		return err
+	}
+	current.Store(AgarthaConfig)
+	return nil
+}
+
+// load reads the configuration in layers, each of which wins over those before it: the defaults,
+// the overrides that superusers stored on the administration page, the configuration file and the
+// environment variables.
+func load(overrides map[string]any) (*viper.Viper, error) {
 	v := viper.New()
 
 	b, err := yaml.Marshal(NewConfig())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defaultConfig := bytes.NewReader(b)
 	v.SetConfigType("yaml")
 	if err := v.MergeConfig(defaultConfig); err != nil {
-		return err
+		return nil, err
+	}
+	if len(overrides) > 0 {
+		if err := v.MergeConfigMap(nest(overrides)); err != nil {
+			return nil, err
+		}
 	}
 
 	v.SetConfigName("config")          // name of config file (without extension)
@@ -393,7 +416,7 @@ func InitConfig() error {
 
 	if err := v.MergeInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return err
+			return nil, err
 		}
 	}
 
@@ -406,10 +429,7 @@ func InitConfig() error {
 	} else if startTLSString, ok := startTLS.(string); ok && strings.TrimSpace(startTLSString) == "" {
 		v.Set("ldap.start_tls", false)
 	}
-
-	Settings = describe(v, readFile())
-	AgarthaConfig = &Config{}
-	return v.Unmarshal(AgarthaConfig)
+	return v, nil
 }
 
 // Configured tells whether the options point to a real directory.

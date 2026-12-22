@@ -39,7 +39,8 @@ func HashAPIToken(token string) string {
 
 // APITokenAuth signs in requests with an API token. Requests with other credentials go on to
 // AuthRequired.
-func APITokenAuth(database *gorm.DB, maxDays int) gin.HandlerFunc {
+// maxDays returns the longest that a token lasts as it is now, because superusers can change it.
+func APITokenAuth(database *gorm.DB, maxDays func() int) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		parts := strings.Fields(c.GetHeader("Authorization"))
 		if len(parts) != 2 || parts[0] != "Bearer" || !strings.HasPrefix(parts[1], APITokenPrefix) {
@@ -55,8 +56,8 @@ func APITokenAuth(database *gorm.DB, maxDays int) gin.HandlerFunc {
 		query := database.WithContext(c.Request.Context()).Preload("User").
 			Where("hash = ? AND (expires_at IS NULL OR expires_at > now())", HashAPIToken(parts[1]))
 		// Lowering the limit also ends older tokens.
-		if maxDays > 0 {
-			query = query.Where("created_at > now() - make_interval(days => ?)", maxDays)
+		if most := maxDays(); most > 0 {
+			query = query.Where("created_at > now() - make_interval(days => ?)", most)
 		}
 		err := query.First(&token).Error
 		switch {

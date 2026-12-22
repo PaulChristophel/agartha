@@ -63,11 +63,12 @@ type Limits struct {
 
 type handler struct {
 	database *gorm.DB
-	options  config.APITokenOptions
+	// options returns the limits as they are now, because superusers can change them.
+	options func() config.APITokenOptions
 }
 
 // AddRoutes registers the token routes. API tokens can't use them.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options config.APITokenOptions) {
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options func() config.APITokenOptions) {
 	h := handler{database: database, options: options}
 	rg.GET("/tokens/limits", h.limits)
 	rg.GET("/tokens", h.list)
@@ -86,7 +87,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options config.APITokenOp
 //	@Router			/api/v1/tokens/limits [get]
 //	@Security		Bearer
 func (h handler) limits(c *gin.Context) {
-	c.JSON(http.StatusOK, Limits{MaxDays: h.options.MaxDays, DefaultDays: h.options.DefaultDays})
+	options := h.options()
+	c.JSON(http.StatusOK, Limits{MaxDays: options.MaxDays, DefaultDays: options.DefaultDays})
 }
 
 // list retrieves API tokens.
@@ -153,12 +155,13 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
+	limits := h.options()
 	switch {
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 100:
 		httputil.NewError(c, http.StatusBadRequest, "A name with at most 100 characters is required.")
 		return
-	case h.options.MaxDays > 0 && (input.Days < 1 || input.Days > h.options.MaxDays):
-		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days.", h.options.MaxDays))
+	case limits.MaxDays > 0 && (input.Days < 1 || input.Days > limits.MaxDays):
+		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days.", limits.MaxDays))
 		return
 	case input.Days < 0 || input.Days > config.MaxAPITokenDays:
 		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days, or 0 for no end.", config.MaxAPITokenDays))
