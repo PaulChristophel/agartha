@@ -37,6 +37,16 @@ func TestLimitOfFailedSignIns(t *testing.T) {
 		}
 	}
 
+	t.Run("changed while running", func(t *testing.T) {
+		l := start(2, false)
+		fail(l, 2, "carol", "1")
+		require.NotZero(t, try(l, "carol", "ldap", "1", nil))
+		l.setMost(4)
+		require.Zero(t, try(l, "carol", "ldap", "1", nil), "the earlier failures count against the new limit")
+		l.setMost(0)
+		require.Zero(t, try(l, "carol", "ldap", "1", fmt.Errorf("bind: %w", errWrongPassword)), "0 turns the limit off")
+	})
+
 	t.Run("one name", func(t *testing.T) {
 		l := start(3, false)
 		fail(l, 3, "alice", "1")

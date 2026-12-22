@@ -56,6 +56,15 @@ func newLimiter(most int, addresses bool) *limiter {
 	return &limiter{most: most, addresses: addresses, seen: map[[sha256.Size]byte]failures{}, now: time.Now}
 }
 
+func (l *limiter) setMost(most int) {
+	if l == nil {
+		return
+	}
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	l.most = most
+}
+
 // signInName is the same for all ways to write a name that lead to the same account.
 func signInName(username, method string) string {
 	username = strings.TrimSpace(username)
@@ -82,11 +91,14 @@ func (l *limiter) keys(username, method, address string) []limited {
 // begin counts an attempt as failed until it is known to be none, so that many at once don't get
 // through. It returns how long to wait if there were too many.
 func (l *limiter) begin(username, method, address string) (attempt, time.Duration) {
-	if l == nil || l.most <= 0 || (method != "local" && method != "ldap") {
+	if l == nil || (method != "local" && method != "ldap") {
 		return attempt{}, 0
 	}
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
+	if l.most <= 0 {
+		return attempt{}, 0
+	}
 	now, keys := l.now(), l.keys(username, method, address)
 	var wait time.Duration
 	for _, key := range keys {

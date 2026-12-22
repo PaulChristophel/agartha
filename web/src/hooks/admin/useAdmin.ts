@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient } from 'src/api/client.ts';
+import { queryKeys } from 'src/api/queryKeys.ts';
 
 /** An account as superusers see it. */
 export interface AdminUser {
@@ -16,16 +17,42 @@ export interface AdminUser {
   teams: number;
 }
 
-/** A setting as Agartha read it at startup. */
+/** A notification channel as superusers see it: the address of a webhook stays secret. */
+export interface ShownChannel {
+  name: string;
+  type: 'email' | 'teams' | 'slack' | 'webhook';
+  to: string[];
+  has_url: boolean;
+}
+
+/** A notification channel to store. A channel without a url keeps the address it had. */
+export interface ChannelInput {
+  name: string;
+  type: ShownChannel['type'];
+  url: string;
+  to: string[];
+}
+
+/** A setting that Agartha runs with. */
 export interface Setting {
   key: string;
   env: string;
   /** Empty for secrets. */
   value: string;
-  source: 'environment' | 'file' | 'default';
+  source: 'environment' | 'file' | 'database' | 'default';
   secret: boolean;
   /** Whether a secret has a value. */
   set: boolean;
+  /** Whether superusers can change it on this page. */
+  editable: boolean;
+  /** Where the operators fixed an editable setting, so that it can't be changed here. */
+  locked?: 'environment' | 'file';
+  /** Whether this page stored a value, which may be unused. */
+  stored: boolean;
+  /** Why a stored value isn't used, if it isn't. */
+  ignored?: string;
+  /** The notification channels, for notifications.channels. */
+  channels?: ShownChannel[];
 }
 
 export interface AdminStatus {
@@ -61,6 +88,37 @@ export const useAdminStatus = () =>
     queryFn: async ({ signal }) =>
       (await apiClient.get<AdminStatus>(`${URL}/status`, { signal })).data,
   });
+
+/** The settings, the token limits and the channels follow a changed setting. */
+const useSettingSaved = () => {
+  const queryClient = useQueryClient();
+  return (settings: Setting[]) => {
+    queryClient.setQueryData(['admin', 'settings'], settings);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.tokens.limits() });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.schedules.channels() });
+  };
+};
+
+/** Stores a value for an editable setting, which takes effect at once. */
+export const useChangeSetting = () => {
+  const saved = useSettingSaved();
+  return useMutation({
+    mutationFn: async ({ key, value }: { key: string; value: unknown }) =>
+      (await apiClient.put<Setting[]>(`${URL}/settings/${encodeURIComponent(key)}`, { value }))
+        .data,
+    onSuccess: saved,
+  });
+};
+
+/** Removes the stored value of a setting, so that the default applies again. */
+export const useResetSetting = () => {
+  const saved = useSettingSaved();
+  return useMutation({
+    mutationFn: async (key: string) =>
+      (await apiClient.delete<Setting[]>(`${URL}/settings/${encodeURIComponent(key)}`)).data,
+    onSuccess: saved,
+  });
+};
 
 /** Makes a user a superuser or not, or lets them sign in or not. */
 export const useChangeUser = () => {

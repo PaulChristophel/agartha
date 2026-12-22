@@ -52,6 +52,12 @@ func SetSignInLimit(most int, addressesKnown bool) {
 	signInLimit = newLimiter(most, addressesKnown)
 }
 
+// SetMaxFailedSignIns changes how many wrong passwords are allowed, keeping the failures counted
+// so far.
+func SetMaxFailedSignIns(most int) {
+	signInLimit.setMost(most)
+}
+
 // SetSSOOptions configures OpenID Connect and what signing out ends.
 func SetSSOOptions(options config.OIDCOptions, logout bool) {
 	oidcOptions = options
