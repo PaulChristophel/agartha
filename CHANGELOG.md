@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.59.0](https://github.com/PaulChristophel/agartha/compare/v0.58.0...v0.59.0) (2026-12-22)
+
+
+### Features
+
+* show the Ansible facts tab after grains and pillar, only with facts ([fa5c948](https://github.com/PaulChristophel/agartha/commit/fa5c94802acd33df5715acb9ce9b3220816476fa))
+* show the Ansible facts tab after grains and pillar, only with facts ([4065064](https://github.com/PaulChristophel/agartha/commit/4065064e62f5af903d6b30557b677160cd419005))
+
 ## [0.58.0](https://github.com/PaulChristophel/agartha/compare/v0.57.0...v0.58.0) (2026-12-22)
 
 
