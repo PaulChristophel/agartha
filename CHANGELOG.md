@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.57.0](https://github.com/PaulChristophel/agartha/compare/v0.56.0...v0.57.0) (2026-12-22)
+
+
+### Features
+
+* read the versions that the Salt master records at startup ([526a114](https://github.com/PaulChristophel/agartha/commit/526a1141e3dceac5df0f5062dccb27842f89c34a))
+* read the versions that the Salt master records at startup ([ff5a05e](https://github.com/PaulChristophel/agartha/commit/ff5a05e69707766e0e627119ffa94a834ac32124))
+
 ## [0.56.0](https://github.com/PaulChristophel/agartha/compare/v0.55.1...v0.56.0) (2026-12-22)
 
 
