@@ -32,6 +32,7 @@ const unset: Preferences = {
   target_type: 'glob',
   timeout: 0,
   rows_per_page: 0,
+  dashboard: { order: [], hidden: [] },
 };
 
 describe('PreferencesView', () => {

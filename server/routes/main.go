@@ -28,6 +28,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
+	"github.com/PaulChristophel/agartha/server/api/v1/dashboard"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
 	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
@@ -317,6 +318,8 @@ func addServerRoutes(router *gin.Engine) {
 	highState.AddRoutes(saltOperational)
 	saltReturn.SetOptions(saltDBTables)
 	saltReturn.AddRoutes(saltOperational)
+	dashboard.SetOptions(saltDBTables)
+	dashboard.AddRoutes(grpV1, db.DB)
 	savedJobs.AddRoutes(saltOperational, db.DB)
 	follower := &gitsource.Follower{
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,

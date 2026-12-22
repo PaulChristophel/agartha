@@ -127,7 +127,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 //	@Produce		json
 //	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
 //	@Param			saved_job_id	query		int		false	"Only the runs of this saved job"
-//	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give"
+//	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give, with the state of their steps"
 //	@Param			jid				query		string	false	"Only the run of this Salt job"
 //	@Success		200				{array}		Run
 //	@Failure		400				{object}	httputil.HTTPError400
@@ -190,7 +190,43 @@ func (h handler) list(c *gin.Context) {
 		fail(c, "list", err)
 		return
 	}
+	if waiting {
+		// So that the steps that wait for an approval, and since when, can be shown.
+		if err := h.standings(c, stored, listed); err != nil {
+			fail(c, "list", err)
+			return
+		}
+	}
 	c.JSON(http.StatusOK, listed)
+}
+
+// standings sets how far each step of the rollouts is.
+func (h handler) standings(c *gin.Context, stored []model.JobRun, shown []Run) error {
+	ids := make([]uint, len(stored))
+	for i, run := range stored {
+		ids[i] = run.ID
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var steps []model.JobRun
+	if err := h.database.WithContext(c.Request.Context()).Where("parent_id IN ?", ids).Order("step").Find(&steps).Error; err != nil {
+		return err
+	}
+	for i, run := range stored {
+		var own []model.JobRun
+		for _, step := range steps {
+			if step.ParentID != nil && *step.ParentID == run.ID {
+				own = append(own, step)
+			}
+		}
+		for j, standing := range runs.Standings(run, own) {
+			if j < len(shown[i].Steps) {
+				shown[i].Steps[j].State, shown[i].Steps[j].Due, shown[i].Steps[j].AskedAt = standing.State, standing.Due, standing.AskedAt
+			}
+		}
+	}
+	return nil
 }
 
 // reachable is the condition for the runs of a user, and those of saved jobs that the user owns or

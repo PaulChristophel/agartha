@@ -21,8 +21,8 @@ func TestPreferences(t *testing.T) {
 	_, err := logger.InitLogger(gin.TestMode)
 	require.NoError(t, err)
 
-	const unset = `{"theme":"light","target":"","target_type":"glob","timeout":0,"rows_per_page":0}`
-	const dark = `{"theme":"dark","target":"web*","target_type":"glob","timeout":30,"rows_per_page":50}`
+	const unset = `{"theme":"light","target":"","target_type":"glob","timeout":0,"rows_per_page":0,"dashboard":{"order":[],"hidden":[]}}`
+	const dark = `{"theme":"dark","target":"web*","target_type":"glob","timeout":30,"rows_per_page":50,"dashboard":{"order":["failures","waiting"],"hidden":["status"]}}`
 	stored := func(value any) func(sqlmock.Sqlmock) {
 		return func(mock sqlmock.Sqlmock) {
 			mock.ExpectQuery(`SELECT settings->>'preferences' FROM user_settings WHERE user_id = \$1`).
@@ -51,6 +51,11 @@ func TestPreferences(t *testing.T) {
 		{name: "target", body: `{"target":"\u0000"}`, status: http.StatusBadRequest, want: "The target is too long"},
 		{name: "timeout", body: `{"timeout":-1}`, status: http.StatusBadRequest, want: "The timeout must be"},
 		{name: "rows", body: `{"rows_per_page":7}`, status: http.StatusBadRequest, want: "The rows per page must be"},
+		{name: "dashboard null", body: `{"dashboard":null}`, mock: func(mock sqlmock.Sqlmock) {
+			mock.ExpectExec(`UPDATE user_settings`).WillReturnResult(sqlmock.NewResult(0, 1))
+		}, status: http.StatusOK, want: unset},
+		{name: "card twice", body: `{"dashboard":{"order":["keys","keys"]}}`, status: http.StatusBadRequest, want: "The dashboard must name"},
+		{name: "card name", body: `{"dashboard":{"hidden":["Keys!"]}}`, status: http.StatusBadRequest, want: "The dashboard must name"},
 		{name: "too large", body: `{"target":"` + strings.Repeat("x", maxBodySize) + `"}`, status: http.StatusBadRequest, want: "too large"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

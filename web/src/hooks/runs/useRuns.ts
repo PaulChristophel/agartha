@@ -255,6 +255,14 @@ export const useWaitingRuns = () =>
     refetchInterval: 30_000,
   });
 
+/** The latest runs that the user started. */
+export const useMyRuns = () =>
+  useQuery({
+    queryKey: queryKeys.runs.mine(),
+    queryFn: async ({ signal }) => (await apiClient.get<Run[]>(URL, { signal })).data,
+    refetchInterval: 60_000,
+  });
+
 /** The latest runs of a saved job, of everyone who shares it. */
 export const useSavedJobRuns = (job: number) =>
   useQuery({

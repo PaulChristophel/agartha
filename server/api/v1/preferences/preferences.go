@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -21,11 +22,14 @@ const (
 	maxBodySize = 16 << 10
 	maxTarget   = 1000
 	maxTimeout  = 24 * 60 * 60
+	// maxCards limits the cards that a dashboard arrangement names.
+	maxCards = 64
 )
 
 var (
 	themes      = []string{"light", "dark", "system"}
 	rowsPerPage = []int{0, 25, 50, 100}
+	cardID      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	targetTypes = []string{
 		"glob", "pcre", "list", "grain", "grain_pcre", "pillar", "pillar_pcre", "range", "compound",
 		"nodegroup", "ipcidr",
@@ -41,11 +45,47 @@ type Preferences struct {
 	// Timeout fills in new commands, in seconds. 0 leaves it to Salt.
 	Timeout int `json:"timeout" example:"30"`
 	// RowsPerPage is the size of tables at first. 0 leaves it to each page.
-	RowsPerPage int `json:"rows_per_page" enums:"0,25,50,100"`
+	RowsPerPage int       `json:"rows_per_page" enums:"0,25,50,100"`
+	Dashboard   Dashboard `json:"dashboard"`
+}
+
+// Dashboard arranges the cards of the dashboard. Cards that it doesn't name follow in their usual
+// order, so that new cards show up. The web interface ignores names it doesn't know.
+type Dashboard struct {
+	// Order names cards in the order to show them.
+	Order []string `json:"order" example:"failures,waiting"`
+	// Hidden names cards not to show.
+	Hidden []string `json:"hidden" example:"status"`
+}
+
+// validCards tells whether the names of cards are valid and each is there once.
+func validCards(cards []string) bool {
+	if len(cards) > maxCards {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, card := range cards {
+		if !cardID.MatchString(card) || seen[card] {
+			return false
+		}
+		seen[card] = true
+	}
+	return true
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "light", TargetType: "glob"}
+	return Preferences{Theme: "light", TargetType: "glob", Dashboard: Dashboard{Order: []string{}, Hidden: []string{}}}
+}
+
+// filled gives the lists of the dashboard a value, so that clients get lists rather than null.
+func (p Preferences) filled() Preferences {
+	if p.Dashboard.Order == nil {
+		p.Dashboard.Order = []string{}
+	}
+	if p.Dashboard.Hidden == nil {
+		p.Dashboard.Hidden = []string{}
+	}
+	return p
 }
 
 func (p Preferences) validate() string {
@@ -60,6 +100,8 @@ func (p Preferences) validate() string {
 		return "The timeout must be between 0 and 86400 seconds."
 	case !slices.Contains(rowsPerPage, p.RowsPerPage):
 		return "The rows per page must be 0, 25, 50 or 100."
+	case !validCards(p.Dashboard.Order) || !validCards(p.Dashboard.Hidden):
+		return "The dashboard must name at most 64 cards, each once, in lowercase letters, digits and underscores."
 	}
 	return ""
 }
@@ -106,7 +148,7 @@ func (h handler) get(c *gin.Context) {
 			preferences = defaults()
 		}
 	}
-	c.JSON(http.StatusOK, preferences)
+	c.JSON(http.StatusOK, preferences.filled())
 }
 
 // put replaces the caller's preferences.
@@ -158,7 +200,7 @@ func (h handler) put(c *gin.Context) {
 		fail(c, "save", result.Error)
 		return
 	}
-	c.JSON(http.StatusOK, preferences)
+	c.JSON(http.StatusOK, preferences.filled())
 }
 
 func fail(c *gin.Context, action string, err error) {

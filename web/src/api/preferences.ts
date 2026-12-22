@@ -4,6 +4,12 @@ import { apiClient } from './client.ts';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 
+/** Arranges the dashboard. Cards that it doesn't name follow in their usual order. */
+export interface DashboardLayout {
+  order: string[];
+  hidden: string[];
+}
+
 export interface Preferences {
   theme: ThemeChoice;
   /** Fills in new commands and playbook runs. */
@@ -13,6 +19,7 @@ export interface Preferences {
   timeout: number;
   /** The size of tables at first. 0 leaves it to each page. */
   rows_per_page: number;
+  dashboard: DashboardLayout;
 }
 
 const URL = '/api/v1/preferences';
@@ -35,6 +42,7 @@ const defaults = (): Preferences => ({
   target_type: 'glob',
   timeout: 0,
   rows_per_page: 0,
+  dashboard: { order: [], hidden: [] },
 });
 
 const listeners = new Set<() => void>();
