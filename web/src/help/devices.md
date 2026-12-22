@@ -8,6 +8,37 @@ A runner is an ordinary Linux machine with a Salt minion and Ansible that can re
 
 Give each group its own runner. Whoever may run commands on a runner can read the credentials that are used there.
 
+## Runner or salt-ssh?
+
+Salt has its own way to manage machines without a minion: salt-ssh. Agartha can use both.
+
+| | Ansible from a runner | salt-ssh |
+| --- | --- | --- |
+| Connects from | A runner near the devices | The Salt master |
+| Devices are listed in | A device list in Agartha | The roster on the Salt master |
+| Runs | Ansible playbooks | Salt commands and states |
+| The devices need | SSH, and Python for most modules | SSH and Python |
+
+Use a runner when the master can't reach the devices, when Python is missing on them, or when you already have Ansible playbooks for them. Use salt-ssh when the master can reach them and you want to manage them with Salt states.
+
+### Use salt-ssh
+
+Choose **SSH (salt-ssh)** as the client on the [Run](/run) page, or write the command in the **CLI** tab:
+
+```
+salt-ssh 'pi*' test.ping
+```
+
+Saved jobs and schedules can use it as well. The target names hosts in the master's roster, not minions.
+
+Good to know:
+
+- The Salt master has to allow it: `ssh` must be listed in `netapi_enable_clients` in its configuration.
+- Salt checks your permissions for the function and the target, as for other commands. Ask whoever looks after Salt if it refuses.
+- Agartha doesn't change the roster. Whoever looks after the master adds the hosts there.
+- Device lists can't be used with salt-ssh, and salt-ssh can't run in the background, in batches, or again on failed hosts.
+- The hosts don't show up under [Minions](/minions), because they have no minion key.
+
 ## Set up a runner
 
 You need help from whoever looks after Salt for this part.
