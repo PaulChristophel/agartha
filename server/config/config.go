@@ -403,6 +403,7 @@ func InitConfig() error {
 		v.Set("ldap.start_tls", false)
 	}
 
+	Settings = describe(v, readFile())
 	AgarthaConfig = &Config{}
 	return v.Unmarshal(AgarthaConfig)
 }

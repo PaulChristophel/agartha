@@ -522,7 +522,7 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,
 		Editable:   access.CanEdit(inventory.ID, inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
 		Manageable: access.CanManage(inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
-		CreatedAt: inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
+		CreatedAt:  inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
 	}
 }
 

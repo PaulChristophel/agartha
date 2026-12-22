@@ -98,6 +98,12 @@ const navConfig: (NavLink | NavDivider)[] = [
     type: 'divider', // Custom type to represent the horizontal line
   },
   {
+    title: 'administration',
+    path: '/admin',
+    icon: icon('ic_lock'),
+    superuser: true,
+  },
+  {
     title: 'audit log',
     path: '/audit-log',
     icon: icon('ic_audit'),

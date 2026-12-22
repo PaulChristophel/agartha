@@ -24,6 +24,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/PaulChristophel/agartha/server/api/v1/admin"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
@@ -292,6 +293,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
 	teams.AddRoutes(grpV1, db.DB)
+	admin.AddRoutes(grpV1, db.DB, saltOptions)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
