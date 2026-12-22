@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.54.0](https://github.com/PaulChristophel/agartha/compare/v0.53.0...v0.54.0) (2026-12-22)
+
+
+### Features
+
+* add an administration page for superusers ([3f91939](https://github.com/PaulChristophel/agartha/commit/3f919396d7fa2885678a8e712bab1473d934842e))
+* add custom credential types ([34b3266](https://github.com/PaulChristophel/agartha/commit/34b32666833a3887c05039c46485b7d9e20836e2))
+* add smart device lists ([b18f6b0](https://github.com/PaulChristophel/agartha/commit/b18f6b026f53b5274624420ca2bbdfbff4ea1653))
+* administration, smart lists, ad hoc commands, custom credential types and more ([48ede5e](https://github.com/PaulChristophel/agartha/commit/48ede5e0aa724035a7e9fbc3454ada3f24213dbc))
+* forward the audit log and run results ([dfa920b](https://github.com/PaulChristophel/agartha/commit/dfa920b5d29fa785329fa711c4b3ccc35aae484d))
+* keep host recaps and device facts from playbooks ([6c773cb](https://github.com/PaulChristophel/agartha/commit/6c773cba67f9cec584227157c2a4db1a25d02106))
+* let approvals in rollouts time out ([9c4489b](https://github.com/PaulChristophel/agartha/commit/9c4489b2c73b47ae0b6e41a33cfbb890ac272a7c))
+* read secrets from AWS Secrets Manager and Azure Key Vault ([2a92b1f](https://github.com/PaulChristophel/agartha/commit/2a92b1fe23fc4260356e104c13d6570906186b90))
+* run ad hoc commands on device lists ([c9a256d](https://github.com/PaulChristophel/agartha/commit/c9a256dd36d0783c6284c69ddb89dfdafa7bf3c1))
+* run playbooks from the master by default where allowed ([314449b](https://github.com/PaulChristophel/agartha/commit/314449be3923739409f7a42c259f2c6005a86f12))
+
+
+### Bug Fixes
+
+* keep double braces out of the API documentation ([f85bbda](https://github.com/PaulChristophel/agartha/commit/f85bbdae11c14d777b97de5809303ce80b40497c))
+* satisfy the linters ([f95468e](https://github.com/PaulChristophel/agartha/commit/f95468ef2a67cd6de286ac70c1358b2435619744))
+
 ## [0.53.0](https://github.com/PaulChristophel/agartha/compare/v0.52.0...v0.53.0) (2026-12-22)
 
 
