@@ -43,6 +43,12 @@ done
 PATH="$PATH:/opt/saltstack/salt/bin"
 export PATH`
 
+// AnsibleVersionCommand asks the master for the version of the Ansible that runs there would use.
+func AnsibleVersionCommand() model.JobCommand {
+	script := ansiblePath + "\nansible-playbook --version"
+	return model.JobCommand{Client: "runner", Fun: "salt.cmd", Args: []any{"cmd.run_all", script}, Kwargs: shellOptions(nil)}
+}
+
 // programScript starts with a line that masterRunOf and runnerRunOf in the web pages read. The place is
 // master or runner.
 func programScript(title, run, place string) string {

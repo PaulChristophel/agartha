@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 import { Theme, SxProps } from '@mui/material/styles';
 import {
@@ -6,6 +7,7 @@ import {
   Chip,
   Table,
   Paper,
+  Tooltip,
   TableRow,
   TableBody,
   TableCell,
@@ -21,11 +23,11 @@ import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 import { fShortenNumber } from 'src/utils/formatNumber.ts';
 
 import { Version } from 'src/config.ts';
-import { useSession } from 'src/api/session.ts';
+import { apiClient } from 'src/api/client.ts';
+import { queryKeys } from 'src/api/queryKeys.ts';
 import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
 
 import useStatus from './useStatus.ts';
-import saltVersion from './saltVersion.ts';
 
 interface StatusWidgetProps {
   sx?: SxProps<Theme>;
@@ -33,6 +35,21 @@ interface StatusWidgetProps {
 }
 
 const LATEST = {};
+
+interface Versions {
+  salt: string;
+  ansible: string;
+  ansible_problem: string;
+}
+
+/** The server asks Salt once an hour, so the page needn't ask more often. */
+const useVersions = () =>
+  useQuery({
+    queryKey: queryKeys.versions.all(),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Versions>('/api/v1/netapi/versions', { signal })).data,
+    staleTime: 60 * 60 * 1000,
+  });
 
 const EventsRow: React.FC = () => {
   const { isLoading, totalCount } = useEventPaginated(LATEST, 1, 1);
@@ -47,11 +64,7 @@ const EventsRow: React.FC = () => {
 };
 
 const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
-  const [saltVersionData, setSaltVersionData] = useState<string | null>(null);
-  const [isSaltVersionLoading, setIsSaltVersionLoading] = useState<boolean>(true);
-  const [saltVersionError, setSaltVersionError] = useState<string | null>(null);
-  const { status: sessionStatus } = useSession();
-
+  const versions = useVersions();
   const { status, isStatusLoading } = useStatus();
 
   const queryParams = React.useMemo(() => ({}), []);
@@ -63,29 +76,6 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
     1
   );
   const fullAccess = isFullAccess(useSaltAccess());
-
-  useEffect(() => {
-    const fetchSaltVersion = async () => {
-      setIsSaltVersionLoading(true);
-      try {
-        const output = await saltVersion();
-        setSaltVersionData(output);
-      } catch (error) {
-        console.error(`Failed to get salt version: `, error);
-        setSaltVersionError(`Failed to get salt version: ${error}`);
-      } finally {
-        setIsSaltVersionLoading(false);
-      }
-    };
-
-    if (sessionStatus === 'authenticated') {
-      setSaltVersionError(null);
-      void fetchSaltVersion();
-    } else if (sessionStatus === 'anonymous') {
-      setSaltVersionError('Signed out');
-      setIsSaltVersionLoading(false);
-    }
-  }, [sessionStatus]);
 
   return (
     <Card
@@ -103,10 +93,12 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
       <TableContainer component={Paper}>
         <Table size="small">
           <TableBody>
-            {saltVersionError ? (
+            {versions.error ? (
               <TableRow>
                 <TableCell colSpan={2} align="center">
-                  <Typography color="error">Error: {saltVersionError}</Typography>
+                  <Typography color="error">
+                    Failed to get the Salt version: {versions.error.message}
+                  </Typography>
                 </TableCell>
               </TableRow>
             ) : (
@@ -127,8 +119,25 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
                 </TableRow>
                 <TableRow>
                   <TableCell align="left">Salt</TableCell>
+                  {/* Builds from Git have long versions, such as 3008.6+410.g284d6245d5. */}
+                  <TableCell align="right" sx={{ overflowWrap: 'anywhere' }}>
+                    {versions.isPending ? <CircularProgress size={20} /> : versions.data?.salt}
+                  </TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell align="left">Ansible</TableCell>
                   <TableCell align="right">
-                    {isSaltVersionLoading ? <CircularProgress size={20} /> : saltVersionData}
+                    {versions.isPending ? (
+                      <CircularProgress size={20} />
+                    ) : versions.data?.ansible ? (
+                      versions.data.ansible
+                    ) : (
+                      <Tooltip title={versions.data?.ansible_problem ?? ''}>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                          Unknown
+                        </Typography>
+                      </Tooltip>
+                    )}
                   </TableCell>
                 </TableRow>
                 <TableRow>

@@ -6,6 +6,9 @@ export const queryKeys = {
     session: () => ['auth', 'session'] as const,
     user: (userId: string) => ['auth', 'user', userId] as const,
   },
+  versions: {
+    all: () => ['versions'] as const,
+  },
   saltKeys: {
     all: () => ['salt-keys'] as const,
     detail: (id: string) => ['salt-keys', id] as const,
