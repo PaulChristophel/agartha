@@ -109,11 +109,13 @@ type Job struct {
 	Test *DeviceTest
 	// Lookup is set instead of the others to run an inventory plugin on a runner.
 	Lookup *Lookup
+	// AdHoc is set instead of the others to run one module on devices.
+	AdHoc *AdHoc
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
 func (j Job) direct() bool {
-	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
+	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && j.AdHoc == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
 
 // session is a signed-in user with the permission that Salt itself can't check completely.
@@ -129,6 +131,9 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
 		Playbook: job.Playbook.Short(), Deadline: time.Now().Add(userLimit),
+	}
+	if job.AdHoc != nil {
+		run.AdHoc = &job.AdHoc.Command
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
@@ -208,6 +213,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	}
 	if job.Lookup != nil {
 		return s.launchLookup(ctx, user, *job.Lookup, signIn)
+	}
+	if job.AdHoc != nil {
+		return s.launchAdHoc(ctx, user, *job.AdHoc, signIn)
 	}
 	var playbook playbooks.Detail
 	if job.Playbook != nil {

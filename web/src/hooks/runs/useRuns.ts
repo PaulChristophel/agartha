@@ -47,6 +47,8 @@ export interface Run {
   on_master: boolean;
   /** What ran, if the job was a playbook, with the survey answered. */
   playbook: PlaybookJob | null;
+  /** Set for a module that ran on devices without a playbook. */
+  ad_hoc?: AdHocCommand | null;
   minions: string[];
   problems: { minion: string; message: string }[];
   /** How a playbook went, host by host, once it finished. */
@@ -132,6 +134,25 @@ export async function startRun(
     | { name: string; playbook: PlaybookJob }
 ): Promise<Run> {
   return started((await apiClient.post<Run>(URL, input)).data);
+}
+
+/** One Ansible module to run on the devices of an inventory from its runner. */
+export interface AdHocCommand {
+  inventory_id: number;
+  module: string;
+  /** Free-form text for modules such as shell, or key=value pairs. */
+  args: string;
+  limit?: string;
+  become?: boolean;
+  check?: boolean;
+  forks?: number;
+  verbosity?: number;
+  credentials: number[];
+}
+
+/** Runs an ad hoc command, and waits until Salt has the job or it failed. */
+export async function startAdHoc(command: AdHocCommand): Promise<Run> {
+  return started((await apiClient.post<Run>(`${URL}/adhoc`, command)).data);
 }
 
 /** Waits until Salt has the job of a run, or it failed. */

@@ -43,6 +43,7 @@ import HelpLink from 'src/components/HelpLink.tsx';
 import { every } from './plugins.ts';
 import GroupDialog from './GroupDialog.tsx';
 import FactsDialog from './FactsDialog.tsx';
+import AdHocCommand from './AdHocCommand.tsx';
 import PluginDialog from './PluginDialog.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
@@ -412,6 +413,9 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       )}
       {stored && changed && (
         <Typography variant="body2">Save your changes to test the connection.</Typography>
+      )}
+      {stored && !changed && list.devices.length > 0 && (
+        <AdHocCommand inventory={stored.id} runner={runner} />
       )}
 
       {editing && (

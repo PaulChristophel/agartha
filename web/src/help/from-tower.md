@@ -17,6 +17,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Credential | [Credential](/credentials) | Never shown again once it is saved |
 | Execution node | **Runner** | An ordinary Salt minion that has Ansible |
 | Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
+| Ad hoc command | **Run a command** on a device list | For minions, run Salt commands on the Run page instead |
 | Relaunch on failed hosts | **Retry** on the page of a job | Works for Salt commands too |
 | Host facts, host summaries | **Last playbook** on a device list, hosts in the runs of a saved job | Facts are kept for devices; minions have Salt's grains instead |
 

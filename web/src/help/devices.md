@@ -81,6 +81,19 @@ Ansible refuses a device that suddenly shows another key. That is normal after y
 
 Open the [playbook](/playbooks), choose **From a runner, on devices** and pick your list. **Limit** takes a name or a group if you only want some of the devices.
 
+## Run a command on them
+
+For a quick look or a one-off fix, **Run a command** on the device list runs one Ansible module on its devices, as the `ansible` command does, without writing a playbook. Pick a module and type its arguments:
+
+| Module | Arguments | What it does |
+| --- | --- | --- |
+| `ansible.builtin.shell` | `uptime` | Runs a shell command |
+| `ansible.builtin.raw` | `cat /etc/os-release` | Works without Python on the device |
+| `ansible.builtin.ping` | | Checks that Ansible can work there |
+| `ansible.builtin.service` | `name=nginx state=restarted` | Takes `key=value` pairs, like most modules |
+
+**Limit** takes names or groups, **As root** uses `become`, with the become password of a device login credential if sudo asks for one, and **Check only** reports what would change. The output shows like that of a playbook, and the run counts for **Last playbook** too. Salt has to let you run commands on the runner, the same as for playbooks from it.
+
 ## See how each device is doing
 
 After a playbook from a runner, **Last playbook** on the device list shows how it went on each device: Ok, Changed, Failed or Unreachable. Click it for the counts of that run and the facts that Ansible gathered there: system, kernel, architecture, memory, address and the rest under **All facts**. Facts come from `gather_facts`, which playbooks do by default, or the `setup` module, and stay until a later run gathers them again. The environment of the shell is left out, and so is anything that `set_fact` sets, since those can hold secrets.

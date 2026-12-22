@@ -280,7 +280,7 @@ export default function JobDetailsPanel({
                         label="Return"
                         value={row.return}
                         format={(value) =>
-                          onRunner?.playbook
+                          onRunner?.playbook || onRunner?.adHoc
                             ? formatMasterRun(row.id, { result: value })
                             : formatMinion(row.id, value, isStateFunction(row.fun))
                         }

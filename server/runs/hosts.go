@@ -101,7 +101,7 @@ func (o playbookOutput) facts() map[string]map[string]any {
 
 // recapHosts reads the recaps of a playbook run from its results. It returns nil for other runs.
 func (s *Service) recapHosts(ctx context.Context, run model.JobRun) ([]model.HostRecap, map[string]map[string]any) {
-	if run.Playbook == nil || run.JID == "" {
+	if (run.Playbook == nil && run.AdHoc == nil) || run.JID == "" {
 		return nil, nil
 	}
 	found, err := s.records.results(ctx, run.JID)
@@ -128,6 +128,9 @@ func (s *Service) recapHosts(ctx context.Context, run model.JobRun) ([]model.Hos
 
 // deviceInventory returns the inventory whose devices a run from a runner worked on, or 0.
 func deviceInventory(run model.JobRun) uint {
+	if run.AdHoc != nil {
+		return run.AdHoc.InventoryID
+	}
 	if run.Playbook == nil || run.Playbook.Place != model.OnRunner || run.Playbook.TgtType != model.TargetInventory {
 		return 0
 	}
