@@ -34,7 +34,9 @@ const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
   if (isError || status === 'anonymous') {
     return <Navigate to="/login" replace />;
   }
-  if (isLoadingPreferences) return null;
+  // The session is marked in an effect, which runs after those of the pages. Pages that check it
+  // wait until then, so they don't take the user for signed out.
+  if (isLoadingPreferences || status !== 'authenticated') return null;
 
   return <>{children}</>;
 };
