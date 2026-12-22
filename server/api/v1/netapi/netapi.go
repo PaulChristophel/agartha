@@ -73,7 +73,7 @@ func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 		}
 	})
 
-	r.GET("/netapi/versions", headerCheck, getVersions(target))
+	r.GET("/netapi/versions", headerCheck, getVersions(target, database))
 
 	// Proxy handler for logout
 	r.Any("/netapi/logout", headerCheck, func(c *gin.Context) {

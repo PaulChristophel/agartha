@@ -2,6 +2,7 @@ package netapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -9,12 +10,46 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/PaulChristophel/agartha/server/audit"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 )
+
+// recordedBank is where Salt masters record their versions when they start, one key for each master,
+// for example with `salt-run cache.store agartha/versions <master> '{"salt": "...", "ansible": "..."}'`.
+const recordedBank = "agartha/versions"
+
+// recordedVersions reads the versions that the master that started last recorded in its cache. It
+// finds none when the master's cache isn't in Agartha's database.
+func recordedVersions(ctx context.Context, database *gorm.DB) (Versions, bool) {
+	var data string
+	var at time.Time
+	err := database.WithContext(ctx).
+		Raw("SELECT data::text, alter_time FROM salt_cache WHERE bank = ? ORDER BY alter_time DESC LIMIT 1", recordedBank).
+		Row().Scan(&data, &at)
+	if err != nil {
+		return Versions{}, false
+	}
+	return parseRecorded(data, at)
+}
+
+func parseRecorded(data string, at time.Time) (Versions, bool) {
+	var recorded struct {
+		Salt    string `json:"salt"`
+		Ansible string `json:"ansible"`
+	}
+	if json.Unmarshal([]byte(data), &recorded) != nil || recorded.Salt == "" {
+		return Versions{}, false
+	}
+	versions := Versions{Salt: recorded.Salt, Ansible: recorded.Ansible, CheckedAt: at}
+	if versions.Ansible == "" {
+		versions.AnsibleProblem = "Ansible wasn't installed on the Salt master when it started"
+	}
+	return versions, true
+}
 
 // versionsFor is how long the versions are kept. They change only when the master is upgraded.
 const versionsFor = time.Hour
@@ -105,7 +140,7 @@ func first(answers []any) any {
 // getVersions godoc
 //
 //	@Summary		Versions of Salt and Ansible
-//	@Description	The versions of Salt and of the Ansible on the Salt master. They are kept for an hour.
+//	@Description	The versions of Salt and of the Ansible on the Salt master, as the master recorded them in its cache when it started. Without that record, Salt is asked, and the answer kept for an hour.
 //	@Tags			Salt
 //	@Produce		json
 //	@Success		200	{object}	Versions
@@ -113,11 +148,15 @@ func first(answers []any) any {
 //	@Failure		502	{object}	map[string]string	"Salt didn't answer"
 //	@Router			/api/v1/netapi/versions [get]
 //	@Security		Bearer
-func getVersions(target string) gin.HandlerFunc {
+func getVersions(target string, database *gorm.DB) gin.HandlerFunc {
 	client := saltapi.New(target)
 	return func(c *gin.Context) {
 		// The dashboard asks for this on its own, so it isn't something the user did.
 		audit.From(c).Skip()
+		if versions, ok := recordedVersions(c.Request.Context(), database); ok {
+			c.JSON(http.StatusOK, versions)
+			return
+		}
 		versions, err := cachedVersions.get(c.Request.Context(), client.Session(c.GetHeader("X-Auth-Token")))
 		switch {
 		case errors.Is(err, saltapi.ErrDenied):

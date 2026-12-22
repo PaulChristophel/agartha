@@ -321,6 +321,18 @@ Superusers can offer a device list to salt-ssh, so that the Salt master reaches 
 - Devices named like an accepted minion key are left out. Salt combines all rosters in the list, so keep names in only one of them.
 - Restart salt-api after changing `netapi_enable_clients`. The roster module itself reads the database on every salt-ssh call.
 
+### Salt and Ansible versions
+
+The dashboard shows the versions of Salt and of the Ansible on the master. A master can record them when it starts, in its cache:
+
+```sh
+salt=$(python3 -c 'import salt.version; print(salt.version.__version__)')
+ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/.*\[core \([^]]*\)\].*/\1/p')
+salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ansible\": \"$ansible\"}"
+```
+
+Run it after the master starts, for example from a startup hook, with the master's Python and the Ansible that its runs use. Remove the entry when the master stops: `salt-run cache.flush agartha/versions "$(hostname)"`. If the master's cache is in Agartha's database (the `salt_cache` table), Agartha reads the entry of the master that started last. Otherwise, it asks Salt the first time someone opens the dashboard and keeps the answer for an hour.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.
