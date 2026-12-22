@@ -23,7 +23,7 @@ func (CredentialType) TableName() string {
 
 // CredentialField is one value that a credential of a type holds.
 type CredentialField struct {
-	// ID names the value in the templates of the injectors, such as {{ token }}.
+	// ID names the value in the templates of the injectors, between double braces.
 	ID    string `json:"id" example:"token"`
 	Label string `json:"label" example:"API token"`
 	Help  string `json:"help"`
@@ -33,8 +33,8 @@ type CredentialField struct {
 	Optional  bool `json:"optional"`
 }
 
-// CredentialInjectors tell where the values go. Each value is a template, in which {{ id }} stands for a
-// field.
+// CredentialInjectors tell where the values go. Each value is a template, in which the ID of a field
+// between double braces stands for its value.
 type CredentialInjectors struct {
 	// Variables are extra variables of the playbook.
 	Variables map[string]string `json:"variables"`

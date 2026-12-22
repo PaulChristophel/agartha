@@ -87,7 +87,7 @@ func (h handler) listTypes(c *gin.Context) {
 // createType defines a credential type.
 //
 //	@Summary		Define a credential type.
-//	@Description	For superusers. Each field is a value that credentials of the type hold; the injectors put them in variables, environment variables of ansible-playbook or files, with templates such as "Bearer {{ token }}".
+//	@Description	For superusers. Each field is a value that credentials of the type hold; the injectors put them in variables, environment variables of ansible-playbook or files, with templates in which the ID of a field between double braces stands for its value.
 //	@Tags			Credentials
 //	@Accept			json
 //	@Produce		json
