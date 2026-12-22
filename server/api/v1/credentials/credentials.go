@@ -33,7 +33,7 @@ const maxCredentials = 100
 type Credential struct {
 	ID          uint   `json:"id"`
 	Name        string `json:"name" example:"Web vault"`
-	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,custom"`
+	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,aws_secrets_manager,azure_key_vault,custom"`
 	Description string `json:"description"`
 	Username    string `json:"username"`
 	// TypeID and TypeName are the type of a custom credential.
@@ -63,7 +63,7 @@ type Credential struct {
 // Input creates or changes a credential. Without a secret, a change keeps the stored one.
 type Input struct {
 	Name        string `json:"name"`
-	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,custom"`
+	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,aws_secrets_manager,azure_key_vault,custom"`
 	Description string `json:"description"`
 	// TypeID is the type of a custom credential. Its secret fields go in secret.fields, and the others
 	// in inputs. A secret field that is left out keeps its stored value.
@@ -82,8 +82,9 @@ type Input struct {
 	// StoreID is the credential of a secret store that holds the secret. Secret must be left out then.
 	StoreID *uint `json:"store_id"`
 	// References tell where each part of the secret is in the store: password, become_password,
-	// private_key, token or the name of a variable. HashiCorp Vault takes path#field, and 1Password
-	// op://vault/item/field.
+	// private_key, token or the name of a variable. HashiCorp Vault takes path#field, 1Password
+	// op://vault/item/field, AWS Secrets Manager name#key and Azure Key Vault name#key, where #key picks a
+	// value from a secret in JSON.
 	References map[string]string `json:"references"`
 }
 

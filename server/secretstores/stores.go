@@ -1,4 +1,5 @@
-// Package secretstores reads secrets from HashiCorp Vault and 1Password.
+// Package secretstores reads secrets from HashiCorp Vault, 1Password, AWS Secrets Manager and Azure Key
+// Vault.
 package secretstores
 
 import (
@@ -86,8 +87,13 @@ func (c *Client) check(host string) error {
 
 // Open connects to a store. The secret is the token, or the secret ID of an AppRole.
 func (c *Client) Open(ctx context.Context, kind string, settings Settings, secret string) (Store, error) {
-	if kind == model.CredentialOnePassword && settings.Address == "" {
+	switch {
+	case kind == model.CredentialOnePassword && settings.Address == "":
 		return c.openServiceAccount(ctx, secret)
+	case kind == model.CredentialAWSSecrets:
+		return c.openAWS(settings, secret)
+	case kind == model.CredentialAzureKeyVault:
+		return c.openAzure(ctx, settings, secret)
 	}
 	address, err := url.Parse(settings.Address)
 	if err != nil || address.Scheme != "https" || address.Host == "" {
@@ -110,11 +116,14 @@ func (c *Client) Open(ctx context.Context, kind string, settings Settings, secre
 // Check normalizes the settings of a store.
 func Check(kind string, settings Settings) (Settings, string) {
 	clean := Settings{Address: strings.TrimRight(strings.TrimSpace(settings.Address), "/")}
-	if clean.Address != "" || kind == model.CredentialHashiCorpVault {
+	if clean.Address != "" || kind == model.CredentialHashiCorpVault || kind == model.CredentialAzureKeyVault {
 		address, err := url.Parse(clean.Address)
 		if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil || address.RawQuery != "" || address.Fragment != "" || len(clean.Address) > 500 {
 			return clean, "The address must start with https:// and hold no credentials."
 		}
+	}
+	if kind == model.CredentialAWSSecrets || kind == model.CredentialAzureKeyVault {
+		return checkCloud(kind, settings, clean)
 	}
 	if kind != model.CredentialHashiCorpVault {
 		return clean, ""
@@ -148,9 +157,14 @@ func CheckReference(kind, reference string) string {
 		return "A reference has at most 1000 characters."
 	}
 	var err error
-	if kind == model.CredentialOnePassword {
+	switch kind {
+	case model.CredentialOnePassword:
 		_, err = parseItemReference(reference)
-	} else {
+	case model.CredentialAWSSecrets:
+		_, _, err = parseAWSReference(reference)
+	case model.CredentialAzureKeyVault:
+		_, _, _, err = parseAzureReference(reference)
+	default:
 		_, _, err = parseVaultReference(reference)
 	}
 	if err != nil {

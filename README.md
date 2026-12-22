@@ -271,13 +271,16 @@ Playbooks see secret variables like other variables, and they win over variables
 
 Superusers can define more kinds on the Administration page, under **Credential types**. A type lists the fields that its credentials hold, secret or not, and puts their values into variables of the playbook, environment variables of `ansible-playbook` (only in runs from the master or a runner) and files whose paths go into variables, with templates such as `Bearer {{ token }}`. `GET /api/v1/credential-types` lists them; superusers change them with POST, PUT and DELETE.
 
-Instead of storing a secret, a credential can refer to one in HashiCorp Vault or 1Password. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
+Instead of storing a secret, a credential can refer to one in HashiCorp Vault, 1Password, AWS Secrets Manager or Azure Key Vault. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
 
 1. List the hosts of the stores in `credentials.store_hosts`, with the port if the address has one. Agartha has to reach them over HTTPS and trust their certificates.
-2. Create a credential of the kind **Sign-in to HashiCorp Vault** or **Sign-in to 1Password**. Agartha tries it out before saving it.
+2. Create a credential of the kind **Sign-in to HashiCorp Vault**, **Sign-in to 1Password**, **Sign-in to AWS Secrets Manager** or **Sign-in to Azure Key Vault**. Agartha tries it out before saving it.
    - HashiCorp Vault (or OpenBao) takes an AppRole or a token. Prefer an AppRole: Agartha signs in for each use and revokes the token afterwards, while a token expires at some point, because Agartha doesn't renew it. Its policy needs `read` on the secrets.
    - 1Password takes a service account, whose sign-in address such as `example.1password.com` goes in `store_hosts`, or a Connect server with its address.
-3. In another credential, choose it under **Secret** and enter where the secret is: `path#field` in the key/value engines of HashiCorp Vault, such as `secret/web/db#password`, or `op://vault/item/field` in 1Password.
+   - AWS Secrets Manager takes the region and an access key of an IAM user whose policy allows `secretsmanager:GetSecretValue` on the secrets, plus `kms:Decrypt` for those encrypted with a key of your own. Allow `secretsmanager.<region>.amazonaws.com` in `store_hosts`, or enter another endpoint, such as a VPC endpoint, and allow that.
+   - Azure Key Vault takes the address of one vault, such as `https://team.vault.azure.net`, and a service principal: tenant ID, client ID and client secret. Give it the role **Key Vault Secrets User** on the vault, or an access policy that allows getting secrets. Allow both the vault and the sign-in host in `store_hosts`: `login.microsoftonline.com`, or `login.microsoftonline.us` and `login.chinacloudapi.cn` in the government and China clouds.
+   - Agartha talks to AWS and Azure over HTTPS itself, without their SDKs.
+3. In another credential, choose it under **Secret** and enter where the secret is: `path#field` in the key/value engines of HashiCorp Vault, such as `secret/web/db#password`, `op://vault/item/field` in 1Password, the name or ARN of a secret in AWS, such as `web/db`, or the name of a secret in Azure, such as `web-db` or `web-db/<version>`. In AWS and Azure, `#key` picks one value of a secret that is a JSON object, such as `web/db#password`.
 
 Whoever may use such a credential needs no access to the store; its owner does. Whoever may use the sign-in itself can refer to everything that it may read, so share it carefully and give each group its own. Runs fail if the store can't be reached. 1Password limits how often a service account may read, and each automatic look at a private Git repository counts.
 

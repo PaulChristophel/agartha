@@ -202,6 +202,8 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     device_login: 'Password',
     hashicorp_vault: settings.auth === 'token' ? 'Token' : 'Secret ID',
     onepassword: 'Token',
+    aws_secrets_manager: 'Secret access key',
+    azure_key_vault: 'Client secret',
     custom: '',
   }[kind];
 
@@ -265,6 +267,10 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                     'Lets other credentials refer to key/value secrets in HashiCorp Vault. Use an AppRole or token that may only read what your playbooks need: whoever may use this credential can use all of that.',
                   onepassword:
                     'Lets other credentials refer to secrets in 1Password, with a service account or a Connect server. Give it only the vaults that your playbooks need: whoever may use this credential can use all of them.',
+                  aws_secrets_manager:
+                    'Lets other credentials refer to secrets in AWS Secrets Manager, with the access key of an IAM user. Give it only secretsmanager:GetSecretValue on the secrets that your playbooks need: whoever may use this credential can use all of them.',
+                  azure_key_vault:
+                    'Lets other credentials refer to secrets in one Azure key vault, as a service principal with a client secret. Give it only the role Key Vault Secrets User on that vault: whoever may use this credential can use all of its secrets.',
                   custom: customType?.description ?? '',
                 }[kind]
               }

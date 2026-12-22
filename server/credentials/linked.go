@@ -17,7 +17,7 @@ import (
 
 // StoreKinds are the kinds of credentials that sign in to a store with the secrets of others. Runs can't
 // use them directly.
-var StoreKinds = []string{model.CredentialHashiCorpVault, model.CredentialOnePassword}
+var StoreKinds = []string{model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialAWSSecrets, model.CredentialAzureKeyVault}
 
 // Connect lets credentials refer to secrets in stores.
 func (b *Box) Connect(stores *secretstores.Client) {

@@ -55,7 +55,7 @@ type Secret struct {
 // Kinds lists the kinds of credentials in the order that the page shows them.
 var Kinds = []string{
 	model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken,
-	model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialCustom,
+	model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialAWSSecrets, model.CredentialAzureKeyVault, model.CredentialCustom,
 }
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
@@ -180,7 +180,7 @@ func Check(kind, variable, username string, secret Secret) ([]string, string) {
 			return nil, "The username is too long."
 		}
 		return []string{}, ""
-	case model.CredentialHashiCorpVault, model.CredentialOnePassword:
+	case model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialAWSSecrets, model.CredentialAzureKeyVault:
 		// Tokens of 1Password hold keys, so they are long.
 		if secret.Token == "" || len(secret.Token) > 8192 || strings.ContainsFunc(secret.Token, func(letter rune) bool { return letter <= ' ' || letter > '~' }) {
 			return nil, "A token or secret ID without spaces is required."

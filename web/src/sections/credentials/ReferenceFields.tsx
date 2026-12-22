@@ -33,7 +33,12 @@ const ReferenceFields: React.FC<ReferenceFieldsProps> = ({
   onReferences,
   onText,
 }) => {
-  const example = store === 'onepassword' ? 'op://vault/item/field' : 'secret/web/db#password';
+  const examples: Partial<Record<CredentialKind, string>> = {
+    onepassword: 'op://vault/item/field',
+    aws_secrets_manager: 'web/db#password',
+    azure_key_vault: 'web-db',
+  };
+  const example = (store && examples[store]) ?? 'secret/web/db#password';
   if (kind === 'secret_variables') {
     return (
       <TextField

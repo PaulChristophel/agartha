@@ -13,6 +13,8 @@ export type CredentialKind =
   | 'git_token'
   | 'hashicorp_vault'
   | 'onepassword'
+  | 'aws_secrets_manager'
+  | 'azure_key_vault'
   | 'custom';
 
 export const KINDS: [CredentialKind, string][] = [
@@ -23,6 +25,8 @@ export const KINDS: [CredentialKind, string][] = [
   ['git_token', 'Git access token'],
   ['hashicorp_vault', 'Sign-in to HashiCorp Vault'],
   ['onepassword', 'Sign-in to 1Password'],
+  ['aws_secrets_manager', 'Sign-in to AWS Secrets Manager'],
+  ['azure_key_vault', 'Sign-in to Azure Key Vault'],
 ];
 
 /** One value that a credential of a custom type holds. */
@@ -62,7 +66,10 @@ export type CredentialTypeInput = Pick<
 
 /** Whether it signs in to a store that holds the secrets of other credentials. Runs can’t use it. */
 export const isSecretStore = ({ kind }: { kind: CredentialKind }) =>
-  kind === 'hashicorp_vault' || kind === 'onepassword';
+  kind === 'hashicorp_vault' ||
+  kind === 'onepassword' ||
+  kind === 'aws_secrets_manager' ||
+  kind === 'azure_key_vault';
 
 /** How to reach a secret store. */
 export interface StoreSettings {
@@ -71,6 +78,12 @@ export interface StoreSettings {
   auth: 'token' | 'approle' | '';
   role_id: string;
   mount: string;
+  /** For AWS. */
+  region?: string;
+  access_key_id?: string;
+  /** For Azure: the service principal. */
+  tenant_id?: string;
+  client_id?: string;
 }
 
 export const kindLabel = (kind: string) => KINDS.find(([value]) => value === kind)?.[1] ?? kind;

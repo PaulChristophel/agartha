@@ -11,9 +11,18 @@
 | SSH private key | Ansible's SSH connections use it; its file is in `agartha_ssh_key_file` |
 | Device login | A user and passwords for devices, in runs from a runner |
 | Git access token | A variable with the token, for tasks that fetch from Git |
-| Sign-in to HashiCorp Vault or 1Password | Nothing: other credentials take their secrets from it |
+| Sign-in to HashiCorp Vault, 1Password, AWS Secrets Manager or Azure Key Vault | Nothing: other credentials take their secrets from it |
 
-Any credential except a sign-in can take its secret from a secret store instead of Agartha. Choose the sign-in under **Secret** and say where the secret is.
+Any credential except a sign-in can take its secret from a secret store instead of Agartha. Choose the sign-in under **Secret** and say where the secret is:
+
+| Store | Reference |
+| --- | --- |
+| HashiCorp Vault | `secret/web/db#password`: the path, then the field |
+| 1Password | `op://vault/item/field` |
+| AWS Secrets Manager | `web/db`, or its ARN; `web/db#password` picks a value of a secret in JSON |
+| Azure Key Vault | `web-db`, or `web-db/<version>`; `web-db#password` picks a value of a secret in JSON |
+
+Agartha reads the secret each time a run needs it and doesn't keep it. Its hosts have to be allowed in the configuration of Agartha, under `credentials.store_hosts`.
 
 ## Define your own kinds
 

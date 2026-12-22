@@ -140,3 +140,21 @@ it('keeps the stored secrets of a custom credential', async () => {
     )
   );
 });
+
+it('signs in to AWS Secrets Manager', async () => {
+  const user = userEvent.setup();
+  show();
+  await user.type(screen.getByRole('textbox', { name: /Name/ }), 'AWS');
+  await user.click(screen.getByRole('combobox', { name: 'Kind' }));
+  await user.click(await screen.findByRole('option', { name: 'Sign-in to AWS Secrets Manager' }));
+  await user.type(screen.getByRole('textbox', { name: /Region/ }), 'eu-central-1');
+  await user.type(screen.getByRole('textbox', { name: /Access key ID/ }), 'AKIAEXAMPLE0000000');
+  await user.type(screen.getByLabelText(/Secret access key/), 'k');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+  expect(mocks.post.mock.calls[0]?.[1]).toMatchObject({
+    kind: 'aws_secrets_manager',
+    secret: { token: 'k' },
+    settings: { region: 'eu-central-1', access_key_id: 'AKIAEXAMPLE0000000', address: '' },
+  });
+});
