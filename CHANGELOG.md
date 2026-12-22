@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.56.0](https://github.com/PaulChristophel/agartha/compare/v0.55.1...v0.56.0) (2026-12-22)
+
+
+### Features
+
+* show the Ansible version and keep the versions for an hour ([59685ad](https://github.com/PaulChristophel/agartha/commit/59685ad4e284a5e16cefabdb20fb31e5c0ac0ce1))
+* show the Ansible version and keep the versions for an hour ([83c8bce](https://github.com/PaulChristophel/agartha/commit/83c8bce7c2402bdfddd5d26a20c7776dcd807adf))
+
 ## [0.55.1](https://github.com/PaulChristophel/agartha/compare/v0.55.0...v0.55.1) (2026-12-22)
 
 
