@@ -26,6 +26,7 @@ import DataViewer from './DataViewer.tsx';
 import CommonDetails from './CommonDetails.tsx';
 import NetworkDetails from './NetworkDetails.tsx';
 import HardwareDetails from './HardwareDetails.tsx';
+import AnsibleFactsView from './AnsibleFactsView.tsx';
 import ConformityDetailsView from './ConformityDetailsView.tsx';
 
 const MinionDetailsView: React.FC = () => {
@@ -120,6 +121,7 @@ const MinionDetailsView: React.FC = () => {
       { label: 'Grains', key: 'grains' },
       { label: 'Pillar', key: 'pillar' },
       ...otherTabs,
+      { label: 'Ansible facts', key: 'ansible-facts' },
       { label: 'HighState', key: 'conformity' },
     ];
 
@@ -143,6 +145,9 @@ const MinionDetailsView: React.FC = () => {
     const { key } = tab;
     if (key === 'grains' || key === 'pillar') {
       return <DataViewer data={minionData[key]} />;
+    }
+    if (key === 'ansible-facts') {
+      return <AnsibleFactsView minion={minionID || ''} />;
     }
     if (key === 'conformity') {
       return <ConformityDetailsView />; // Render ConformityDetailsView for the new tab
