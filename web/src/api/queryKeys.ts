@@ -61,6 +61,8 @@ export const queryKeys = {
   dashboard: {
     quietMinions: (days: number, minions: string[]) =>
       ['dashboard', 'quiet-minions', days, minions] as const,
+    devices: () => ['dashboard', 'devices'] as const,
+    syncProblems: () => ['dashboard', 'sync-problems'] as const,
   },
   schedules: {
     all: () => ['schedules'] as const,

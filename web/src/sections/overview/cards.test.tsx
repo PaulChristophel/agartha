@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import type { Run } from 'src/hooks/runs/useRuns.ts';
 
+import SyncCard from './SyncCard.tsx';
 import WaitingCard from './WaitingCard.tsx';
+import DevicesCard from './DevicesCard.tsx';
 import FailuresCard from './FailuresCard.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
 import { runPage, waitingSteps } from './cards.ts';
@@ -215,5 +217,62 @@ describe('cards', () => {
     show(<QuietMinionsCard />);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Salt refused this'));
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('lists the devices in trouble by their lists', async () => {
+    mocks.get.mockResolvedValue({
+      data: [
+        {
+          id: 3,
+          name: 'Lobby',
+          count: 5,
+          devices: [
+            {
+              host: 'pi1',
+              unreachable: true,
+              failures: 0,
+              run_id: 1,
+              run_name: 'Update',
+              updated_at: ago(5),
+            },
+            {
+              host: 'pi2',
+              unreachable: false,
+              failures: 1,
+              run_id: 1,
+              run_name: 'Update',
+              updated_at: ago(5),
+            },
+          ],
+        },
+      ],
+    });
+    show(<DevicesCard />);
+    expect(await screen.findByRole('link', { name: 'Lobby: 5 devices' })).toHaveAttribute(
+      'href',
+      '/devices/3'
+    );
+    expect(screen.getByText(/pi1: unreachable in Update/)).toBeInTheDocument();
+    expect(screen.getByText(/pi2: 1 failed task in Update/)).toBeInTheDocument();
+    expect(screen.getByText('and 2 more')).toBeInTheDocument();
+  });
+
+  it('lists the sources that failed', async () => {
+    mocks.get.mockResolvedValue({
+      data: [
+        { kind: 'playbook', id: 2, name: 'site', error: 'auth failed', checked_at: ago(20) },
+        { kind: 'inventory', id: 4, name: 'lab', error: 'no such ref', checked_at: ago(30) },
+      ],
+    });
+    show(<SyncCard />);
+    expect(await screen.findByRole('link', { name: 'Playbook site' })).toHaveAttribute(
+      'href',
+      '/playbook/2'
+    );
+    expect(screen.getByRole('link', { name: 'Device list lab' })).toHaveAttribute(
+      'href',
+      '/devices/4'
+    );
+    expect(screen.getByText(/auth failed/)).toBeInTheDocument();
   });
 });

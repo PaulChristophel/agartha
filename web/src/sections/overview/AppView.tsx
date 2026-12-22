@@ -5,8 +5,10 @@ import Container from '@mui/material/Container';
 
 import AccessNote from 'src/components/AccessNote.tsx';
 
+import SyncCard from './SyncCard.tsx';
 import KeysWidget from './KeysWidget.tsx';
 import WaitingCard from './WaitingCard.tsx';
+import DevicesCard from './DevicesCard.tsx';
 import StatusWidget from './StatusWidget.tsx';
 import FailuresCard from './FailuresCard.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
@@ -31,6 +33,12 @@ const AppView: React.FC = () => (
       </Grid>
       <Grid size={WIDE}>
         <QuietMinionsCard />
+      </Grid>
+      <Grid size={WIDE}>
+        <DevicesCard />
+      </Grid>
+      <Grid size={WIDE}>
+        <SyncCard />
       </Grid>
       <Grid size={SMALL}>
         <ConformityWidget />

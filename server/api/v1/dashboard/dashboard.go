@@ -31,6 +31,7 @@ func SetOptions(tables config.SaltDBTables) {
 // AddRoutes registers the routes. They only read, so reading Salt's data is enough for them.
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	rg.POST("/dashboard/quiet_minions", middleware.SaltPermissionRequired(database, middleware.ReadSaltData), quietMinions(database))
+	addListRoutes(rg, database)
 }
 
 // QuietRequest names the accepted minions, as the Keys card got them from the database or from Salt.
