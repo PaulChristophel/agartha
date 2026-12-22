@@ -15,7 +15,7 @@ Salt has its own way to manage machines without a minion: salt-ssh. Agartha can 
 | | Ansible from a runner | salt-ssh |
 | --- | --- | --- |
 | Connects from | A runner near the devices | The Salt master |
-| Devices are listed in | A device list in Agartha | The roster on the Salt master |
+| Devices are listed in | A device list in Agartha | The roster on the Salt master, or a device list in Agartha |
 | Runs | Ansible playbooks | Salt commands and states |
 | The devices need | SSH, and Python for most modules | SSH and Python |
 
@@ -35,9 +35,25 @@ Good to know:
 
 - The Salt master has to allow it: `ssh` must be listed in `netapi_enable_clients` in its configuration.
 - Salt checks your permissions for the function and the target, as for other commands. Ask whoever looks after Salt if it refuses.
-- Agartha doesn't change the roster. Whoever looks after the master adds the hosts there.
-- Device lists can't be used with salt-ssh, and salt-ssh can't run in the background, in batches, or again on failed hosts.
+- salt-ssh can't run in the background, in batches, or again on failed hosts.
 - The hosts don't show up under [Minions](/minions), because they have no minion key.
+
+### Offer a device list to salt-ssh
+
+A superuser can give salt-ssh the devices of a device list, so that they don't have to be listed in the roster as well:
+
+1. Open the list under [Inventories](/inventories) and switch on **Offer to salt-ssh**.
+2. Save it. salt-ssh finds the devices by their names from then on, such as `salt-ssh 'pi*' test.ping`.
+
+The Salt master needs the agartha roster module for this, set up as the README of Agartha explains under “salt-ssh and device lists”.
+
+Good to know:
+
+- salt-ssh gets the name, address, port and user of each device. It signs in with the master's own SSH key or what the master's `roster_defaults` say, not with credentials from Agartha.
+- The master checks host keys as usual, in its own `known_hosts`. The keys trusted in Agartha are only for the runner.
+- A device with the name of a minion is left out, so that salt-ssh never reaches another machine under a minion's name. If two offered lists have a device with the same name, the older list wins.
+- While a list is offered, only superusers can change it, because its addresses decide where the master connects. If it follows a Git repository or another system, whoever can change that can change the addresses too.
+- Commands that target a device list still use the runner. To reach offered devices with salt-ssh, target them by name.
 
 ## Set up a runner
 

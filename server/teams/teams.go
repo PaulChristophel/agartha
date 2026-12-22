@@ -91,6 +91,9 @@ func (a Access) CanManage(owner uint) bool {
 	return owner == a.user.ID || a.user.IsSuperuser
 }
 
+// Superuser tells whether the user is a superuser.
+func (a Access) Superuser() bool { return a.user.IsSuperuser }
+
 // CanEdit tells whether the user may change something: besides those who manage it, the teams that
 // may edit it.
 func (a Access) CanEdit(id, owner uint) bool {

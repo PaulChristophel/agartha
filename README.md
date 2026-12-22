@@ -292,6 +292,26 @@ To turn the store on:
 - Salt caches each minion's compiled pillar: in the `pillar` bank since Salt 3008, and in `minions/<id>` before. Use a cache module that leaves `agartha_credentials` out of both, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With another cache, the credentials stay in the master's cache until the next pillar refresh, which Agartha starts right after writing the files.
 - Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
 
+### salt-ssh and device lists
+
+Superusers can offer a device list to salt-ssh, so that the Salt master reaches its devices by their names without listing them in a roster file too. The master needs the roster module in [extras/roster/agartha.py](extras/roster/agartha.py):
+
+- Put it in `<extension_modules>/roster/` and add it to the master configuration, next to the rosters already in use:
+
+  ```yaml
+  roster:
+    - agartha
+    - flat
+  netapi_enable_clients:
+    - ssh
+    # and the clients already in use
+  ```
+
+- It needs psycopg2 on the master and finds Agartha's database like the ext_pillar above. The master's database user needs SELECT on `inventories`.
+- salt-ssh gets each device's name, address, port and user. It signs in as `roster_defaults` and its own SSH key say, and checks host keys in its own `known_hosts`; Agartha's credentials and trusted keys are not used.
+- Devices named like an accepted minion key are left out. Salt combines all rosters in the list, so keep names in only one of them.
+- Restart salt-api after changing `netapi_enable_clients`. The roster module itself reads the database on every salt-ssh call.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.

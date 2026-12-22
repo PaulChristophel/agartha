@@ -7,6 +7,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
+import Switch from '@mui/material/Switch';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -14,7 +15,9 @@ import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
+import FormHelperText from '@mui/material/FormHelperText';
 import TablePagination from '@mui/material/TablePagination';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import type { Sharing } from 'src/hooks/teams/useTeams.ts';
@@ -30,6 +33,8 @@ import {
 } from 'src/hooks/inventories/useInventories.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import { useSession } from 'src/api/session.ts';
 
 import HelpLink from 'src/components/HelpLink.tsx';
 
@@ -60,6 +65,8 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
     shared: stored?.shared ?? false,
     teams: stored?.teams ?? [],
   });
+  const [saltSsh, setSaltSsh] = useState(stored?.saltSsh ?? false);
+  const superuser = useSession().authUser?.is_superuser === true;
   const [changed, setChanged] = useState(!stored);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -102,6 +109,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           tgt: runner.trim(),
           tgtType: DEVICES,
           devices: source ? devices : { ...devices, variables },
+          saltSsh,
           ...sharing,
         },
       },
@@ -121,6 +129,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       tgt: runner.trim(),
       tgtType: DEVICES,
       devices: list,
+      saltSsh,
       ...sharing,
     },
     onClose: () => setFollowing(null),
@@ -175,6 +184,26 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           disabled={stored?.manageable === false}
           onChange={change(setSharing)}
         />
+        {(superuser || saltSsh) && (
+          <div>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={saltSsh}
+                  disabled={!superuser || !editable}
+                  onChange={(event) => change(setSaltSsh)(event.target.checked)}
+                />
+              }
+              label="Offer to salt-ssh"
+            />
+            <FormHelperText>
+              The Salt master can then reach these devices with salt-ssh, by their names. It signs
+              in with its own SSH key, so only superusers can switch this on and change the list
+              while it is on. Whoever can change what the list follows can change the addresses.{' '}
+              <HelpLink to="devices#runner-or-salt-ssh">How this works</HelpLink>
+            </FormHelperText>
+          </div>
+        )}
       </Stack>
 
       <Stack spacing={2}>
