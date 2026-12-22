@@ -8,7 +8,8 @@ import DevicesView from './DevicesView.tsx';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), test: vi.fn() }));
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
-vi.mock('src/api/session.ts', () => ({ useSession: () => ({ authUser: { username: 'me' } }) }));
+const session = vi.hoisted(() => ({ authUser: { username: 'me', is_superuser: false } }));
+vi.mock('src/api/session.ts', () => ({ useSession: () => session }));
 vi.mock('src/hooks/runs/useRuns.ts', () => ({ testDevices: mocks.test }));
 vi.mock('../playbooks/CapableMinions.tsx', () => ({ default: () => null }));
 vi.mock('../teams/SharingFields.tsx', () => ({ default: () => null }));
@@ -42,6 +43,7 @@ const show = (id: string) =>
 describe('DevicesView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.authUser.is_superuser = false;
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.startsWith('/api/v1/inventories/') ? stored : { enabled: false },
     }));
@@ -69,6 +71,34 @@ describe('DevicesView', () => {
     expect(input.devices.devices).toEqual([
       { name: 'pi1', address: '192.0.2.1', port: 2222, user: '', groups: [], variables: {} },
     ]);
+  });
+
+  it('lets superusers offer the list to salt-ssh', async () => {
+    const user = userEvent.setup();
+    session.authUser.is_superuser = true;
+    show('5');
+    await user.click(await screen.findByRole('switch', { name: 'Offer to salt-ssh' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1]).toMatchObject({ saltSsh: true, name: 'Lobby' });
+  });
+
+  it('hides the salt-ssh switch from others', async () => {
+    show('5');
+    expect(await screen.findByDisplayValue('Lobby')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Offer to salt-ssh' })).toBeNull();
+  });
+
+  it('shows others that the list is offered to salt-ssh', async () => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.startsWith('/api/v1/inventories/')
+        ? { ...stored, saltSsh: true, editable: false, manageable: false }
+        : { enabled: false },
+    }));
+    show('5');
+    const offered = await screen.findByRole('switch', { name: 'Offer to salt-ssh' });
+    expect(offered).toBeChecked();
+    expect(offered).toBeDisabled();
   });
 
   it('trusts the keys that a test found', async () => {

@@ -35,7 +35,7 @@ You need Salt's permission for that runner function, for example `@runner`.
 
 ## Choose when it runs
 
-Under **Repeat**, choose once, every hour, every day, days of the week, every month, or a cron expression. **After a push or tag in Git** starts the job when something changes in a repository instead.
+Under **Repeat**, choose once, every hour, every day, days of the week, every month, or a cron expression. **After a push or tag in Git** starts the job when something changes in a repository instead, [as below](#run-a-job-after-a-push-to-git).
 
 - **Time zone** decides what 02:00 means. Check it before you save.
 - **Time limit** decides when missing results count as a failure. It doesn't stop the job.
@@ -43,6 +43,74 @@ Under **Repeat**, choose once, every hour, every day, days of the week, every mo
 - If the job asks for values, the schedule keeps the answers.
 
 [Schedules](/schedules) shows when each job runs next and how the last runs went. You can pause a schedule there.
+
+## Run a job after a push to Git
+
+Under **Repeat**, choose **After a push or tag in Git**. After saving, the schedule shows an address and a secret. Add both to the webhook settings of the repository on your Git server. GitHub, GitLab, Gitea and Forgejo work.
+
+The job can't use the branch directly. Instead, it asks for a value with **Ask for values when it runs…**, and the schedule answers with one of these:
+
+| Write | To get |
+| --- | --- |
+| `{{ branch }}` | The branch that someone pushed to |
+| `{{ tag }}` | The new tag |
+| `{{ commit }}` | The full hash of the commit |
+| `{{ repository }}` | The repository, such as `team/salt` |
+
+### Example: one Salt environment per branch
+
+A push to `dev` should run `state.apply saltenv=dev pillarenv=dev` on the web servers.
+
+1. On [Saved jobs](/saved-jobs), choose **New job**, and write the command with a placeholder:
+
+   ```
+   salt 'web*' state.apply saltenv={{ env }} pillarenv={{ env }}
+   ```
+
+   For a saved inventory, write `salt --inventory 'Web servers' state.apply saltenv={{ env }} pillarenv={{ env }}` instead.
+2. Choose **Ask for values when it runs…** and add a question with the variable `env` and the type **Text**. Make it required and give it the default `base`, so that the job also works when you run it by hand.
+3. Save the job, then press **Schedule…** next to it.
+4. Under **Repeat**, choose **After a push or tag in Git**, and then **A push to a branch**.
+5. Under **Answers for the survey**, enter `{{ branch }}` for `env`.
+6. Save, and add the address and secret to the repository.
+
+This only works if the Salt master has an environment and a pillar environment with the same name as each branch. Whether it does depends on how your master is set up. A branch without one fails or applies nothing, so limit the branches to those that have one, with a pattern such as `main` or `release/*`.
+
+### Example: prepare the master first
+
+Some masters need a command before they see a new commit, for example `salt-run fileserver.update`. A [rollout](/saved-jobs) can run it first:
+
+1. Save a job with that command.
+2. Choose **New rollout**. Add that job as the first step, and the job from the example above as the second one.
+3. Give the rollout the question `env`, as above. The rollout passes the answer on to every step that asks for `env`.
+4. Schedule the rollout instead of the job, with `{{ branch }}` as the answer.
+
+The second step only starts if the first one succeeded.
+
+### Example: deploy a tagged version with a playbook
+
+A new tag such as `v1.4.2` should run a playbook with `version=v1.4.2`.
+
+1. Open the playbook, set it up under **Run Ansible**, and press **Save as job…**.
+2. Choose **Ask for values when it runs…** and add the question `version`. The playbook gets the answer as the variable `version`.
+3. Schedule the job with **After a push or tag in Git** and **A new tag**. To leave out other tags, enter `v*` as the pattern.
+4. Enter `{{ tag }}` as the answer for `version`.
+
+### Example: note which commit a minion has
+
+```
+salt 'web*' grains.setval deployed_commit {{ commit }}
+```
+
+Save this command with the question `commit`, and schedule it with `{{ commit }}` as the answer. `salt 'web*' grains.get deployed_commit` then tells which commit each minion got last.
+
+### Good to know
+
+- Anyone who can push to a matching branch starts the job, with your permissions. Choose the jobs and patterns with that in mind.
+- Agartha refuses pushes whose branch, tag or repository has characters that a shell could act on, and lists them as missed. So does a push while the run before hasn't finished.
+- Answers can mix text and placeholders, such as `release-{{ tag }}`.
+- To stop a webhook for a while, edit the schedule and tick **Paused**. To end it, delete the schedule on [Schedules](/schedules), and remove the webhook from the repository too.
+- If the secret leaked, edit the schedule and tick **Make a new address and secret**. Then update the repository.
 
 ## The Schedule switch on the Run page
 

@@ -23,6 +23,9 @@ type Inventory struct {
 	// Ansible is what playbooks get to know about the minions, if anything. Device lists hold that
 	// themselves.
 	Ansible *InventoryAnsible `gorm:"type:jsonb;serializer:json"`
+	// SaltSSH offers the devices of a device list to salt-ssh, through the agartha roster module on
+	// the Salt master. Only superusers may switch it on, and change the list while it is on.
+	SaltSSH bool `gorm:"column:salt_ssh;not null;default:false;index"`
 	// Source is the Git repository that the devices come from, if any.
 	Source *InventorySource `gorm:"foreignKey:InventoryID;references:ID;constraint:OnDelete:CASCADE"`
 	UserID uint             `gorm:"not null;index"`

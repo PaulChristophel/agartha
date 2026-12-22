@@ -54,6 +54,8 @@ export interface InventoryInput extends Sharing {
   devices?: DeviceList;
   /** For Salt targets. */
   ansible?: InventoryAnsible;
+  /** Offers the devices of a device list to salt-ssh. Only superusers may change it. */
+  saltSsh?: boolean;
 }
 
 /** Chooses an Ansible inventory in a Git repository. */

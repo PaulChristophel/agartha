@@ -23,6 +23,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// saltSSHOnly refuses a change that only superusers may make. A device list that salt-ssh uses decides
+// where the Salt master connects with its SSH key, for everyone's commands.
+const saltSSHOnly = "Only superusers can offer a device list to salt-ssh, and change one that is offered."
+
 // maxBodySize has room for the largest list of devices.
 const maxBodySize = 2 << 20
 
@@ -62,6 +66,9 @@ type Input struct {
 	// Ansible is what playbooks get to know about the minions, for Salt targets.
 	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
 	Shared  bool                    `json:"shared"`
+	// SaltSSH offers the devices of a device list to salt-ssh on the Salt master. Only superusers
+	// may switch it on, and change the list while it is on.
+	SaltSSH bool `json:"saltSsh"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -306,7 +313,7 @@ func (h handler) update(c *gin.Context) {
 			return err
 		}
 		err := tx.Omit("User", "EditedBy", "Source").
-			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Shared", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Shared", "SaltSSH", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -376,8 +383,13 @@ func (h handler) remove(c *gin.Context) {
 // findEditable loads the requested inventory if the caller may change it.
 func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.Inventory, teams.Access, bool) {
 	user, inventory, access, ok := h.find(c)
-	if ok && !access.CanEdit(inventory.ID, inventory.UserID) {
+	switch {
+	case !ok:
+	case !access.CanEdit(inventory.ID, inventory.UserID):
 		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this inventory.")
+		ok = false
+	case inventory.SaltSSH && !access.Superuser():
+		httputil.NewError(c, http.StatusForbidden, saltSSHOnly)
 		ok = false
 	}
 	return user, inventory, access, ok
@@ -432,6 +444,8 @@ func (input *Input) Validate() string {
 		return "The variables and groups of devices belong to the list of devices."
 	case input.TgtType == model.TargetDevices:
 		return input.validateDevices()
+	case input.SaltSSH:
+		return "Only device lists can be offered to salt-ssh."
 	case input.Devices != nil:
 		return "Only inventories of the type devices can list devices."
 	case input.Tgt == "":
@@ -469,18 +483,26 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return sharing, false
 	}
+	if input.SaltSSH != inventory.SaltSSH && !access.Superuser() {
+		httputil.NewError(c, http.StatusForbidden, saltSSHOnly)
+		return sharing, false
+	}
 	sharing, ok := access.ShareFrom(c, inventory.ID, inventory.UserID, inventory.Shared, input.Shared, input.Teams)
 	if !ok {
 		return sharing, false
 	}
 	if input.Devices != nil {
-		audit.From(c).Describe("%s: %d devices from %s%s", input.Name, len(input.Devices.Devices), input.Tgt, sharing.Note)
+		offered := ""
+		if input.SaltSSH {
+			offered = ", offered to salt-ssh"
+		}
+		audit.From(c).Describe("%s: %d devices from %s%s%s", input.Name, len(input.Devices.Devices), input.Tgt, offered, sharing.Note)
 	} else {
 		audit.From(c).Describe("%s: %s %s%s", input.Name, input.TgtType, input.Tgt, sharing.Note)
 	}
 	inventory.Name, inventory.Description = input.Name, input.Description
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
-	inventory.Devices, inventory.Ansible = input.Devices, input.Ansible
+	inventory.Devices, inventory.Ansible, inventory.SaltSSH = input.Devices, input.Ansible, input.SaltSSH
 	return sharing, true
 }
 
@@ -496,9 +518,10 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 	return Inventory{
 		DeviceCount: count, Source: toSource(inventory.Source), Devices: inventory.Devices, Ansible: inventory.Ansible,
 		Name: inventory.Name, Description: inventory.Description,
-		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared,
+		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared, SaltSSH: inventory.SaltSSH,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,
-		Editable: access.CanEdit(inventory.ID, inventory.UserID), Manageable: access.CanManage(inventory.UserID),
+		Editable:   access.CanEdit(inventory.ID, inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
+		Manageable: access.CanManage(inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
 		CreatedAt: inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
 	}
 }
