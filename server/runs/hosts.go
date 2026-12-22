@@ -1,0 +1,181 @@
+package runs
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// playbookOutput is what the ansible.posix.json callback prints, as far as Agartha reads it.
+type playbookOutput struct {
+	Plays []struct {
+		Tasks []struct {
+			Hosts map[string]map[string]any `json:"hosts"`
+		} `json:"tasks"`
+	} `json:"plays"`
+	Stats map[string]map[string]any `json:"stats"`
+}
+
+// outputIn finds the output of Ansible in what Salt recorded: the return of ansible.playbooks on a
+// minion, or the standard output of the program on the master or a runner.
+func outputIn(value any) (playbookOutput, bool) {
+	fields := object(value)
+	if fields == nil {
+		return playbookOutput{}, false
+	}
+	if _, ok := fields["stats"]; ok {
+		encoded, err := json.Marshal(fields)
+		var output playbookOutput
+		if err == nil && json.Unmarshal(encoded, &output) == nil && output.Stats != nil {
+			return output, true
+		}
+		return playbookOutput{}, false
+	}
+	if stdout, ok := fields["stdout"].(string); ok {
+		var output playbookOutput
+		if json.Unmarshal([]byte(stdout), &output) == nil && output.Stats != nil {
+			return output, true
+		}
+		return playbookOutput{}, false
+	}
+	if inner, ok := fields["return"]; ok {
+		return outputIn(inner)
+	}
+	return playbookOutput{}, false
+}
+
+func count(value any) int {
+	number, _ := value.(float64)
+	return int(number)
+}
+
+func (o playbookOutput) recaps(minion string) []model.HostRecap {
+	recaps := make([]model.HostRecap, 0, len(o.Stats))
+	for _, host := range sortedKeys(o.Stats) {
+		stats := o.Stats[host]
+		recaps = append(recaps, model.HostRecap{
+			Host: host, Minion: minion, Ok: count(stats["ok"]), Changed: count(stats["changed"]),
+			Failures: count(stats["failures"]), Unreachable: count(stats["unreachable"]),
+			Skipped: count(stats["skipped"]), Rescued: count(stats["rescued"]), Ignored: count(stats["ignored"]),
+		})
+	}
+	return recaps
+}
+
+var factModules = []string{"gather_facts", "setup", "ansible.builtin.gather_facts", "ansible.builtin.setup"}
+
+// facts returns what gather_facts and setup found on each host. set_fact also returns facts, but
+// those are variables of the playbook, which can hold secrets. So does the environment of the shell.
+func (o playbookOutput) facts() map[string]map[string]any {
+	found := map[string]map[string]any{}
+	for _, play := range o.Plays {
+		for _, task := range play.Tasks {
+			for host, result := range task.Hosts {
+				action, _ := result["action"].(string)
+				hidden, _ := result["_ansible_no_log"].(bool)
+				facts := object(result["ansible_facts"])
+				if hidden || facts == nil || !slices.Contains(factModules, action) {
+					continue
+				}
+				if found[host] == nil {
+					found[host] = map[string]any{}
+				}
+				for name, value := range facts {
+					if name != "ansible_env" && name != "env" {
+						found[host][name] = value
+					}
+				}
+			}
+		}
+	}
+	return found
+}
+
+// recapHosts reads the recaps of a playbook run from its results. It returns nil for other runs.
+func (s *Service) recapHosts(ctx context.Context, run model.JobRun) ([]model.HostRecap, map[string]map[string]any) {
+	if run.Playbook == nil || run.JID == "" {
+		return nil, nil
+	}
+	found, err := s.records.results(ctx, run.JID)
+	if err != nil {
+		s.report("read the recap of a playbook", err)
+		return nil, nil
+	}
+	var recaps []model.HostRecap
+	facts := map[string]map[string]any{}
+	for _, item := range found {
+		output, ok := outputIn(item.Return.Data)
+		if !ok {
+			continue
+		}
+		minion := item.ID
+		if run.OnMaster {
+			minion = ""
+		}
+		recaps = append(recaps, output.recaps(minion)...)
+		maps.Copy(facts, output.facts())
+	}
+	return recaps, facts
+}
+
+// deviceInventory returns the inventory whose devices a run from a runner worked on, or 0.
+func deviceInventory(run model.JobRun) uint {
+	if run.Playbook == nil || run.Playbook.Place != model.OnRunner || run.Playbook.TgtType != model.TargetInventory {
+		return 0
+	}
+	id, err := strconv.ParseUint(strings.TrimSpace(run.Playbook.Tgt), 10, 32)
+	if err != nil {
+		return 0
+	}
+	return uint(id)
+}
+
+// storeDevices keeps how a playbook went on each device of an inventory, and the facts it gathered.
+// A later run wins; facts stay until a run gathers new ones.
+func storeDevices(ctx context.Context, database *gorm.DB, run model.JobRun, recaps []model.HostRecap, facts map[string]map[string]any, now time.Time) error {
+	inventory := deviceInventory(run)
+	if inventory == 0 || len(recaps) == 0 {
+		return nil
+	}
+	statuses := make([]model.DeviceStatus, 0, len(recaps))
+	for _, recap := range recaps {
+		status := model.DeviceStatus{
+			InventoryID: inventory, Host: recap.Host, RunID: run.ID, RunName: run.Name, Recap: recap, UpdatedAt: now,
+		}
+		if gathered, ok := facts[recap.Host]; ok {
+			status.Facts, status.FactsAt = gathered, &now
+		}
+		statuses = append(statuses, status)
+	}
+	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The inventory may be gone.
+		var exists int64
+		if err := tx.Model(&model.Inventory{}).Where("id = ?", inventory).Count(&exists).Error; err != nil || exists == 0 {
+			return err
+		}
+		for _, status := range statuses {
+			columns := []string{"run_id", "run_name", "recap", "updated_at"}
+			if status.Facts != nil {
+				columns = append(columns, "facts", "facts_at")
+			}
+			err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "inventory_id"}, {Name: "host"}},
+				DoUpdates: clause.AssignmentColumns(columns),
+				// An older run that finishes late doesn't win over a newer one.
+				Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "device_statuses.run_id <= excluded.run_id"}}},
+			}).Create(&status).Error
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -56,6 +56,8 @@ type JobRun struct {
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
 	// Problems are what went wrong on single minions.
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
+	// Hosts are the recaps of a playbook, host by host, once it finished.
+	Hosts []HostRecap `gorm:"type:jsonb;serializer:json"`
 	// Message explains why the run as a whole failed.
 	Message string `gorm:"type:text;not null;default:''"`
 	// NotificationError tells why nobody was told about the result.

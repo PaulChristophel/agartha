@@ -41,11 +41,13 @@ type Run struct {
 	JID      string `json:"jid"`
 	OnMaster bool   `json:"on_master"`
 	// Playbook is what ran, if the job was a playbook, with the survey answered.
-	Playbook          *model.PlaybookJob `json:"playbook"`
-	Minions           []string           `json:"minions"`
-	Problems          []model.RunProblem `json:"problems"`
-	Message           string             `json:"message"`
-	NotificationError string             `json:"notification_error"`
+	Playbook *model.PlaybookJob `json:"playbook"`
+	Minions  []string           `json:"minions"`
+	Problems []model.RunProblem `json:"problems"`
+	// Hosts are the recaps of a playbook, host by host, once it finished.
+	Hosts             []model.HostRecap `json:"hosts"`
+	Message           string            `json:"message"`
+	NotificationError string            `json:"notification_error"`
 	// Steps are set for a rollout. They have a run once they started.
 	Steps []Step `json:"steps"`
 	// WaitingSince is set while a rollout needs an approval to go on.
@@ -226,6 +228,14 @@ func (h handler) show(c *gin.Context, user model.AuthUser, stored []model.JobRun
 func (r *Run) hideMinions(scope saltaccess.Scope) {
 	r.Minions = slices.DeleteFunc(slices.Clone(r.Minions), func(id string) bool { return !scope.SeesJobsOf(id) })
 	r.Problems = slices.DeleteFunc(slices.Clone(r.Problems), func(problem model.RunProblem) bool { return !scope.SeesJobsOf(problem.Minion) })
+	// Devices count as the runner that reached them; on the master, the hosts are minions.
+	r.Hosts = slices.DeleteFunc(slices.Clone(r.Hosts), func(recap model.HostRecap) bool {
+		where := recap.Minion
+		if where == "" {
+			where = recap.Host
+		}
+		return !scope.SeesJobsOf(where)
+	})
 }
 
 // detail retrieves a run.
@@ -678,6 +688,9 @@ func ToRun(run model.JobRun) Run {
 	}
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
+	}
+	if shown.Hosts = run.Hosts; shown.Hosts == nil {
+		shown.Hosts = []model.HostRecap{}
 	}
 	if run.State == model.RunRunning {
 		shown.WaitingSince = run.WaitingSince

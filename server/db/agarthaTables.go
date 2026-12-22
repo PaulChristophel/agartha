@@ -26,6 +26,7 @@ func agarthaTables() []any {
 		&agartha.AuthUser{},
 		&agartha.JobTemplate{},
 		&agartha.Inventory{},
+		&agartha.DeviceStatus{},
 		&agartha.InventorySource{},
 		&agartha.Playbook{},
 		&agartha.PlaybookSource{},

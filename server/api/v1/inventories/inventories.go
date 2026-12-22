@@ -91,6 +91,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, syncer *Syncer) {
 	rg.DELETE("/inventories/:id/source", h.removeSource)
 	rg.POST("/inventories/:id/sync", h.syncSource)
 	rg.GET("/inventories/:id", h.get)
+	rg.GET("/inventories/:id/statuses", h.statuses)
 	rg.PUT("/inventories/:id", h.update)
 	rg.DELETE("/inventories/:id", h.remove)
 }
@@ -163,6 +164,64 @@ func (h handler) get(c *gin.Context) {
 	if _, inventory, access, ok := h.find(c); ok {
 		c.JSON(http.StatusOK, toInventory(inventory, access))
 	}
+}
+
+// DeviceStatus is what the last playbook on a device found: how it went, and the facts that Ansible
+// gathered there.
+type DeviceStatus struct {
+	Host    string          `json:"host" example:"pi-lobby"`
+	RunID   uint            `json:"run_id" example:"42"`
+	RunName string          `json:"run_name" example:"Update displays"`
+	Recap   model.HostRecap `json:"recap"`
+	// Facts are missing until a playbook gathered them.
+	Facts     map[string]any `json:"facts" swaggertype:"object"`
+	FactsAt   *time.Time     `json:"facts_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+// statuses retrieves what the last playbooks found on the devices of an inventory.
+//
+//	@Summary		Get the status of devices.
+//	@Description	Returns, for each device that the inventory still lists, how the last playbook from a runner went there and the facts that Ansible last gathered, without the environment of the shell. Devices that no playbook reached yet are left out.
+//	@Tags			Inventories
+//	@Produce		json
+//	@Param			id	path		int	true	"Inventory ID"
+//	@Success		200	{array}		DeviceStatus
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/inventories/{id}/statuses [get]
+//	@Security		Bearer
+func (h handler) statuses(c *gin.Context) {
+	_, inventory, _, ok := h.find(c)
+	if !ok {
+		return
+	}
+	audit.From(c).Skip()
+	shown := []DeviceStatus{}
+	if inventory.Devices == nil || len(inventory.Devices.Devices) == 0 {
+		c.JSON(http.StatusOK, shown)
+		return
+	}
+	names := make([]string, len(inventory.Devices.Devices))
+	for i, device := range inventory.Devices.Devices {
+		names[i] = device.Name
+	}
+	var stored []model.DeviceStatus
+	err := h.database.WithContext(c.Request.Context()).
+		Where("inventory_id = ? AND host IN ?", inventory.ID, names).Order("host").Find(&stored).Error
+	if err != nil {
+		fail(c, "load the status of the devices of", err)
+		return
+	}
+	for _, status := range stored {
+		shown = append(shown, DeviceStatus{
+			Host: status.Host, RunID: status.RunID, RunName: status.RunName, Recap: status.Recap,
+			Facts: status.Facts, FactsAt: status.FactsAt, UpdatedAt: status.UpdatedAt,
+		})
+	}
+	c.JSON(http.StatusOK, shown)
 }
 
 // Text is an Ansible inventory file.

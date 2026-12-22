@@ -18,6 +18,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Execution node | **Runner** | An ordinary Salt minion that has Ansible |
 | Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
 | Relaunch on failed hosts | **Retry** on the page of a job | Works for Salt commands too |
+| Host facts, host summaries | **Last playbook** on a device list, hosts in the runs of a saved job | Facts are kept for devices; minions have Salt's grains instead |
 
 ## What works differently
 

@@ -20,8 +20,10 @@ import {
 } from 'src/hooks/runs/useRuns.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { recapSummary } from 'src/utils/hostRecaps.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import HostRecaps from 'src/components/HostRecaps.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import { formatMinutes } from './steps.ts';
@@ -142,6 +144,16 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
             </div>
           ))}
         </Alert>
+      )}
+      {run?.hosts && run.hosts.length > 0 && (
+        <details>
+          <summary>
+            <Typography variant="body2" component="span">
+              {recapSummary(run.hosts)}
+            </Typography>
+          </summary>
+          <HostRecaps hosts={run.hosts} />
+        </details>
       )}
     </Paper>
   );

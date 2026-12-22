@@ -383,13 +383,16 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 	defer cancel()
 	now := time.Now()
 	run.State, run.Message, run.FinishedAt = state, message, &now
+	recaps, facts := s.recapHosts(ctx, run)
+	run.Hosts = recaps
 	result := s.database.WithContext(ctx).Model(&run).Where("state IN ?", active).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt").Updates(&run)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts").Updates(&run)
 	if result.Error != nil {
 		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
 		return false
 	}
 	if result.RowsAffected == 1 {
+		s.report("store how a playbook went on devices", storeDevices(ctx, s.database, run, recaps, facts, now))
 		forward.Send("run", Finished{
 			ID: run.ID, Name: run.Name, State: run.State, Message: run.Message, UserID: run.UserID,
 			ScheduleID: run.ScheduleID, ParentID: run.ParentID, SavedJobID: run.SavedJobID, JID: run.JID,

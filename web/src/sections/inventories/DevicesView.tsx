@@ -29,6 +29,8 @@ import {
   type DeviceList,
   useSaveInventory,
   type DeviceGroup,
+  useDeviceStatuses,
+  type DeviceStatus,
   useInventorySource,
 } from 'src/hooks/inventories/useInventories.ts';
 
@@ -40,6 +42,7 @@ import HelpLink from 'src/components/HelpLink.tsx';
 
 import { every } from './plugins.ts';
 import GroupDialog from './GroupDialog.tsx';
+import FactsDialog from './FactsDialog.tsx';
 import PluginDialog from './PluginDialog.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
@@ -73,6 +76,9 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
   const [editing, setEditing] = useState<{ device?: Device } | null>(null);
   const [group, setGroup] = useState<DeviceGroup | null>(null);
   const [importing, setImporting] = useState(false);
+  const [facts, setFacts] = useState<DeviceStatus | null>(null);
+  const statuses = useDeviceStatuses(String(stored?.id ?? ''), stored !== undefined);
+  const statusOf = new Map((statuses.data ?? []).map((status) => [status.host, status]));
   const save = useSaveInventory();
   const [following, setFollowing] = useState<'git' | 'plugin' | null>(null);
   const follow = useInventorySource();
@@ -276,6 +282,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
                   <TableCell>User</TableCell>
                   <TableCell>Groups</TableCell>
                   <TableCell>SSH key</TableCell>
+                  <TableCell>Last playbook</TableCell>
                   {listEditable && <TableCell>Actions</TableCell>}
                 </TableRow>
               </TableHead>
@@ -294,6 +301,12 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
                       ))}
                     </TableCell>
                     <TableCell>{device.host_keys?.length ? 'Trusted' : 'Not yet'}</TableCell>
+                    <TableCell>
+                      <LastPlaybook
+                        status={statusOf.get(device.name)}
+                        onOpen={(status) => setFacts(status)}
+                      />
+                    </TableCell>
                     {listEditable && (
                       <TableCell>
                         <Button size="small" onClick={() => setEditing({ device })}>
@@ -431,6 +444,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       )}
       {following === 'git' && <SourceDialog {...followed} />}
       {following === 'plugin' && <PluginDialog {...followed} />}
+      {facts && <FactsDialog status={facts} onClose={() => setFacts(null)} />}
       {importing && (
         <ImportDevicesDialog
           onClose={() => setImporting(false)}
@@ -443,6 +457,33 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
         />
       )}
     </Stack>
+  );
+};
+
+/** How the last playbook went on a device, with a button for its facts. */
+const LastPlaybook: React.FC<{
+  status?: DeviceStatus;
+  onOpen: (status: DeviceStatus) => void;
+}> = ({ status, onOpen }) => {
+  if (!status) return null;
+  const { recap } = status;
+  const failed = recap.failures + recap.unreachable > 0;
+  return (
+    <Button
+      size="small"
+      color={failed ? 'error' : recap.changed > 0 ? 'warning' : 'success'}
+      onClick={() => onOpen(status)}
+      aria-label={`Status of ${status.host}`}
+    >
+      {recap.unreachable > 0
+        ? 'Unreachable'
+        : recap.failures > 0
+          ? 'Failed'
+          : recap.changed > 0
+            ? 'Changed'
+            : 'Ok'}
+      {status.facts ? ', facts' : ''}
+    </Button>
   );
 };
 

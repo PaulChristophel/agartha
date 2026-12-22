@@ -49,6 +49,8 @@ export interface Run {
   playbook: PlaybookJob | null;
   minions: string[];
   problems: { minion: string; message: string }[];
+  /** How a playbook went, host by host, once it finished. */
+  hosts?: HostRecap[];
   message: string;
   notification_error: string;
   created_at: string;
@@ -69,6 +71,20 @@ export interface Run {
 }
 
 /** How far a step of a rollout is. One that is skipped won’t run any more. */
+/** Ansible's recap of a playbook on one host. */
+export interface HostRecap {
+  host: string;
+  /** Where Ansible ran for the host; empty on the master. */
+  minion?: string;
+  ok: number;
+  changed: number;
+  failures: number;
+  unreachable: number;
+  skipped: number;
+  rescued: number;
+  ignored: number;
+}
+
 export type RunStepState = Run['state'] | 'waiting' | 'approval' | 'skipped';
 
 export interface RunStep {

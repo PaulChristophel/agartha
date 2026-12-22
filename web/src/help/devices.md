@@ -81,6 +81,12 @@ Ansible refuses a device that suddenly shows another key. That is normal after y
 
 Open the [playbook](/playbooks), choose **From a runner, on devices** and pick your list. **Limit** takes a name or a group if you only want some of the devices.
 
+## See how each device is doing
+
+After a playbook from a runner, **Last playbook** on the device list shows how it went on each device: Ok, Changed, Failed or Unreachable. Click it for the counts of that run and the facts that Ansible gathered there: system, kernel, architecture, memory, address and the rest under **All facts**. Facts come from `gather_facts`, which playbooks do by default, or the `setup` module, and stay until a later run gathers them again. The environment of the shell is left out, and so is anything that `set_fact` sets, since those can hold secrets.
+
+Everyone who can use the device list sees this. The runs of saved jobs show the same counts for every host, whether a playbook ran on minions, on the master or from a runner.
+
 ## Raspberry Pi
 
 Works like any other Linux machine. Turn on SSH, and add the Pi with its address and user. Raspberry Pi OS comes with Python, which most Ansible modules need.

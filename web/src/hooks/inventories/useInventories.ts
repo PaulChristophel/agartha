@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
 
+import type { HostRecap } from '../runs/useRuns.ts';
 import type { Sharing } from '../teams/useTeams.ts';
 
 /** Something that Ansible manages without a Salt minion. */
@@ -173,6 +174,30 @@ export const useInventory = (id: string, enabled = true) =>
       (await apiClient.get<Inventory>(`${URL}/${encodeURIComponent(id)}`, { signal })).data,
     // The form shows what the user changes, which must not be replaced meanwhile.
     refetchOnWindowFocus: false,
+  });
+
+/** What the last playbook from a runner found on a device. */
+export interface DeviceStatus {
+  host: string;
+  run_id: number;
+  run_name: string;
+  recap: HostRecap;
+  /** Missing until a playbook gathered facts there. */
+  facts: Record<string, unknown> | null;
+  facts_at: string | null;
+  updated_at: string;
+}
+
+export const useDeviceStatuses = (id: string, enabled = true) =>
+  useQuery({
+    enabled,
+    queryKey: queryKeys.inventories.statuses(id),
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<DeviceStatus[]>(`${URL}/${encodeURIComponent(id)}/statuses`, {
+          signal,
+        })
+      ).data,
   });
 
 /** Reads an Ansible inventory file, without storing it. */
