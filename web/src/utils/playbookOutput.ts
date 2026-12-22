@@ -163,8 +163,10 @@ export function masterRunOf(value: unknown): MasterRun | null {
 
 /** A playbook that Agartha started on the runner of devices. */
 export interface RunnerRun {
-  /** Missing for connection tests and lookups. */
+  /** Missing for connection tests, lookups and ad hoc commands. */
   playbook: { id: string; version: string } | null;
+  /** Whether it ran one module without a playbook, with the output of a playbook. */
+  adHoc: boolean;
   run: string;
 }
 
@@ -174,14 +176,15 @@ export function runnerRunOf(load: unknown): RunnerRun | null {
   const script: unknown = load.arg[0];
   const match =
     typeof script === 'string'
-      ? /^# Agartha (?:playbook (\d+) version (\d+)|connection test|inventory lookup) run ([0-9a-f]+)\n/.exec(
+      ? /^# Agartha (?:playbook (\d+) version (\d+)|connection test|inventory lookup|(ad hoc command)) run ([0-9a-f]+)\n/.exec(
           script
         )
       : null;
   return (
     match && {
       playbook: match[1] ? { id: match[1], version: match[2] } : null,
-      run: match[3],
+      adHoc: Boolean(match[3]),
+      run: match[4],
     }
   );
 }

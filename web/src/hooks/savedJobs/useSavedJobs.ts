@@ -34,6 +34,8 @@ export interface RolloutStep {
   wait: number;
   /** Whether someone has to let the step start. */
   approval?: boolean;
+  /** Minutes to wait for that before the step counts as failed. 0 or missing is 7 days. */
+  approval_timeout?: number;
   /** Minutes that the step may take. */
   time_limit: number;
 }

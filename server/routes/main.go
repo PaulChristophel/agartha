@@ -24,6 +24,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/PaulChristophel/agartha/server/api/v1/admin"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
@@ -58,6 +59,7 @@ import (
 	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
+	"github.com/PaulChristophel/agartha/server/forward"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -81,6 +83,7 @@ var (
 	playbookOptions  config.PlaybookOptions
 	authMethods      []string
 	notifyOptions    config.NotificationOptions
+	forwardOptions   config.ForwardOptions
 	tokenOptions     config.APITokenOptions
 	credentialBox    *storedcredentials.Box
 	runService       *jobruns.Service
@@ -100,6 +103,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
 	notifyOptions = agarthaOptions.Notifications
+	forwardOptions = agarthaOptions.Forward
 	tokenOptions = agarthaOptions.APITokens
 	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
 	credentialBox.Connect(secretstores.New(agarthaOptions.Credentials.StoreHosts))
@@ -165,6 +169,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		SameSite: http.SameSiteLaxMode,
 	})
 	router.Use(sessions.Sessions("agarthaAuthSession", store))
+	// Stops after the server, so that the last requests are forwarded too.
+	defer forward.Start(forwardOptions, logger.GetLogger()).Stop()
 	addServerRoutes(router)
 	addStaticRoutes(router, frontend)
 
@@ -292,6 +298,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, tokenOptions)
 	teams.AddRoutes(grpV1, db.DB)
+	admin.AddRoutes(grpV1, db.DB, saltOptions)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))

@@ -16,7 +16,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import {
-  kindLabel,
+  credentialKind,
   useCredentials,
   type Credential,
   useDeleteCredential,
@@ -100,7 +100,7 @@ const CredentialsView: React.FC = () => {
                       )}
                     </TableCell>
                     <TableCell>
-                      {kindLabel(credential.kind)}
+                      {credentialKind(credential)}
                       {credential.store_id && ' (from a secret store)'}
                     </TableCell>
                     <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>

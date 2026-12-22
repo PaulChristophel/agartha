@@ -14,6 +14,8 @@ interface ReferenceFieldsProps {
   /** The references of secret variables, as the user writes them. */
   text: string;
   problem: string;
+  /** The parts of a custom credential, instead of those of the kind. */
+  parts?: { part: string; label: string }[];
   onReferences: (references: Record<string, string>) => void;
   onText: (text: string) => void;
 }
@@ -27,10 +29,16 @@ const ReferenceFields: React.FC<ReferenceFieldsProps> = ({
   references,
   text,
   problem,
+  parts: custom,
   onReferences,
   onText,
 }) => {
-  const example = store === 'onepassword' ? 'op://vault/item/field' : 'secret/web/db#password';
+  const examples: Partial<Record<CredentialKind, string>> = {
+    onepassword: 'op://vault/item/field',
+    aws_secrets_manager: 'web/db#password',
+    azure_key_vault: 'web-db',
+  };
+  const example = (store && examples[store]) ?? 'secret/web/db#password';
   if (kind === 'secret_variables') {
     return (
       <TextField
@@ -47,7 +55,7 @@ const ReferenceFields: React.FC<ReferenceFieldsProps> = ({
       />
     );
   }
-  const parts = partsOf(kind);
+  const parts = custom ?? partsOf(kind);
   return parts.map(({ part, label }) => (
     <TextField
       key={part}

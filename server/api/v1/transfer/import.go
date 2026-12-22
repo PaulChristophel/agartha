@@ -65,7 +65,10 @@ func newImporter(ctx context.Context, tx *gorm.DB, user model.AuthUser, update b
 
 // run imports a file. It collects what is wrong, and only returns an error if it can't go on.
 func (i *importer) run(file File) error {
-	for _, item := range file.Inventories {
+	// Smart lists need the lists that they look in.
+	listed := slices.Clone(file.Inventories)
+	slices.SortStableFunc(listed, func(a, b Inventory) int { return cmp.Compare(boolRank(a.Smart != nil), boolRank(b.Smart != nil)) })
+	for _, item := range listed {
 		if err := each(i, model.SharedInventory, "Inventory", item.Name, i.inventories, func() (uint, string, error) { return i.storeInventory(item) }); err != nil {
 			return err
 		}
@@ -131,8 +134,26 @@ func (i *importer) action(equal bool) string {
 	return kept
 }
 
+func boolRank(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices, Ansible: item.Ansible}
+	if item.Smart != nil {
+		filter := &model.SmartFilter{Sources: []uint{}, Names: item.Smart.Names, Groups: item.Smart.Groups, Variables: item.Smart.Variables, Facts: item.Smart.Facts}
+		for _, name := range item.Smart.Sources {
+			id, err := lookUp[model.Inventory](i, i.inventories, model.SharedInventory, "inventory", name)
+			if err != nil {
+				return 0, "", err
+			}
+			filter.Sources = append(filter.Sources, id)
+		}
+		input.Smart = filter
+	}
 	if message := input.Validate(); message != "" {
 		return 0, "", problem(message)
 	}
@@ -142,21 +163,21 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	}
 	next := stored
 	next.Name, next.Description, next.Tgt, next.TgtType = input.Name, input.Description, input.Tgt, input.TgtType
-	next.Devices, next.Ansible = input.Devices, input.Ansible
+	next.Devices, next.Ansible, next.Smart = input.Devices, input.Ansible, input.Smart
 	next.EditedByID = nil
 	if !found {
 		next.UserID = i.user.ID
 		err := i.tx.Omit(clause.Associations).Create(&next).Error
 		return next.ID, created, err
 	}
-	action := i.action(same(inventoryOf(stored), inventoryOf(next)))
+	action := i.action(same(inventoryOf(stored), inventoryOf(next)) && same(stored.Smart, next.Smart))
 	if action == updated {
 		if err := inventories.CheckFollowed(i.tx, next); errors.Is(err, inventories.ErrFollows) {
 			return 0, "", problem("Yours follows a Git repository or a plugin, so change the devices there or stop following it first.")
 		} else if err != nil {
 			return 0, "", err
 		}
-		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
@@ -379,6 +400,7 @@ func (i *importer) input(item Job) (savedJobs.Input, error) {
 		}
 		input.Steps = append(input.Steps, model.RolloutStep{
 			JobID: id, Answers: step.Answers, Tgt: tgt, TgtType: step.TgtType, After: after, Any: step.Any, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+			ApprovalTimeout: step.ApprovalTimeout,
 		})
 	}
 	if item.Playbook == nil {

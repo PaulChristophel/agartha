@@ -17,6 +17,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/smartlists"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -48,7 +49,9 @@ type Inventory struct {
 	// UsedBy is how many saved jobs of all users run on it.
 	UsedBy int `json:"used_by"`
 	// Source is the Git repository that the devices come from, or null.
-	Source    *Source   `json:"source"`
+	Source *Source `json:"source"`
+	// Warnings tell what a smart list left out.
+	Warnings  []string  `json:"warnings,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -65,7 +68,10 @@ type Input struct {
 	Devices *model.DeviceList `json:"devices,omitempty"`
 	// Ansible is what playbooks get to know about the minions, for Salt targets.
 	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
-	Shared  bool                    `json:"shared"`
+	// Smart chooses the devices from other device lists, for the type devices. The devices that it
+	// finds for the caller come back in devices, and aren't stored.
+	Smart  *model.SmartFilter `json:"smart,omitempty"`
+	Shared bool               `json:"shared"`
 	// SaltSSH offers the devices of a device list to salt-ssh on the Salt master. Only superusers
 	// may switch it on, and change the list while it is on.
 	SaltSSH bool `json:"saltSsh"`
@@ -91,6 +97,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, syncer *Syncer) {
 	rg.DELETE("/inventories/:id/source", h.removeSource)
 	rg.POST("/inventories/:id/sync", h.syncSource)
 	rg.GET("/inventories/:id", h.get)
+	rg.GET("/inventories/:id/statuses", h.statuses)
+	rg.POST("/inventories/smart", h.preview)
 	rg.PUT("/inventories/:id", h.update)
 	rg.DELETE("/inventories/:id", h.remove)
 }
@@ -160,9 +168,143 @@ func (h handler) list(c *gin.Context) {
 //	@Router			/api/v1/inventories/{id} [get]
 //	@Security		Bearer
 func (h handler) get(c *gin.Context) {
-	if _, inventory, access, ok := h.find(c); ok {
-		c.JSON(http.StatusOK, toInventory(inventory, access))
+	user, inventory, access, ok := h.find(c)
+	if !ok {
+		return
 	}
+	var warnings []string
+	if inventory.Smart != nil {
+		found, err := smartlists.Resolve(c.Request.Context(), h.database, user.ID, *inventory.Smart, nil)
+		if err != nil {
+			fail(c, "find the devices of", err)
+			return
+		}
+		inventory.Devices, warnings = &found.List, found.Warnings
+	}
+	shown := toInventory(inventory, access)
+	shown.Warnings = warnings
+	c.JSON(http.StatusOK, shown)
+}
+
+// Found is what a filter finds.
+type Found struct {
+	Devices model.DeviceList `json:"devices"`
+	// Sources tell for each device the list that it came from.
+	Sources  map[string]uint `json:"sources"`
+	Warnings []string        `json:"warnings"`
+}
+
+// preview finds the devices that a filter chooses.
+//
+//	@Summary		Try a filter for a smart list.
+//	@Description	Returns the devices that a filter chooses among the device lists that the caller may use, as a smart list would list them for the caller, without storing anything. Each list that devices come from becomes a group, named list_ and the name of the list, with the variables that the list sets for all of its devices.
+//	@Tags			Inventories
+//	@Accept			json
+//	@Produce		json
+//	@Param			filter	body		model.SmartFilter	true	"Filter"
+//	@Success		200		{object}	Found
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/inventories/smart [post]
+//	@Security		Bearer
+func (h handler) preview(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	audit.From(c).Skip()
+	var filter model.SmartFilter
+	if err := c.ShouldBindJSON(&filter); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The filter is not valid JSON.")
+		return
+	}
+	if problem := smartlists.Validate(filter); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	found, err := smartlists.Resolve(c.Request.Context(), h.database, user.ID, filter, nil)
+	if err != nil {
+		fail(c, "find the devices of", err)
+		return
+	}
+	if found.Warnings == nil {
+		found.Warnings = []string{}
+	}
+	c.JSON(http.StatusOK, Found{Devices: found.List, Sources: found.Sources, Warnings: found.Warnings})
+}
+
+// DeviceStatus is what the last playbook on a device found: how it went, and the facts that Ansible
+// gathered there.
+type DeviceStatus struct {
+	Host    string          `json:"host" example:"pi-lobby"`
+	RunID   uint            `json:"run_id" example:"42"`
+	RunName string          `json:"run_name" example:"Update displays"`
+	Recap   model.HostRecap `json:"recap"`
+	// Facts are missing until a playbook gathered them.
+	Facts     map[string]any `json:"facts" swaggertype:"object"`
+	FactsAt   *time.Time     `json:"facts_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+// statuses retrieves what the last playbooks found on the devices of an inventory.
+//
+//	@Summary		Get the status of devices.
+//	@Description	Returns, for each device that the inventory still lists, how the last playbook from a runner went there and the facts that Ansible last gathered, without the environment of the shell. Devices that no playbook reached yet are left out.
+//	@Tags			Inventories
+//	@Produce		json
+//	@Param			id	path		int	true	"Inventory ID"
+//	@Success		200	{array}		DeviceStatus
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/inventories/{id}/statuses [get]
+//	@Security		Bearer
+func (h handler) statuses(c *gin.Context) {
+	user, inventory, _, ok := h.find(c)
+	if !ok {
+		return
+	}
+	audit.From(c).Skip()
+	shown := []DeviceStatus{}
+	// A smart list shows what is known about the devices in the lists that they come from.
+	sources := map[string]uint{}
+	if inventory.Smart != nil {
+		found, err := smartlists.Resolve(c.Request.Context(), h.database, user.ID, *inventory.Smart, nil)
+		if err != nil {
+			fail(c, "find the devices of", err)
+			return
+		}
+		sources = found.Sources
+	} else if inventory.Devices != nil {
+		for _, device := range inventory.Devices.Devices {
+			sources[device.Name] = inventory.ID
+		}
+	}
+	if len(sources) == 0 {
+		c.JSON(http.StatusOK, shown)
+		return
+	}
+	pairs := make([][]any, 0, len(sources))
+	for host, list := range sources {
+		pairs = append(pairs, []any{list, host})
+	}
+	var stored []model.DeviceStatus
+	err := h.database.WithContext(c.Request.Context()).
+		Where("(inventory_id, host) IN ?", pairs).Order("host").Find(&stored).Error
+	if err != nil {
+		fail(c, "load the status of the devices of", err)
+		return
+	}
+	for _, status := range stored {
+		shown = append(shown, DeviceStatus{
+			Host: status.Host, RunID: status.RunID, RunName: status.RunName, Recap: status.Recap,
+			Facts: status.Facts, FactsAt: status.FactsAt, UpdatedAt: status.UpdatedAt,
+		})
+	}
+	c.JSON(http.StatusOK, shown)
 }
 
 // Text is an Ansible inventory file.
@@ -305,7 +447,7 @@ func (h handler) update(c *gin.Context) {
 	switch {
 	case inventory.UserID == user.ID:
 		inventory.EditedByID, inventory.EditedBy = nil, nil
-	case inventory.Tgt != before.Tgt || inventory.TgtType != before.TgtType || !same(inventory.Devices, before.Devices) || !same(inventory.Ansible, before.Ansible):
+	case inventory.Tgt != before.Tgt || inventory.TgtType != before.TgtType || !same(inventory.Devices, before.Devices) || !same(inventory.Ansible, before.Ansible) || !same(inventory.Smart, before.Smart):
 		inventory.EditedByID, inventory.EditedBy = &user.ID, &user
 	}
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
@@ -313,7 +455,7 @@ func (h handler) update(c *gin.Context) {
 			return err
 		}
 		err := tx.Omit("User", "EditedBy", "Source").
-			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Shared", "SaltSSH", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "Shared", "SaltSSH", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -442,6 +584,17 @@ func (input *Input) Validate() string {
 		return "A name with at most 255 characters is required."
 	case input.TgtType == model.TargetDevices && !input.Ansible.Empty():
 		return "The variables and groups of devices belong to the list of devices."
+	case input.Smart != nil && input.TgtType != model.TargetDevices:
+		return "Only device lists can choose their devices with a filter."
+	case input.Smart != nil && input.SaltSSH:
+		return "A smart list can't be offered to salt-ssh. Offer the lists that it looks in."
+	case input.Smart != nil:
+		if !devices.ValidRunner(input.Tgt) {
+			return "The runner must be the ID of one minion."
+		}
+		input.Devices = nil
+		smartlists.Normalize(input.Smart)
+		return smartlists.Validate(*input.Smart)
 	case input.TgtType == model.TargetDevices:
 		return input.validateDevices()
 	case input.SaltSSH:
@@ -491,7 +644,9 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 	if !ok {
 		return sharing, false
 	}
-	if input.Devices != nil {
+	if input.Smart != nil {
+		audit.From(c).Describe("%s: smart list from %s%s", input.Name, input.Tgt, sharing.Note)
+	} else if input.Devices != nil {
 		offered := ""
 		if input.SaltSSH {
 			offered = ", offered to salt-ssh"
@@ -503,6 +658,7 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 	inventory.Name, inventory.Description = input.Name, input.Description
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
 	inventory.Devices, inventory.Ansible, inventory.SaltSSH = input.Devices, input.Ansible, input.SaltSSH
+	inventory.Smart = input.Smart
 	return sharing, true
 }
 
@@ -516,13 +672,13 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 		count = len(inventory.Devices.Devices)
 	}
 	return Inventory{
-		DeviceCount: count, Source: toSource(inventory.Source), Devices: inventory.Devices, Ansible: inventory.Ansible,
+		DeviceCount: count, Source: toSource(inventory.Source), Devices: inventory.Devices, Ansible: inventory.Ansible, Smart: inventory.Smart,
 		Name: inventory.Name, Description: inventory.Description,
 		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared, SaltSSH: inventory.SaltSSH,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,
 		Editable:   access.CanEdit(inventory.ID, inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
 		Manageable: access.CanManage(inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
-		CreatedAt: inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
+		CreatedAt:  inventory.CreatedAt, UpdatedAt: inventory.UpdatedAt,
 	}
 }
 

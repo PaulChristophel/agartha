@@ -151,6 +151,9 @@ Good to know:
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+- A **smart list** chooses its devices from other device lists with a filter on names, groups, variables and gathered facts, each time it is used, among the lists that the user may use. Each source list becomes a group `list_<name>` with that list's variables. `POST /api/v1/inventories/smart` tries a filter.
+- **Run a command** on a device list runs one Ansible module on its devices, as the `ansible` command does, from the list's runner (`POST /api/v1/runs/adhoc`). Salt has to let the user run `cmd.run_all` on the runner, as for playbooks from it.
+- After each playbook, every run keeps Ansible's recap for each host: ok, changed, failed, unreachable, skipped, rescued and ignored. For device lists, Agartha also keeps how the last playbook went on each device and the facts that `gather_facts` or `setup` found there, without the shell's environment and without what `set_fact` sets. The device list shows both under **Last playbook**; `GET /api/v1/inventories/{id}/statuses` returns them.
 
 ### Filling device lists from another system
 
@@ -183,7 +186,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - A rollout fails if a step failed, unless another step ran because of that failure, such as one that rolls back. A step that runs in any case, such as cleaning up, doesn't change the result. Tower counts such a step as handling the failure; Agartha doesn't, so that failures aren't missed.
 - Playbooks can pass values on, as in Tower. If a playbook sets a variable with `set_stats`, the steps that follow it get the value if they run a playbook whose saved job asks for that variable in its survey. It wins over the answer in the step, but not over the survey of the rollout. The value must fit the question. The step fails if minions or devices set different values in the same task, or if the value has a template in it. Commands don't get values.
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
-- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile, and a rollout that nobody approves ends after 7 days. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
+- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
 - The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
@@ -266,13 +269,18 @@ Runs on the Salt master read their delivery straight from the database, decrypt 
 
 Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
 
-Instead of storing a secret, a credential can refer to one in HashiCorp Vault or 1Password. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
+Superusers can define more kinds on the Administration page, under **Credential types**. A type lists the fields that its credentials hold, secret or not, and puts their values into variables of the playbook, environment variables of `ansible-playbook` (only in runs from the master or a runner) and files whose paths go into variables, with templates such as `Bearer {{ token }}`. `GET /api/v1/credential-types` lists them; superusers change them with POST, PUT and DELETE.
+
+Instead of storing a secret, a credential can refer to one in HashiCorp Vault, 1Password, AWS Secrets Manager or Azure Key Vault. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
 
 1. List the hosts of the stores in `credentials.store_hosts`, with the port if the address has one. Agartha has to reach them over HTTPS and trust their certificates.
-2. Create a credential of the kind **Sign-in to HashiCorp Vault** or **Sign-in to 1Password**. Agartha tries it out before saving it.
+2. Create a credential of the kind **Sign-in to HashiCorp Vault**, **Sign-in to 1Password**, **Sign-in to AWS Secrets Manager** or **Sign-in to Azure Key Vault**. Agartha tries it out before saving it.
    - HashiCorp Vault (or OpenBao) takes an AppRole or a token. Prefer an AppRole: Agartha signs in for each use and revokes the token afterwards, while a token expires at some point, because Agartha doesn't renew it. Its policy needs `read` on the secrets.
    - 1Password takes a service account, whose sign-in address such as `example.1password.com` goes in `store_hosts`, or a Connect server with its address.
-3. In another credential, choose it under **Secret** and enter where the secret is: `path#field` in the key/value engines of HashiCorp Vault, such as `secret/web/db#password`, or `op://vault/item/field` in 1Password.
+   - AWS Secrets Manager takes the region and an access key of an IAM user whose policy allows `secretsmanager:GetSecretValue` on the secrets, plus `kms:Decrypt` for those encrypted with a key of your own. Allow `secretsmanager.<region>.amazonaws.com` in `store_hosts`, or enter another endpoint, such as a VPC endpoint, and allow that.
+   - Azure Key Vault takes the address of one vault, such as `https://team.vault.azure.net`, and a service principal: tenant ID, client ID and client secret. Give it the role **Key Vault Secrets User** on the vault, or an access policy that allows getting secrets. Allow both the vault and the sign-in host in `store_hosts`: `login.microsoftonline.com`, or `login.microsoftonline.us` and `login.chinacloudapi.cn` in the government and China clouds.
+   - Agartha talks to AWS and Azure over HTTPS itself, without their SDKs.
+3. In another credential, choose it under **Secret** and enter where the secret is: `path#field` in the key/value engines of HashiCorp Vault, such as `secret/web/db#password`, `op://vault/item/field` in 1Password, the name or ARN of a secret in AWS, such as `web/db`, or the name of a secret in Azure, such as `web-db` or `web-db/<version>`. In AWS and Azure, `#key` picks one value of a secret that is a JSON object, such as `web/db#password`.
 
 Whoever may use such a credential needs no access to the store; its owner does. Whoever may use the sign-in itself can refer to everything that it may read, so share it carefully and give each group its own. Runs fail if the store can't be reached. 1Password limits how often a service account may read, and each automatic look at a private Git repository counts.
 
@@ -343,6 +351,16 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 - For OpenID Connect, `oidc.username_claim` must hold a name that users can't choose themselves. Set `oidc.username_domain` if the claim looks like `user@example.com`.
 - A username that belongs to a local account with a password can't use single sign-on. Clear the account's password in `auth_user` to switch it over.
 - `auth.single_logout` also ends the session at the sign-in service. With OpenID Connect, register `https://<host>/login` as the address to return to.
+
+### Administration
+
+Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
+
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Settings still change only in the configuration, so deployments managed with GitOps keep one source of truth.
+
+### Forwarding the audit log
+
+`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. The audit log in the database stays complete either way.
 
 ## Releases
 

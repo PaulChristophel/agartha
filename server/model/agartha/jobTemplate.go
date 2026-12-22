@@ -101,6 +101,9 @@ type RolloutStep struct {
 	Wait int `json:"wait" example:"30"`
 	// Approval holds the rollout until someone lets the step start.
 	Approval bool `json:"approval"`
+	// ApprovalTimeout is how many minutes the step waits for an approval before it counts as failed.
+	// Steps that follow its failure then start. 0 means 7 days.
+	ApprovalTimeout int `json:"approval_timeout,omitempty" example:"240"`
 	// TimeLimit is how many minutes the step may take before it counts as failed.
 	TimeLimit int `json:"time_limit" example:"60"`
 }

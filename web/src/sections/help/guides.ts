@@ -1,6 +1,7 @@
 import devices from 'src/help/devices.md?raw';
 import fromTower from 'src/help/from-tower.md?raw';
 import scheduling from 'src/help/scheduling.md?raw';
+import credentials from 'src/help/credentials.md?raw';
 import permissions from 'src/help/permissions.md?raw';
 import gettingStarted from 'src/help/getting-started.md?raw';
 
@@ -36,6 +37,12 @@ export const guides: Guide[] = [
     title: 'Devices without Salt',
     about: 'Runners, Raspberry Pis, boards',
     text: devices,
+  },
+  {
+    id: 'credentials',
+    title: 'Credentials',
+    about: 'Secrets for playbooks, and kinds of your own',
+    text: credentials,
   },
   {
     id: 'permissions',

@@ -173,6 +173,8 @@ def take_files(folder):
 
 # Devices without a user in the inventory.
 NO_USER = []
+# Secret values of environment variables, which inventory lookups leave out.
+HIDDEN = []
 
 
 def ssh_devices(inventory):
@@ -246,7 +248,7 @@ def plain(value):
 
 def look_up(lookup, secrets):
     """Prints the inventory that a plugin makes, without passwords."""
-    hidden = []
+    hidden = list(HIDDEN)
     if "variables.json" in secrets:
         with open(secrets["variables.json"], encoding="utf-8") as file:
             for name, value in json.load(file).items():
@@ -332,11 +334,18 @@ try:
         taken = take_files(job["credentials"]) if ON_RUNNER else take_credentials(job["credentials"])
         if "login.json" in taken:
             login = json.loads(taken.pop("login.json"))
+        environment = json.loads(taken.pop("environment.json", "{}"))
+        paths = json.loads(taken.pop("files.json", "{}"))
         for name, contents in taken.items():
             # The names come from Agartha, but a path must stay in the folder.
             secrets[name] = os.path.join(base, "secret-" + os.path.basename(name))
             with open(secrets[name], "w", encoding="utf-8") as file:
                 file.write(contents)
+        # Custom credentials: the variables get the paths of their files.
+        for name, file_name in paths.items():
+            job["variables"][name] = secrets[file_name]
+        HIDDEN.extend(value for value in environment.values() if len(value) >= 6)
+        os.environ.update(environment)
         if "key" in secrets:
             job["variables"]["agartha_ssh_key_file"] = secrets["key"]
             if job.get("user"):

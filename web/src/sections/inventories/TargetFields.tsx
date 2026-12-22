@@ -78,9 +78,11 @@ const TargetFields: React.FC<TargetFieldsProps> = ({
               !chosen &&
               'The inventory was deleted or isn’t shared any more.') ||
             (chosen &&
-              (devices
-                ? `${chosen.device_count ?? 0} devices, reached from ${chosen.tgt}`
-                : `${chosen.tgtType}: ${chosen.tgt}`)) ||
+              (devices && chosen.smart
+                ? `Smart list, reached from ${chosen.tgt}`
+                : devices
+                  ? `${chosen.device_count ?? 0} devices, reached from ${chosen.tgt}`
+                  : `${chosen.tgtType}: ${chosen.tgt}`)) ||
             (inventories.length === 0 && 'Create one on the Inventories page first.') ||
             helperText
           }

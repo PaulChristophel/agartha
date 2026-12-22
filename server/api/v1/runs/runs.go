@@ -41,11 +41,15 @@ type Run struct {
 	JID      string `json:"jid"`
 	OnMaster bool   `json:"on_master"`
 	// Playbook is what ran, if the job was a playbook, with the survey answered.
-	Playbook          *model.PlaybookJob `json:"playbook"`
-	Minions           []string           `json:"minions"`
-	Problems          []model.RunProblem `json:"problems"`
-	Message           string             `json:"message"`
-	NotificationError string             `json:"notification_error"`
+	Playbook *model.PlaybookJob `json:"playbook"`
+	// AdHoc is set for a module that a runner ran on devices without a playbook.
+	AdHoc    *model.AdHocCommand `json:"ad_hoc"`
+	Minions  []string            `json:"minions"`
+	Problems []model.RunProblem  `json:"problems"`
+	// Hosts are the recaps of a playbook, host by host, once it finished.
+	Hosts             []model.HostRecap `json:"hosts"`
+	Message           string            `json:"message"`
+	NotificationError string            `json:"notification_error"`
 	// Steps are set for a rollout. They have a run once they started.
 	Steps []Step `json:"steps"`
 	// WaitingSince is set while a rollout needs an approval to go on.
@@ -107,6 +111,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.GET("/runs", h.list)
 	rg.POST("/runs", h.create)
 	rg.POST("/runs/test", h.test)
+	rg.POST("/runs/adhoc", h.adHoc)
 	rg.GET("/runs/:id", h.detail)
 	rg.POST("/runs/:id/stop", h.stopRollout)
 	rg.POST("/runs/:id/approve", h.approve)
@@ -226,6 +231,14 @@ func (h handler) show(c *gin.Context, user model.AuthUser, stored []model.JobRun
 func (r *Run) hideMinions(scope saltaccess.Scope) {
 	r.Minions = slices.DeleteFunc(slices.Clone(r.Minions), func(id string) bool { return !scope.SeesJobsOf(id) })
 	r.Problems = slices.DeleteFunc(slices.Clone(r.Problems), func(problem model.RunProblem) bool { return !scope.SeesJobsOf(problem.Minion) })
+	// Devices count as the runner that reached them; on the master, the hosts are minions.
+	r.Hosts = slices.DeleteFunc(slices.Clone(r.Hosts), func(recap model.HostRecap) bool {
+		where := recap.Minion
+		if where == "" {
+			where = recap.Host
+		}
+		return !scope.SeesJobsOf(where)
+	})
 }
 
 // detail retrieves a run.
@@ -589,6 +602,68 @@ func (h handler) test(c *gin.Context) {
 	c.JSON(http.StatusAccepted, ToRun(run))
 }
 
+// adHoc runs one module on devices.
+//
+//	@Summary		Run an ad hoc command on devices.
+//	@Description	Runs one Ansible module on the devices of an inventory from its runner, as the ansible command does: free-form arguments for modules such as shell, command and raw, or key=value pairs for the others. Salt has to let the caller run commands (cmd.run_all) on the runner. Only devices whose SSH host key is trusted are reached. The output of the Salt job is that of a playbook with one task.
+//	@Tags			Runs
+//	@Accept			json
+//	@Produce		json
+//	@Param			command	body		model.AdHocCommand	true	"What to run"
+//	@Success		202		{object}	Run
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/runs/adhoc [post]
+//	@Security		Bearer
+func (h handler) adHoc(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	token, ok := saltToken(c)
+	if !ok {
+		return
+	}
+	var command model.AdHocCommand
+	if err := c.ShouldBindJSON(&command); err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The command is not valid JSON.")
+		return
+	}
+	command.Module, command.Limit = strings.TrimSpace(command.Module), strings.TrimSpace(command.Limit)
+	if problem := runs.ValidateAdHoc(command); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	target := model.PlaybookJob{
+		Place: model.OnRunner, Tgt: strconv.FormatUint(uint64(command.InventoryID), 10), TgtType: model.TargetInventory, Credentials: command.Credentials,
+	}
+	problem, err := runs.CheckCredentials(c.Request.Context(), h.database, user, &target)
+	if problem == "" && err == nil {
+		problem, err = runs.ResolveTarget(c.Request.Context(), h.database, user, &model.JobCommand{}, &target, runs.ByHand)
+	}
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
+	record := audit.From(c)
+	record.Describe("%s on devices of inventory %d from %s", runs.AdHocName(command), command.InventoryID, target.Devices.Runner)
+	record.Save()
+	job := runs.Job{Name: runs.AdHocName(command), AdHoc: &runs.AdHoc{Command: command, Devices: *target.Devices}}
+	run, err := h.service.Start(c.Request.Context(), user, job, token, false, record.ID())
+	if err != nil {
+		fail(c, "start", err)
+		return
+	}
+	run.User = user
+	c.JSON(http.StatusAccepted, ToRun(run))
+}
+
 // stop ends a playbook that runs on the Salt master.
 //
 //	@Summary		Stop a playbook on the Salt master.
@@ -679,10 +754,14 @@ func ToRun(run model.JobRun) Run {
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
 	}
+	if shown.Hosts = run.Hosts; shown.Hosts == nil {
+		shown.Hosts = []model.HostRecap{}
+	}
 	if run.State == model.RunRunning {
 		shown.WaitingSince = run.WaitingSince
 	}
 	shown.Approvals, shown.Trigger, shown.Received = run.Approvals, run.Trigger, run.Received
+	shown.AdHoc = run.AdHoc
 	if shown.Approvals == nil {
 		shown.Approvals = []model.Approval{}
 	}

@@ -14,11 +14,13 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import ToggleButton from '@mui/material/ToggleButton';
 import TableContainer from '@mui/material/TableContainer';
 import FormHelperText from '@mui/material/FormHelperText';
 import TablePagination from '@mui/material/TablePagination';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import CircularProgress from '@mui/material/CircularProgress';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import type { Sharing } from 'src/hooks/teams/useTeams.ts';
 import {
@@ -29,6 +31,9 @@ import {
   type DeviceList,
   useSaveInventory,
   type DeviceGroup,
+  type SmartFilter,
+  useDeviceStatuses,
+  type DeviceStatus,
   useInventorySource,
 } from 'src/hooks/inventories/useInventories.ts';
 
@@ -40,6 +45,9 @@ import HelpLink from 'src/components/HelpLink.tsx';
 
 import { every } from './plugins.ts';
 import GroupDialog from './GroupDialog.tsx';
+import FactsDialog from './FactsDialog.tsx';
+import LastPlaybook from './LastPlaybook.tsx';
+import AdHocCommand from './AdHocCommand.tsx';
 import PluginDialog from './PluginDialog.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
@@ -47,7 +55,9 @@ import { merge, groupsOf } from './deviceList.ts';
 import ConnectionTest from './ConnectionTest.tsx';
 import VariablesField from './VariablesField.tsx';
 import SourceStatus from '../git/SourceStatus.tsx';
+import { emptyFilter, withoutNulls } from './smart.ts';
 import SharingFields from '../teams/SharingFields.tsx';
+import SmartFilterFields from './SmartFilterFields.tsx';
 import ImportDevicesDialog from './ImportDevicesDialog.tsx';
 import { readVariables, variablesText } from './variables.ts';
 
@@ -73,6 +83,13 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
   const [editing, setEditing] = useState<{ device?: Device } | null>(null);
   const [group, setGroup] = useState<DeviceGroup | null>(null);
   const [importing, setImporting] = useState(false);
+  const [facts, setFacts] = useState<DeviceStatus | null>(null);
+  const [smart, setSmart] = useState<SmartFilter | null>(
+    stored?.smart ? { ...emptyFilter(), ...withoutNulls(stored.smart) } : null
+  );
+  const [smartValid, setSmartValid] = useState(true);
+  const statuses = useDeviceStatuses(String(stored?.id ?? ''), stored !== undefined);
+  const statusOf = new Map((statuses.data ?? []).map((status) => [status.host, status]));
   const save = useSaveInventory();
   const [following, setFollowing] = useState<'git' | 'plugin' | null>(null);
   const follow = useInventorySource();
@@ -108,8 +125,8 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           description,
           tgt: runner.trim(),
           tgtType: DEVICES,
-          devices: source ? devices : { ...devices, variables },
-          saltSsh,
+          ...(smart ? { smart } : { devices: source ? devices : { ...devices, variables } }),
+          saltSsh: smart ? false : saltSsh,
           ...sharing,
         },
       },
@@ -184,7 +201,21 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           disabled={stored?.manageable === false}
           onChange={change(setSharing)}
         />
-        {(superuser || saltSsh) && (
+        {!stored && (
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            aria-label="Kind of list"
+            value={smart ? 'smart' : 'listed'}
+            onChange={(_event, kind: string | null) => {
+              if (kind) change(setSmart)(kind === 'smart' ? emptyFilter() : null);
+            }}
+          >
+            <ToggleButton value="listed">Devices listed here</ToggleButton>
+            <ToggleButton value="smart">Chosen from other lists</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+        {!smart && (superuser || saltSsh) && (
           <div>
             <FormControlLabel
               control={
@@ -206,157 +237,177 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
         )}
       </Stack>
 
-      <Stack spacing={2}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            Devices ({list.devices.length})
-          </Typography>
+      {smart ? (
+        <SmartFilterFields
+          filter={smart}
+          disabled={!editable}
+          onChange={(filter, valid) => {
+            change(setSmart)(filter);
+            setSmartValid(valid);
+          }}
+          statusOf={statusOf}
+          onOpen={setFacts}
+        />
+      ) : (
+        <Stack spacing={2}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Typography variant="h6" sx={{ flexGrow: 1 }}>
+              Devices ({list.devices.length})
+            </Typography>
+            {listEditable && (
+              <>
+                <Button
+                  disabled={Boolean(stored) && changed}
+                  title={stored && changed ? 'Save or discard your changes first' : undefined}
+                  onClick={() => setFollowing('plugin')}
+                >
+                  Fill from another system…
+                </Button>
+                <Button
+                  disabled={Boolean(stored) && changed}
+                  title={stored && changed ? 'Save or discard your changes first' : undefined}
+                  onClick={() => setFollowing('git')}
+                >
+                  Follow a Git repository…
+                </Button>
+                <Button onClick={() => setImporting(true)}>Import…</Button>
+                <Button variant="outlined" onClick={() => setEditing({})}>
+                  Add device
+                </Button>
+              </>
+            )}
+          </Stack>
+          {source && (
+            <SourceStatus
+              source={source}
+              part={source.plugin ? `from ${source.runner}` : `file ${source.file}`}
+              effect={
+                source.plugin
+                  ? `Agartha runs the plugin ${every(source.minutes)}.`
+                  : 'Agartha reads new commits on its own.'
+              }
+              kept="The list keeps its devices, and can be edited here again."
+              editable={editable}
+              disabled={changed}
+              pending={follow.isPending}
+              failure={follow.error}
+              onSync={() => follow.mutate({ id: stored.id, source: 'sync' })}
+              onStop={() => follow.mutate({ id: stored.id, source: null })}
+              onChange={() => setFollowing(source.plugin ? 'plugin' : 'git')}
+            />
+          )}
+          {follow.data?.late && (
+            <Alert severity="info">
+              The plugin takes long. Reload this page in a few minutes to see the result.
+            </Alert>
+          )}
+          {list.devices.length > 10 && (
+            <TextField
+              size="small"
+              label="Search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          )}
+          {rows.length > 0 && (
+            <TableContainer component={Paper}>
+              <Table size="small" aria-label="Devices">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Name</TableCell>
+                    <TableCell>Address</TableCell>
+                    <TableCell>User</TableCell>
+                    <TableCell>Groups</TableCell>
+                    <TableCell>SSH key</TableCell>
+                    <TableCell>Last playbook</TableCell>
+                    {listEditable && <TableCell>Actions</TableCell>}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((device) => (
+                    <TableRow key={device.name}>
+                      <TableCell>{device.name}</TableCell>
+                      <TableCell>
+                        {device.address}
+                        {device.port ? ` port ${device.port}` : ''}
+                      </TableCell>
+                      <TableCell>{device.user}</TableCell>
+                      <TableCell>
+                        {device.groups?.map((item) => (
+                          <Chip key={item} size="small" label={item} sx={{ mr: 0.5 }} />
+                        ))}
+                      </TableCell>
+                      <TableCell>{device.host_keys?.length ? 'Trusted' : 'Not yet'}</TableCell>
+                      <TableCell>
+                        <LastPlaybook
+                          status={statusOf.get(device.name)}
+                          onOpen={(status) => setFacts(status)}
+                        />
+                      </TableCell>
+                      {listEditable && (
+                        <TableCell>
+                          <Button size="small" onClick={() => setEditing({ device })}>
+                            Edit
+                          </Button>
+                          <Button
+                            size="small"
+                            color="error"
+                            onClick={() =>
+                              changeList({
+                                ...list,
+                                devices: list.devices.filter((item) => item !== device),
+                              })
+                            }
+                          >
+                            Remove
+                          </Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {rows.length > PER_PAGE && (
+                <TablePagination
+                  component="div"
+                  count={rows.length}
+                  page={current}
+                  rowsPerPage={PER_PAGE}
+                  rowsPerPageOptions={[PER_PAGE]}
+                  onPageChange={(_, next) => setPage(next)}
+                />
+              )}
+            </TableContainer>
+          )}
+          {groups.length > 0 && (
+            <Stack
+              direction="row"
+              useFlexGap
+              spacing={1}
+              sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <Typography variant="body2">Groups:</Typography>
+              {groups.map(({ size, ...item }) => (
+                <Chip
+                  key={item.name}
+                  label={`${item.name} (${size}${Object.keys(item.variables ?? {}).length > 0 ? ', variables' : ''}${item.children?.length ? `, contains ${item.children.join(', ')}` : ''})`}
+                  onClick={listEditable ? () => setGroup(item) : undefined}
+                />
+              ))}
+            </Stack>
+          )}
           {listEditable && (
-            <>
-              <Button
-                disabled={Boolean(stored) && changed}
-                title={stored && changed ? 'Save or discard your changes first' : undefined}
-                onClick={() => setFollowing('plugin')}
-              >
-                Fill from another system…
-              </Button>
-              <Button
-                disabled={Boolean(stored) && changed}
-                title={stored && changed ? 'Save or discard your changes first' : undefined}
-                onClick={() => setFollowing('git')}
-              >
-                Follow a Git repository…
-              </Button>
-              <Button onClick={() => setImporting(true)}>Import…</Button>
-              <Button variant="outlined" onClick={() => setEditing({})}>
-                Add device
-              </Button>
-            </>
+            <VariablesField
+              label="Variables of all devices"
+              value={text}
+              onChange={(value) => {
+                // The editor also reports the text that it starts with.
+                if (value !== text) change(setText)(value);
+              }}
+            />
           )}
         </Stack>
-        {source && (
-          <SourceStatus
-            source={source}
-            part={source.plugin ? `from ${source.runner}` : `file ${source.file}`}
-            effect={
-              source.plugin
-                ? `Agartha runs the plugin ${every(source.minutes)}.`
-                : 'Agartha reads new commits on its own.'
-            }
-            kept="The list keeps its devices, and can be edited here again."
-            editable={editable}
-            disabled={changed}
-            pending={follow.isPending}
-            failure={follow.error}
-            onSync={() => follow.mutate({ id: stored.id, source: 'sync' })}
-            onStop={() => follow.mutate({ id: stored.id, source: null })}
-            onChange={() => setFollowing(source.plugin ? 'plugin' : 'git')}
-          />
-        )}
-        {follow.data?.late && (
-          <Alert severity="info">
-            The plugin takes long. Reload this page in a few minutes to see the result.
-          </Alert>
-        )}
-        {list.devices.length > 10 && (
-          <TextField
-            size="small"
-            label="Search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        )}
-        {rows.length > 0 && (
-          <TableContainer component={Paper}>
-            <Table size="small" aria-label="Devices">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Name</TableCell>
-                  <TableCell>Address</TableCell>
-                  <TableCell>User</TableCell>
-                  <TableCell>Groups</TableCell>
-                  <TableCell>SSH key</TableCell>
-                  {listEditable && <TableCell>Actions</TableCell>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rows.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((device) => (
-                  <TableRow key={device.name}>
-                    <TableCell>{device.name}</TableCell>
-                    <TableCell>
-                      {device.address}
-                      {device.port ? ` port ${device.port}` : ''}
-                    </TableCell>
-                    <TableCell>{device.user}</TableCell>
-                    <TableCell>
-                      {device.groups?.map((item) => (
-                        <Chip key={item} size="small" label={item} sx={{ mr: 0.5 }} />
-                      ))}
-                    </TableCell>
-                    <TableCell>{device.host_keys?.length ? 'Trusted' : 'Not yet'}</TableCell>
-                    {listEditable && (
-                      <TableCell>
-                        <Button size="small" onClick={() => setEditing({ device })}>
-                          Edit
-                        </Button>
-                        <Button
-                          size="small"
-                          color="error"
-                          onClick={() =>
-                            changeList({
-                              ...list,
-                              devices: list.devices.filter((item) => item !== device),
-                            })
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {rows.length > PER_PAGE && (
-              <TablePagination
-                component="div"
-                count={rows.length}
-                page={current}
-                rowsPerPage={PER_PAGE}
-                rowsPerPageOptions={[PER_PAGE]}
-                onPageChange={(_, next) => setPage(next)}
-              />
-            )}
-          </TableContainer>
-        )}
-        {groups.length > 0 && (
-          <Stack
-            direction="row"
-            useFlexGap
-            spacing={1}
-            sx={{ flexWrap: 'wrap', alignItems: 'center' }}
-          >
-            <Typography variant="body2">Groups:</Typography>
-            {groups.map(({ size, ...item }) => (
-              <Chip
-                key={item.name}
-                label={`${item.name} (${size}${Object.keys(item.variables ?? {}).length > 0 ? ', variables' : ''}${item.children?.length ? `, contains ${item.children.join(', ')}` : ''})`}
-                onClick={listEditable ? () => setGroup(item) : undefined}
-              />
-            ))}
-          </Stack>
-        )}
-        {listEditable && (
-          <VariablesField
-            label="Variables of all devices"
-            value={text}
-            onChange={(value) => {
-              // The editor also reports the text that it starts with.
-              if (value !== text) change(setText)(value);
-            }}
-          />
-        )}
-      </Stack>
+      )}
 
       {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
       {editable && (
@@ -368,8 +419,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
               !changed ||
               !name.trim() ||
               !runner.trim() ||
-              list.devices.length === 0 ||
-              Boolean(error) ||
+              (smart ? !smartValid : list.devices.length === 0 || Boolean(error)) ||
               save.isPending
             }
             onClick={() => store(list)}
@@ -384,7 +434,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           inventory={stored.id}
           runner={runner}
           devices={list.devices}
-          editable={editable}
+          editable={editable && !smart}
           onTrust={(keys) => {
             const trusted = {
               ...list,
@@ -399,6 +449,9 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       )}
       {stored && changed && (
         <Typography variant="body2">Save your changes to test the connection.</Typography>
+      )}
+      {stored && !changed && list.devices.length > 0 && (
+        <AdHocCommand inventory={stored.id} runner={runner} />
       )}
 
       {editing && (
@@ -431,6 +484,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       )}
       {following === 'git' && <SourceDialog {...followed} />}
       {following === 'plugin' && <PluginDialog {...followed} />}
+      {facts && <FactsDialog status={facts} onClose={() => setFacts(null)} />}
       {importing && (
         <ImportDevicesDialog
           onClose={() => setImporting(false)}

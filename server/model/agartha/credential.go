@@ -13,11 +13,14 @@ const (
 	// These sign in to a store that holds the secrets of other credentials.
 	CredentialHashiCorpVault = "hashicorp_vault"
 	CredentialOnePassword    = "onepassword"
+	CredentialAWSSecrets     = "aws_secrets_manager"
+	CredentialAzureKeyVault  = "azure_key_vault"
 )
 
 // StoreSettings say how to reach a store. None of them is secret.
 type StoreSettings struct {
-	// Address starts with https://. 1Password needs one only for a Connect server.
+	// Address starts with https://. 1Password needs one only for a Connect server, AWS only for another
+	// endpoint than its own, and Azure Key Vault the address of the vault.
 	Address string `json:"address" example:"https://vault.example.com:8200"`
 	// Namespace is for HashiCorp Vault Enterprise.
 	Namespace string `json:"namespace"`
@@ -26,6 +29,12 @@ type StoreSettings struct {
 	// RoleID and Mount are for AppRole. Mount is approle by default.
 	RoleID string `json:"role_id"`
 	Mount  string `json:"mount"`
+	// Region and AccessKeyID are for AWS. The secret access key is the secret of the credential.
+	Region      string `json:"region,omitempty" example:"eu-central-1"`
+	AccessKeyID string `json:"access_key_id,omitempty"`
+	// TenantID and ClientID are for Azure: a service principal with a client secret.
+	TenantID string `json:"tenant_id,omitempty"`
+	ClientID string `json:"client_id,omitempty"`
 }
 
 // Credential is a secret for playbooks. Only its owner can see it unless it is shared, and even
@@ -45,6 +54,11 @@ type Credential struct {
 	StoreID *uint `gorm:"index"`
 	// References tell where each part of the secret is in the store.
 	References map[string]string `gorm:"type:jsonb;serializer:json"`
+	// TypeID is the type of a custom credential.
+	TypeID *uint           `gorm:"index"`
+	Type   *CredentialType `gorm:"foreignKey:TypeID;references:ID;constraint:OnDelete:RESTRICT"`
+	// Inputs are the values of the fields of a custom credential that aren't secret.
+	Inputs map[string]string `gorm:"type:jsonb;serializer:json"`
 	// Secret is encrypted with the key from the configuration.
 	Secret    []byte    `gorm:"type:bytea;not null"`
 	UserID    uint      `gorm:"not null;index"`

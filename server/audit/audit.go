@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PaulChristophel/agartha/server/forward"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -267,6 +268,10 @@ func (r *Record) Save() {
 
 	ctx, cancel := context.WithTimeout(r.context, saveTimeout)
 	defer cancel()
+	if r.entry.Status != 0 {
+		// Unfinished entries are saved again when they finish.
+		defer func() { forwardEntry(r.entry) }()
+	}
 	if err := r.database.WithContext(ctx).Save(&r.entry).Error; err != nil {
 		// The server log still tells who did what.
 		logger.GetLogger().Error("Failed to save an audit entry",
@@ -278,6 +283,27 @@ func (r *Record) Save() {
 			zap.String("client_ip", r.entry.ClientIP),
 		)
 	}
+}
+
+// Entry is an audit entry as it is forwarded.
+type Entry struct {
+	ID        uint64             `json:"id"`
+	Time      time.Time          `json:"time"`
+	UserID    *uint              `json:"user_id"`
+	Username  string             `json:"username"`
+	Action    string             `json:"action"`
+	Summary   string             `json:"summary"`
+	Status    int                `json:"status"`
+	ClientIP  string             `json:"client_ip"`
+	UserAgent string             `json:"user_agent"`
+	Details   model.AuditDetails `json:"details"`
+}
+
+func forwardEntry(entry model.AuditEntry) {
+	forward.Send("audit", Entry{
+		ID: entry.ID, Time: entry.CreatedAt, UserID: entry.UserID, Username: entry.Username, Action: entry.Action,
+		Summary: entry.Summary, Status: entry.Status, ClientIP: entry.ClientIP, UserAgent: entry.UserAgent, Details: entry.Details,
+	})
 }
 
 // clean shortens the text and removes what PostgreSQL can't store. Otherwise a client could keep an

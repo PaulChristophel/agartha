@@ -55,7 +55,7 @@ func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runne
 	secrets := ""
 	input["credentials"], input["user"], input["users_differ"] = nil, bundle.User, bundle.UsersDiffer
 	if !bundle.Empty() {
-		if ready, secrets, _, err = copying.deliverToMinions(ctx, bundle, ready); err != nil {
+		if ready, secrets, _, err = copying.deliverToMinions(ctx, bundle, ready, false); err != nil {
 			return launch{}, err
 		}
 		if len(ready) == 0 {

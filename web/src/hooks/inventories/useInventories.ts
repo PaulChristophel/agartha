@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
 
+import type { HostRecap } from '../runs/useRuns.ts';
 import type { Sharing } from '../teams/useTeams.ts';
 
 /** Something that Ansible manages without a Salt minion. */
@@ -56,6 +57,34 @@ export interface InventoryInput extends Sharing {
   ansible?: InventoryAnsible;
   /** Offers the devices of a device list to salt-ssh. Only superusers may change it. */
   saltSsh?: boolean;
+  /** Chooses the devices from other device lists. They come back in devices, found for the user. */
+  smart?: SmartFilter | null;
+}
+
+/** A variable or fact, and a pattern such as lobby or arm*. */
+export interface Condition {
+  key: string;
+  value: string;
+}
+
+/** Chooses devices from other device lists each time the list is used. */
+export interface SmartFilter {
+  /** The lists to look in; empty for all. */
+  sources: number[];
+  /** Patterns such as pi-*, of which a name matches one. */
+  names: string[];
+  /** Groups, of which a device is in one. */
+  groups: string[];
+  variables: Condition[];
+  facts: Condition[];
+}
+
+/** What a filter finds. */
+export interface Found {
+  devices: DeviceList;
+  /** The list that each device comes from. */
+  sources: Record<string, number>;
+  warnings: string[];
 }
 
 /** Chooses an Ansible inventory in a Git repository. */
@@ -153,6 +182,8 @@ export interface Inventory extends InventoryInput {
   source?: InventorySource | null;
   /** How many saved jobs of all users run on it. */
   used_by: number;
+  /** What a smart list left out. */
+  warnings?: string[];
 }
 
 const URL = '/api/v1/inventories';
@@ -173,6 +204,40 @@ export const useInventory = (id: string, enabled = true) =>
       (await apiClient.get<Inventory>(`${URL}/${encodeURIComponent(id)}`, { signal })).data,
     // The form shows what the user changes, which must not be replaced meanwhile.
     refetchOnWindowFocus: false,
+  });
+
+/** What the last playbook from a runner found on a device. */
+export interface DeviceStatus {
+  host: string;
+  run_id: number;
+  run_name: string;
+  recap: HostRecap;
+  /** Missing until a playbook gathered facts there. */
+  facts: Record<string, unknown> | null;
+  facts_at: string | null;
+  updated_at: string;
+}
+
+/** Finds the devices that a filter chooses, without storing anything. */
+export const useSmartPreview = (filter: SmartFilter, enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryKey: ['inventories', 'smart', filter],
+    queryFn: async ({ signal }) =>
+      (await apiClient.post<Found>(`${URL}/smart`, filter, { signal })).data,
+    placeholderData: (previous) => previous,
+  });
+
+export const useDeviceStatuses = (id: string, enabled = true) =>
+  useQuery({
+    enabled,
+    queryKey: queryKeys.inventories.statuses(id),
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<DeviceStatus[]>(`${URL}/${encodeURIComponent(id)}/statuses`, {
+          signal,
+        })
+      ).data,
   });
 
 /** Reads an Ansible inventory file, without storing it. */

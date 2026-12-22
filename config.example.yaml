@@ -144,3 +144,17 @@ notifications:
   #  - name: Monitoring
   #    type: webhook
   #    url: https://monitoring.example.com/hooks/REPLACE_WITH_SECRET
+
+# Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
+# systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.
+# Results leave out the output of jobs, which can hold secrets. Leave everything empty to turn it off.
+forward:
+  # Writes the events to the standard output, for the log collector of the cluster.
+  stdout: false
+  # Posts each event to this address, such as an HTTP input of Logstash, Fluent Bit or Vector.
+  url: ""
+  # Sent as the Authorization header to url, such as "Bearer ...". Set it through
+  # AGARTHA_FORWARD_AUTHORIZATION in production.
+  authorization: ""
+  # udp://host:port or tcp://host:port of a syslog server.
+  syslog: ""

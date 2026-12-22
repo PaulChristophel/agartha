@@ -24,7 +24,7 @@ const (
 	maxStepMinutes = 7 * 24 * 60
 	// slack is for signing in and for noticing results, on top of the time limits of the steps.
 	slack = 10 * time.Minute
-	// approvalLimit ends rollouts that nobody approves.
+	// approvalLimit is how long a step waits for an approval without a time limit of its own.
 	approvalLimit = 7 * 24 * time.Hour
 )
 
@@ -47,6 +47,10 @@ func ValidateSteps(steps []model.RolloutStep) string {
 			problem = "a step that starts with the rollout has nothing to wait for."
 		case len(conditions(i, step.After)) == 0 && step.Approval:
 			problem = "a step that starts with the rollout needs no approval, because someone starts it."
+		case step.ApprovalTimeout < 0 || step.ApprovalTimeout > maxStepMinutes:
+			problem = "the approval can take at most 7 days."
+		case step.ApprovalTimeout > 0 && !step.Approval:
+			problem = "only a step that needs an approval can wait for one."
 		case step.TimeLimit < 1 || step.TimeLimit > maxStepMinutes:
 			problem = "the time limit must be between 1 minute and 7 days."
 		case step.Tgt != "" && (strings.TrimSpace(step.Tgt) == "" || !slices.Contains(targetTypes, step.TgtType)):
@@ -196,7 +200,7 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, in
 	}
 	prepared := model.RunStep{
 		Name: job.Name, Command: command, Playbook: playbook, After: conditions(index, step.After), Any: step.Any,
-		Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+		Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit, ApprovalTimeout: step.ApprovalTimeout,
 	}
 	if playbook == nil {
 		switch {
@@ -296,6 +300,14 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 		if !asked(step) {
 			return ErrNotWaiting
 		}
+		// A step whose approval timed out has a failed run already.
+		var ran int64
+		if err := tx.Model(&model.JobRun{}).Where("parent_id = ? AND step = ?", run.ID, step).Count(&ran).Error; err != nil {
+			return err
+		}
+		if ran > 0 {
+			return ErrNotWaiting
+		}
 		now := time.Now()
 		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: username, At: now})
 		if !slices.ContainsFunc(run.Asked, func(other model.Asked) bool { return asked(other.Step) }) {
@@ -344,9 +356,9 @@ func (s *Service) advance(ctx context.Context) error {
 		what decision
 	}
 	var ended []ending
-	var started, asking []model.JobRun
+	var started, asking, expired []model.JobRun
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		ended, started, asking = nil, nil, nil
+		ended, started, asking, expired = nil, nil, nil, nil
 		var rollouts []model.JobRun
 		// Other servers skip the locked rows, so that a step starts only once.
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
@@ -376,6 +388,24 @@ func (s *Service) advance(ctx context.Context) error {
 				}
 				asking = append(asking, run)
 			}
+			if len(what.expire) > 0 {
+				for _, index := range what.expire {
+					step := newStep(run, index, now)
+					step.State, step.FinishedAt, step.Deadline = model.RunFailed, &now, now
+					step.Message = "Nobody approved it within " + span(approvalWait(run.Steps[index])) + "."
+					if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
+						return err
+					}
+					steps = append(steps, step)
+				}
+				if !stillAsking(run, steps) {
+					run.Deadline, run.WaitingSince = deadline(run, now), nil
+					if err := tx.Model(&run).Select("Deadline", "WaitingSince").UpdateColumns(&run).Error; err != nil {
+						return err
+					}
+				}
+				expired = append(expired, run)
+			}
 			for _, index := range what.start {
 				step := newStep(run, index, now)
 				if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
@@ -400,6 +430,10 @@ func (s *Service) advance(ctx context.Context) error {
 	}
 	for _, run := range started {
 		s.pending.Go(func() { s.runStep(run) })
+	}
+	if len(expired) > 0 {
+		// The failed steps may let others start, or end the rollout.
+		s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
 	}
 	return nil
 }

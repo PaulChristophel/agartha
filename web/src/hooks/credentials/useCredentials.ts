@@ -12,7 +12,10 @@ export type CredentialKind =
   | 'device_login'
   | 'git_token'
   | 'hashicorp_vault'
-  | 'onepassword';
+  | 'onepassword'
+  | 'aws_secrets_manager'
+  | 'azure_key_vault'
+  | 'custom';
 
 export const KINDS: [CredentialKind, string][] = [
   ['secret_variables', 'Secret variables'],
@@ -22,11 +25,51 @@ export const KINDS: [CredentialKind, string][] = [
   ['git_token', 'Git access token'],
   ['hashicorp_vault', 'Sign-in to HashiCorp Vault'],
   ['onepassword', 'Sign-in to 1Password'],
+  ['aws_secrets_manager', 'Sign-in to AWS Secrets Manager'],
+  ['azure_key_vault', 'Sign-in to Azure Key Vault'],
 ];
+
+/** One value that a credential of a custom type holds. */
+export interface CredentialField {
+  /** Stands for the value in templates, such as {{ token }}. */
+  id: string;
+  label: string;
+  help: string;
+  secret: boolean;
+  multiline: boolean;
+  optional: boolean;
+}
+
+/** Where the values of a custom type go. Each value is a template. */
+export interface CredentialInjectors {
+  variables: Record<string, string>;
+  environment: Record<string, string>;
+  /** By the variable that gets the path of the file. */
+  files: Record<string, string>;
+}
+
+/** A kind of credential that a superuser defined. */
+export interface CredentialType {
+  id: number;
+  name: string;
+  description: string;
+  fields: CredentialField[];
+  injectors: CredentialInjectors;
+  /** How many credentials have it. */
+  credentials: number;
+}
+
+export type CredentialTypeInput = Pick<
+  CredentialType,
+  'name' | 'description' | 'fields' | 'injectors'
+>;
 
 /** Whether it signs in to a store that holds the secrets of other credentials. Runs can’t use it. */
 export const isSecretStore = ({ kind }: { kind: CredentialKind }) =>
-  kind === 'hashicorp_vault' || kind === 'onepassword';
+  kind === 'hashicorp_vault' ||
+  kind === 'onepassword' ||
+  kind === 'aws_secrets_manager' ||
+  kind === 'azure_key_vault';
 
 /** How to reach a secret store. */
 export interface StoreSettings {
@@ -35,9 +78,19 @@ export interface StoreSettings {
   auth: 'token' | 'approle' | '';
   role_id: string;
   mount: string;
+  /** For AWS. */
+  region?: string;
+  access_key_id?: string;
+  /** For Azure: the service principal. */
+  tenant_id?: string;
+  client_id?: string;
 }
 
 export const kindLabel = (kind: string) => KINDS.find(([value]) => value === kind)?.[1] ?? kind;
+
+/** The kind of a credential, or the name of its custom type. */
+export const credentialKind = ({ kind, type_name }: Pick<Credential, 'kind' | 'type_name'>) =>
+  kind === 'custom' ? (type_name ?? 'Custom') : kindLabel(kind);
 
 /** A stored credential. Its secret never leaves the server. */
 export interface Credential extends Sharing {
@@ -46,6 +99,11 @@ export interface Credential extends Sharing {
   kind: CredentialKind;
   description: string;
   username: string;
+  /** The type of a custom credential. */
+  type_id?: number | null;
+  type_name?: string;
+  /** The values of a custom credential that aren’t secret. */
+  inputs?: Record<string, string>;
   /** The variables that it sets. */
   variables: string[];
   owner: string;
@@ -66,6 +124,8 @@ export interface CredentialSecret {
   token?: string;
   /** What sudo asks for, if it isn’t the password. */
   become_password?: string;
+  /** The secret values of a custom credential. Those left out keep their stored values. */
+  fields?: Record<string, string>;
 }
 
 export interface CredentialInput extends Sharing {
@@ -74,6 +134,8 @@ export interface CredentialInput extends Sharing {
   description: string;
   username: string;
   variable: string;
+  type_id?: number;
+  inputs?: Record<string, string>;
   /** Left out to keep the stored secret. */
   secret?: CredentialSecret;
   settings?: StoreSettings;
@@ -130,6 +192,34 @@ export function useDeleteCredential() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => apiClient.delete(`${URL}/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.credentials.all() }),
+  });
+}
+
+const TYPES = '/api/v1/credential-types';
+
+export const useCredentialTypes = () =>
+  useQuery({
+    queryKey: queryKeys.credentials.types(),
+    queryFn: async ({ signal }) => (await apiClient.get<CredentialType[]>(TYPES, { signal })).data,
+  });
+
+export function useSaveCredentialType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: CredentialTypeInput }) =>
+      (id === undefined
+        ? await apiClient.post<CredentialType>(TYPES, input)
+        : await apiClient.put<CredentialType>(`${TYPES}/${id}`, input)
+      ).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.credentials.all() }),
+  });
+}
+
+export function useDeleteCredentialType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiClient.delete(`${TYPES}/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.credentials.all() }),
   });
 }

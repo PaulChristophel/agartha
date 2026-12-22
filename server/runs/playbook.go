@@ -253,7 +253,7 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	}
 	secrets, playbookOptions := "", map[string]any{}
 	if len(ready) > 0 && !bundle.Empty() {
-		if ready, secrets, playbookOptions, err = copying.deliverToMinions(ctx, bundle, ready); err != nil {
+		if ready, secrets, playbookOptions, err = copying.deliverToMinions(ctx, bundle, ready, true); err != nil {
 			return launch{}, err
 		}
 	}

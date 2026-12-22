@@ -47,8 +47,12 @@ export interface Run {
   on_master: boolean;
   /** What ran, if the job was a playbook, with the survey answered. */
   playbook: PlaybookJob | null;
+  /** Set for a module that ran on devices without a playbook. */
+  ad_hoc?: AdHocCommand | null;
   minions: string[];
   problems: { minion: string; message: string }[];
+  /** How a playbook went, host by host, once it finished. */
+  hosts?: HostRecap[];
   message: string;
   notification_error: string;
   created_at: string;
@@ -69,6 +73,20 @@ export interface Run {
 }
 
 /** How far a step of a rollout is. One that is skipped won’t run any more. */
+/** Ansible's recap of a playbook on one host. */
+export interface HostRecap {
+  host: string;
+  /** Where Ansible ran for the host; empty on the master. */
+  minion?: string;
+  ok: number;
+  changed: number;
+  failures: number;
+  unreachable: number;
+  skipped: number;
+  rescued: number;
+  ignored: number;
+}
+
 export type RunStepState = Run['state'] | 'waiting' | 'approval' | 'skipped';
 
 export interface RunStep {
@@ -87,6 +105,8 @@ export interface RunStep {
   wait: number;
   /** Whether someone has to let it start. */
   approval?: boolean;
+  /** Minutes to wait for the approval; 0 or missing is 7 days. */
+  approval_timeout?: number;
   time_limit: number;
   /** Missing until the step starts. */
   run: Run | null;
@@ -114,6 +134,25 @@ export async function startRun(
     | { name: string; playbook: PlaybookJob }
 ): Promise<Run> {
   return started((await apiClient.post<Run>(URL, input)).data);
+}
+
+/** One Ansible module to run on the devices of an inventory from its runner. */
+export interface AdHocCommand {
+  inventory_id: number;
+  module: string;
+  /** Free-form text for modules such as shell, or key=value pairs. */
+  args: string;
+  limit?: string;
+  become?: boolean;
+  check?: boolean;
+  forks?: number;
+  verbosity?: number;
+  credentials: number[];
+}
+
+/** Runs an ad hoc command, and waits until Salt has the job or it failed. */
+export async function startAdHoc(command: AdHocCommand): Promise<Run> {
+  return started((await apiClient.post<Run>(`${URL}/adhoc`, command)).data);
 }
 
 /** Waits until Salt has the job of a run, or it failed. */

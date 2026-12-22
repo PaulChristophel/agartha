@@ -66,7 +66,20 @@ func (e *exporter) inventory(id uint) (string, error) {
 		}
 	}
 	e.inventories[id] = stored.Name
-	e.file.Inventories = append(e.file.Inventories, inventoryOf(stored))
+	item := inventoryOf(stored)
+	if stored.Smart != nil {
+		// The lists it looks in come first, so that an import finds them.
+		filter := stored.Smart
+		item.Smart = &SmartFilter{Names: filter.Names, Groups: filter.Groups, Variables: filter.Variables, Facts: filter.Facts}
+		for _, source := range filter.Sources {
+			name, err := e.inventory(source)
+			if err != nil {
+				return "", err
+			}
+			item.Smart.Sources = append(item.Smart.Sources, name)
+		}
+	}
+	e.file.Inventories = append(e.file.Inventories, item)
 	return stored.Name, nil
 }
 
@@ -195,6 +208,7 @@ func jobOf(stored model.JobTemplate, names names) (Job, error) {
 			}
 			shown.Steps = append(shown.Steps, Step{
 				Job: name, Answers: step.Answers, Tgt: tgt, TgtType: tgtType, After: after, Any: step.Any, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
+				ApprovalTimeout: step.ApprovalTimeout,
 			})
 		}
 	case stored.Playbook != nil:

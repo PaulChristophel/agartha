@@ -85,7 +85,10 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const preferences = usePreferences();
   const username = useSession().authUser?.username;
   const masterAllowed = useSaltAccess()?.master_commands ?? false;
-  const [place, setPlace] = useState<PlaybookJob['place']>(initial?.place ?? 'minions');
+  const [place, setPlace] = useState<PlaybookJob['place']>(
+    // The master is the default where the user may use it; otherwise this falls back to minions.
+    initial?.place ?? 'master'
+  );
   const { data: inventories = [] } = useInventories();
   const runnerAllowed = initial?.place === 'runner' || inventories.some(listsDevices);
   const onMaster = masterAllowed && place === 'master';

@@ -33,9 +33,15 @@ const maxCredentials = 100
 type Credential struct {
 	ID          uint   `json:"id"`
 	Name        string `json:"name" example:"Web vault"`
-	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword"`
+	Kind        string `json:"kind" example:"vault_password" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,aws_secrets_manager,azure_key_vault,custom"`
 	Description string `json:"description"`
 	Username    string `json:"username"`
+	// TypeID and TypeName are the type of a custom credential.
+	TypeID   *uint  `json:"type_id"`
+	TypeName string `json:"type_name,omitempty"`
+	// Inputs are the values of a custom credential that aren't secret. Only those who can edit the
+	// credential see them.
+	Inputs map[string]string `json:"inputs,omitempty"`
 	// Variables are the names of the variables that the credential sets.
 	Variables []string `json:"variables"`
 	Owner     string   `json:"owner"`
@@ -57,8 +63,12 @@ type Credential struct {
 // Input creates or changes a credential. Without a secret, a change keeps the stored one.
 type Input struct {
 	Name        string `json:"name"`
-	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword"`
+	Kind        string `json:"kind" enums:"secret_variables,vault_password,ssh_key,device_login,git_token,hashicorp_vault,onepassword,aws_secrets_manager,azure_key_vault,custom"`
 	Description string `json:"description"`
+	// TypeID is the type of a custom credential. Its secret fields go in secret.fields, and the others
+	// in inputs. A secret field that is left out keeps its stored value.
+	TypeID *uint             `json:"type_id"`
+	Inputs map[string]string `json:"inputs"`
 	// Username goes with SSH keys, for Ansible's SSH connections, with device logins and with Git tokens.
 	Username string `json:"username"`
 	// Variable names the variable that a Git token sets. Its username goes in <variable>_username.
@@ -72,8 +82,9 @@ type Input struct {
 	// StoreID is the credential of a secret store that holds the secret. Secret must be left out then.
 	StoreID *uint `json:"store_id"`
 	// References tell where each part of the secret is in the store: password, become_password,
-	// private_key, token or the name of a variable. HashiCorp Vault takes path#field, and 1Password
-	// op://vault/item/field.
+	// private_key, token or the name of a variable. HashiCorp Vault takes path#field, 1Password
+	// op://vault/item/field, AWS Secrets Manager name#key and Azure Key Vault name#key, where #key picks a
+	// value from a secret in JSON.
 	References map[string]string `json:"references"`
 }
 
@@ -97,6 +108,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, box *store.Box) {
 	rg.POST("/credentials", h.create)
 	rg.PUT("/credentials/:id", h.update)
 	rg.DELETE("/credentials/:id", h.remove)
+	addTypeRoutes(rg, h)
 }
 
 // status tells whether the credential store is on.
@@ -130,7 +142,7 @@ func (h handler) list(c *gin.Context) {
 	if !ok {
 		return
 	}
-	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("lower(name), id")
+	query := h.database.WithContext(c.Request.Context()).Preload("User").Preload("Type").Order("lower(name), id")
 	if c.Query("all") == "true" {
 		if !user.IsSuperuser {
 			httputil.NewError(c, http.StatusForbidden, "Only superusers can see the credentials of others.")
@@ -179,7 +191,7 @@ func (h handler) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if input.Secret == nil && input.StoreID == nil {
+	if input.Secret == nil && input.StoreID == nil && input.Kind != model.CredentialCustom {
 		httputil.NewError(c, http.StatusBadRequest, "A secret is required.")
 		return
 	}
@@ -235,7 +247,7 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if input.Secret == nil && input.StoreID == nil && (input.Kind != credential.Kind || credential.StoreID != nil) {
+	if input.Secret == nil && input.StoreID == nil && input.Kind != model.CredentialCustom && (input.Kind != credential.Kind || credential.StoreID != nil) {
 		httputil.NewError(c, http.StatusBadRequest, "A new kind or place needs a new secret.")
 		return
 	}
@@ -246,7 +258,7 @@ func (h handler) update(c *gin.Context) {
 	credential.UpdatedAt = time.Now()
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&credential).
-			Select("Name", "Kind", "Description", "Username", "Names", "Settings", "StoreID", "References", "Secret", "Shared", "UpdatedAt").Updates(&credential).Error
+			Select("Name", "Kind", "Description", "Username", "Names", "Settings", "StoreID", "References", "Secret", "Shared", "UpdatedAt", "TypeID", "Inputs").Updates(&credential).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -368,11 +380,22 @@ func (h handler) apply(c *gin.Context, credential *model.Credential, input Input
 		input.Variable = "git_token"
 	}
 	before := *credential
+	if input.Kind == model.CredentialCustom {
+		if !h.custom(c, credential, &input) {
+			return false
+		}
+	} else {
+		credential.TypeID, credential.Type, credential.Inputs = nil, nil, nil
+	}
 	if !h.place(c, credential, &input) {
 		return false
 	}
 	switch {
 	case credential.StoreID != nil:
+	case input.Kind == model.CredentialCustom:
+		if !h.customSecret(c, &before, credential, input) {
+			return false
+		}
 	case input.Secret != nil:
 		names, problem := store.Check(input.Kind, input.Variable, input.Username, *input.Secret)
 		if problem != "" {
@@ -447,7 +470,13 @@ func (h handler) place(c *gin.Context, credential *model.Credential, input *Inpu
 		fail(c, "load", err)
 		return false
 	}
-	names, problem := store.CheckReferences(input.Kind, input.Variable, input.Username, usable[0].Kind, input.References)
+	var names []string
+	var problem string
+	if input.Kind == model.CredentialCustom {
+		names, problem = store.TypeNames(*credential.Type), store.CheckTypeReferences(*credential.Type, usable[0].Kind, credential.Inputs, input.References)
+	} else {
+		names, problem = store.CheckReferences(input.Kind, input.Variable, input.Username, usable[0].Kind, input.References)
+	}
 	if problem != "" {
 		return refuse(problem)
 	}
@@ -488,7 +517,7 @@ func (h handler) find(c *gin.Context, user model.AuthUser) (model.Credential, bo
 	var credential model.Credential
 	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 	if err == nil {
-		query := h.database.WithContext(c.Request.Context()).Preload("User")
+		query := h.database.WithContext(c.Request.Context()).Preload("User").Preload("Type")
 		if !user.IsSuperuser {
 			query = query.Where("user_id = ?", user.ID)
 		}
@@ -518,9 +547,13 @@ func toCredential(credential model.Credential, access teams.Access) Credential {
 		Teams:     access.Shares(credential.ID),
 		Editable:  access.CanManage(credential.UserID),
 		CreatedAt: credential.CreatedAt, UpdatedAt: credential.UpdatedAt, StoreID: credential.StoreID,
+		TypeID: credential.TypeID,
+	}
+	if credential.Type != nil {
+		shown.TypeName = credential.Type.Name
 	}
 	if shown.Editable {
-		shown.Settings, shown.References = credential.Settings, credential.References
+		shown.Settings, shown.References, shown.Inputs = credential.Settings, credential.References, credential.Inputs
 	}
 	return shown
 }
@@ -536,4 +569,67 @@ func currentUser(c *gin.Context) (model.AuthUser, bool) {
 func fail(c *gin.Context, action string, err error) {
 	logger.GetLogger().Error("Failed to "+action+" credentials", zap.Error(err))
 	httputil.NewError(c, http.StatusInternalServerError, "Failed to "+action+" credentials.")
+}
+
+// custom loads the type of a custom credential and keeps the inputs that aren't secret.
+func (h handler) custom(c *gin.Context, credential *model.Credential, input *Input) bool {
+	if input.TypeID == nil {
+		httputil.NewError(c, http.StatusBadRequest, "A custom credential needs a type.")
+		return false
+	}
+	var credentialType model.CredentialType
+	err := h.database.WithContext(c.Request.Context()).First(&credentialType, *input.TypeID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httputil.NewError(c, http.StatusBadRequest, "The credential type doesn't exist.")
+		return false
+	}
+	if err != nil {
+		fail(c, "load", err)
+		return false
+	}
+	input.Username = ""
+	inputs := map[string]string{}
+	for name, value := range input.Inputs {
+		if value != "" {
+			inputs[name] = value
+		}
+	}
+	credential.TypeID, credential.Type, credential.Inputs = &credentialType.ID, &credentialType, inputs
+	return true
+}
+
+// customSecret merges the secret fields with those that are stored, checks all values and encrypts them.
+func (h handler) customSecret(c *gin.Context, before, credential *model.Credential, input Input) bool {
+	fields := map[string]string{}
+	// The values stay with the same type, unless they came from a store.
+	if before.Kind == model.CredentialCustom && before.StoreID == nil && before.TypeID != nil && *before.TypeID == *credential.TypeID && len(before.Secret) > 0 {
+		stored, err := h.box.Open(before.Kind, before.Secret)
+		if err != nil {
+			fail(c, "open", err)
+			return false
+		}
+		for _, field := range credential.Type.Fields {
+			if value, ok := stored.Fields[field.ID]; ok && field.Secret {
+				fields[field.ID] = value
+			}
+		}
+	}
+	if input.Secret != nil {
+		for name, value := range input.Secret.Fields {
+			if value != "" {
+				fields[name] = value
+			}
+		}
+	}
+	if problem := store.CheckValues(*credential.Type, credential.Inputs, fields, false); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	sealed, err := h.box.Seal(model.CredentialCustom, store.Secret{Fields: fields})
+	if err != nil {
+		fail(c, "store", err)
+		return false
+	}
+	credential.Secret, credential.Names = sealed, store.TypeNames(*credential.Type)
+	return true
 }

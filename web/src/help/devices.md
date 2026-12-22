@@ -81,6 +81,43 @@ Ansible refuses a device that suddenly shows another key. That is normal after y
 
 Open the [playbook](/playbooks), choose **From a runner, on devices** and pick your list. **Limit** takes a name or a group if you only want some of the devices.
 
+## Choose devices with a filter
+
+A **smart list** has no devices of its own. Its filter chooses them from other device lists each time it is used, so it follows their changes. Choose **Chosen from other lists** when you create a device list, and fill in any of these; a device has to match all of them:
+
+| Part | Example | Matches |
+| --- | --- | --- |
+| Look in | Lobby, Labs | Only these lists; empty for all you can use |
+| Names | `pi-*, kiosk-?` | Any of the patterns |
+| Groups | `displays` | Devices in the group, or in a group inside it |
+| Variables | `site = lobby` | As the device gets them from its list, groups and itself |
+| Facts | `ansible_architecture = aarch64` | From the last playbook that gathered facts there; `default_ipv4.address = 10.1.*` reaches inside |
+
+Patterns take `*` and `?`. The page shows the devices that the filter finds while you type.
+
+Each list that devices come from becomes a group named `list_` and the name of the list, such as `list_lobby`. It holds the variables that the list sets for all of its devices, and **Limit** takes it too. The groups of the lists come along. If two lists have a device of the same name, the older list wins.
+
+A smart list finds devices among the lists that *whoever uses it* may use, so sharing it shares no devices. Schedules, webhooks and API tokens only take devices from lists that they could use on their own. How playbooks went and the facts they gathered are kept with the list that each device comes from. A smart list has its own runner, which has to reach all the devices it finds, and it can't be offered to salt-ssh.
+
+## Run a command on them
+
+For a quick look or a one-off fix, **Run a command** on the device list runs one Ansible module on its devices, as the `ansible` command does, without writing a playbook. Pick a module and type its arguments:
+
+| Module | Arguments | What it does |
+| --- | --- | --- |
+| `ansible.builtin.shell` | `uptime` | Runs a shell command |
+| `ansible.builtin.raw` | `cat /etc/os-release` | Works without Python on the device |
+| `ansible.builtin.ping` | | Checks that Ansible can work there |
+| `ansible.builtin.service` | `name=nginx state=restarted` | Takes `key=value` pairs, like most modules |
+
+**Limit** takes names or groups, **As root** uses `become`, with the become password of a device login credential if sudo asks for one, and **Check only** reports what would change. The output shows like that of a playbook, and the run counts for **Last playbook** too. Salt has to let you run commands on the runner, the same as for playbooks from it.
+
+## See how each device is doing
+
+After a playbook from a runner, **Last playbook** on the device list shows how it went on each device: Ok, Changed, Failed or Unreachable. Click it for the counts of that run and the facts that Ansible gathered there: system, kernel, architecture, memory, address and the rest under **All facts**. Facts come from `gather_facts`, which playbooks do by default, or the `setup` module, and stay until a later run gathers them again. The environment of the shell is left out, and so is anything that `set_fact` sets, since those can hold secrets.
+
+Everyone who can use the device list sees this. The runs of saved jobs show the same counts for every host, whether a playbook ran on minions, on the master or from a runner.
+
 ## Raspberry Pi
 
 Works like any other Linux machine. Turn on SSH, and add the Pi with its address and user. Raspberry Pi OS comes with Python, which most Ansible modules need.

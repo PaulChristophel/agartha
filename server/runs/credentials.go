@@ -50,14 +50,18 @@ func stateProblem(answer any) string {
 
 // deliverToMinions writes the credentials on the minions. They take them from their pillar, so
 // that no job, return or event holds them. It returns the minions that have them and the options
-// that tell Ansible where they are.
-func (c *copying) deliverToMinions(ctx context.Context, bundle credentials.Bundle, minions []string) ([]string, string, map[string]any, error) {
-	payload, err := bundle.Payload()
-	if err != nil {
-		return nil, "", nil, err
+// that tell Ansible where they are. Direct runs use ansible.playbooks of Salt, which reads the files
+// where they are and can't set environment variables; the others use program.py.
+func (c *copying) deliverToMinions(ctx context.Context, bundle credentials.Bundle, minions []string, direct bool) ([]string, string, map[string]any, error) {
+	var dirOf func(string) string
+	if direct {
+		if len(bundle.Environment) > 0 {
+			return nil, "", nil, errors.New("a credential sets environment variables, which only runs from the master or a runner can use")
+		}
+		dirOf = secretsDir
 	}
 	s := c.service
-	delivery, err := s.credentials.Deliver(ctx, s.database, bundle, minions)
+	delivery, payload, err := s.credentials.Deliver(ctx, s.database, bundle, minions, dirOf)
 	if err != nil {
 		return nil, "", nil, err
 	}

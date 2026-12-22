@@ -30,6 +30,8 @@ type JobRun struct {
 	OnMaster bool `gorm:"not null;default:false"`
 	// Playbook is what ran, with the survey answered, so that it can run again.
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
+	// AdHoc is set for a module that a runner ran on devices without a playbook.
+	AdHoc *AdHocCommand `gorm:"type:jsonb;serializer:json"`
 	// Command is set for the steps of a rollout that run a command.
 	Command *JobCommand `gorm:"type:jsonb;serializer:json"`
 	// SavedJobID is the saved job that the run came from, if any. Who has the job through a team can
@@ -56,6 +58,8 @@ type JobRun struct {
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
 	// Problems are what went wrong on single minions.
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
+	// Hosts are the recaps of a playbook, host by host, once it finished.
+	Hosts []HostRecap `gorm:"type:jsonb;serializer:json"`
 	// Message explains why the run as a whole failed.
 	Message string `gorm:"type:text;not null;default:''"`
 	// NotificationError tells why nobody was told about the result.
@@ -85,6 +89,8 @@ type RunStep struct {
 	Wait int `json:"wait" example:"30"`
 	// Approval tells that someone has to let the step start.
 	Approval bool `json:"approval"`
+	// ApprovalTimeout is how many minutes it waits for that, as in RolloutStep.
+	ApprovalTimeout int `json:"approval_timeout,omitempty" example:"240"`
 	// TimeLimit is how many minutes the step may take.
 	TimeLimit int `json:"time_limit" example:"60"`
 }

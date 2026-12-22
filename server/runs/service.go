@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/credentials"
+	"github.com/PaulChristophel/agartha/server/forward"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -108,11 +109,13 @@ type Job struct {
 	Test *DeviceTest
 	// Lookup is set instead of the others to run an inventory plugin on a runner.
 	Lookup *Lookup
+	// AdHoc is set instead of the others to run one module on devices.
+	AdHoc *AdHoc
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
 func (j Job) direct() bool {
-	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
+	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && j.AdHoc == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
 
 // session is a signed-in user with the permission that Salt itself can't check completely.
@@ -128,6 +131,9 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
 		Playbook: job.Playbook.Short(), Deadline: time.Now().Add(userLimit),
+	}
+	if job.AdHoc != nil {
+		run.AdHoc = &job.AdHoc.Command
 	}
 	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
@@ -208,6 +214,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	if job.Lookup != nil {
 		return s.launchLookup(ctx, user, *job.Lookup, signIn)
 	}
+	if job.AdHoc != nil {
+		return s.launchAdHoc(ctx, user, *job.AdHoc, signIn)
+	}
 	var playbook playbooks.Detail
 	if job.Playbook != nil {
 		var err error
@@ -228,6 +237,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	}
 	if len(bundle.Login) > 0 && job.Playbook.Place != model.OnRunner {
 		return launch{}, errLoginPlace
+	}
+	if len(bundle.Environment) > 0 && job.Playbook.Place == model.OnMinions {
+		return launch{}, errors.New("credentials: environment variables are only for runs from the master or a runner")
 	}
 	if len(bundle.MoreKeys) > 0 && job.Playbook.Place != model.OnRunner {
 		return launch{}, errKeysPlace
@@ -382,11 +394,21 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 	defer cancel()
 	now := time.Now()
 	run.State, run.Message, run.FinishedAt = state, message, &now
+	recaps, facts := s.recapHosts(ctx, run)
+	run.Hosts = recaps
 	result := s.database.WithContext(ctx).Model(&run).Where("state IN ?", active).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt").Updates(&run)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts").Updates(&run)
 	if result.Error != nil {
 		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
 		return false
+	}
+	if result.RowsAffected == 1 {
+		s.report("store how a playbook went on devices", storeDevices(ctx, s.database, run, recaps, facts, now))
+		forward.Send("run", Finished{
+			ID: run.ID, Name: run.Name, State: run.State, Message: run.Message, UserID: run.UserID,
+			ScheduleID: run.ScheduleID, ParentID: run.ParentID, SavedJobID: run.SavedJobID, JID: run.JID,
+			Minions: len(run.Minions), Problems: len(run.Problems), Started: run.CreatedAt, Finished: now,
+		})
 	}
 	if result.RowsAffected == 1 && run.ScheduleID != nil {
 		s.pending.Go(func() { s.tell(run) })
@@ -398,6 +420,23 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 		s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
 	}
 	return result.RowsAffected == 1
+}
+
+// Finished is the result of a run as it is forwarded. It leaves out the output, which can hold secrets.
+type Finished struct {
+	ID         uint      `json:"id"`
+	Name       string    `json:"name"`
+	State      string    `json:"state"`
+	Message    string    `json:"message"`
+	UserID     uint      `json:"user_id"`
+	ScheduleID *uint     `json:"schedule_id"`
+	ParentID   *uint     `json:"rollout_id"`
+	SavedJobID *uint     `json:"saved_job_id"`
+	JID        string    `json:"jid"`
+	Minions    int       `json:"minions"`
+	Problems   int       `json:"problems"`
+	Started    time.Time `json:"started"`
+	Finished   time.Time `json:"finished"`
 }
 
 const maxNamedMinions = 20

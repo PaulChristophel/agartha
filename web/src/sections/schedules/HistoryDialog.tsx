@@ -18,7 +18,10 @@ import CircularProgress from '@mui/material/CircularProgress';
 import type { Run } from 'src/hooks/runs/useRuns.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { recapSummary } from 'src/utils/hostRecaps.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import HostRecaps from 'src/components/HostRecaps.tsx';
 
 import RunState from './RunState.tsx';
 import { describeTrigger } from './timing.ts';
@@ -73,6 +76,12 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, note, 
                       {minion}: {message}
                     </div>
                   ))}
+                  {run.hosts && run.hosts.length > 0 && (
+                    <details>
+                      <summary>{recapSummary(run.hosts)}</summary>
+                      <HostRecaps hosts={run.hosts} />
+                    </details>
+                  )}
                   {run.notification_error && (
                     <Alert severity="warning">
                       Not everyone was notified. {run.notification_error}

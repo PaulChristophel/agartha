@@ -29,7 +29,7 @@ vi.mock('src/hooks/credentials/useCredentials.ts', () => ({
   useCredentials: () => ({
     data: [{ id: 3, name: 'DB password', kind: 'secret_variables', variables: ['db_pw'] }],
   }),
-  kindLabel: (kind: string) => kind,
+  credentialKind: ({ kind }: { kind: string }) => kind,
   isSecretStore: () => false,
 }));
 vi.mock('../run/PillarEditor.tsx', () => ({ default: () => null }));
@@ -73,11 +73,10 @@ describe('RunPlaybook', () => {
     }
   );
 
-  it('runs from the master when the user may and chooses it', async () => {
+  it('runs from the master by default when the user may', async () => {
     mocks.access = { master_commands: true };
     show();
-    await userEvent.click(screen.getByLabelText('Run Ansible'));
-    await userEvent.click(screen.getByRole('option', { name: 'From the Salt master' }));
+    expect(screen.getByLabelText('Run Ansible')).toHaveTextContent('From the Salt master');
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(mocks.startRun.mock.calls[0][0]).toMatchObject({
       name: 'Test',

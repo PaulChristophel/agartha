@@ -1,7 +1,7 @@
 import { it, expect, describe } from 'vitest';
 
 import { parseAnsi, formatMinion } from './saltOutput.ts';
-import { masterRunOf, formatProgress } from './playbookOutput.ts';
+import { masterRunOf, runnerRunOf, formatProgress } from './playbookOutput.ts';
 
 const plain = (value: unknown) =>
   parseAnsi(formatMinion('web1', value, false))
@@ -107,4 +107,20 @@ it('reads the ID of a run, which older jobs lack', () => {
   });
   expect(masterRunOf(job('# Agartha playbook 4 version 2\nx'))?.run).toBeUndefined();
   expect(masterRunOf(job('# Agartha stop run ab12\nx'))).toBeNull();
+});
+
+it('recognizes what Agartha runs on a runner', () => {
+  const load = (script: string) => ({ fun: 'cmd.run_all', arg: [script] });
+  expect(runnerRunOf(load('# Agartha playbook 4 version 2 run ab12\nx'))).toEqual({
+    playbook: { id: '4', version: '2' },
+    adHoc: false,
+    run: 'ab12',
+  });
+  expect(runnerRunOf(load('# Agartha ad hoc command run cd34\nx'))).toEqual({
+    playbook: null,
+    adHoc: true,
+    run: 'cd34',
+  });
+  expect(runnerRunOf(load('# Agartha connection test run ef56\nx'))?.adHoc).toBe(false);
+  expect(runnerRunOf(load('echo hi'))).toBeNull();
 });

@@ -208,6 +208,8 @@ func (h handler) setPlugin(c *gin.Context, user model.AuthUser, inventory model.
 	switch {
 	case inventory.TgtType != model.TargetDevices:
 		problem = "Only lists of devices can follow a plugin."
+	case inventory.Smart != nil:
+		problem = "A smart list chooses its devices with its filter, so it can't follow a plugin."
 	case input.Devices == nil:
 		problem = "The devices that the plugin found are required."
 	case input.Automatic && (input.Minutes < minMinutes || input.Minutes > maxMinutes):

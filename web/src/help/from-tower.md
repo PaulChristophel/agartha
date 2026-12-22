@@ -9,15 +9,19 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Job template | [Saved job](/saved-jobs) | Also holds plain Salt commands |
 | Project | [Playbook](/playbooks) | Can follow a branch in Git, or be edited here |
 | Inventory | [Inventory](/inventories) | A named group of minions, or a **device list** |
+| Smart inventory | Device list with **Chosen from other lists** | Filters on names, groups, variables and facts |
 | Dynamic inventory | **Fill from another system…** on a device list | Uses the same Ansible plugins |
-| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval |
+| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval, which times out as failed |
 | Survey | **Ask for values when it runs…** | |
 | Schedule | [Schedule](/schedules) | Runs with your own permissions |
 | Webhook | **After a push or tag in Git** in a schedule | |
 | Credential | [Credential](/credentials) | Never shown again once it is saved |
+| Credential type | Credential type on [Administration](/admin) | Fields, then variables, environment variables and files with `{{ field }}` templates |
 | Execution node | **Runner** | An ordinary Salt minion that has Ansible |
 | Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
+| Ad hoc command | **Run a command** on a device list | For minions, run Salt commands on the Run page instead |
 | Relaunch on failed hosts | **Retry** on the page of a job | Works for Salt commands too |
+| Host facts, host summaries | **Last playbook** on a device list, hosts in the runs of a saved job | Facts are kept for devices; minions have Salt's grains instead |
 
 ## What works differently
 

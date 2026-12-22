@@ -17,7 +17,7 @@ import (
 
 // StoreKinds are the kinds of credentials that sign in to a store with the secrets of others. Runs can't
 // use them directly.
-var StoreKinds = []string{model.CredentialHashiCorpVault, model.CredentialOnePassword}
+var StoreKinds = []string{model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialAWSSecrets, model.CredentialAzureKeyVault}
 
 // Connect lets credentials refer to secrets in stores.
 func (b *Box) Connect(stores *secretstores.Client) {
@@ -132,6 +132,17 @@ func (b *Box) Secret(ctx context.Context, database *gorm.DB, credential model.Cr
 }
 
 func (s *Secret) set(kind, name string, value any) error {
+	if kind == model.CredentialCustom {
+		text, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("the value for %s is not text", name)
+		}
+		if s.Fields == nil {
+			s.Fields = map[string]string{}
+		}
+		s.Fields[name] = text
+		return nil
+	}
 	if kind == model.CredentialVariables {
 		if s.Variables == nil {
 			s.Variables = map[string]any{}

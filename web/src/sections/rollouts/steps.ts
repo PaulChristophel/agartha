@@ -15,11 +15,16 @@ export interface DraftAfter {
 }
 
 /** A step as the form holds it. Numbers stay text until they are saved. */
-export interface StepDraft extends Omit<RolloutStep, 'wait' | 'time_limit' | 'after'> {
+export interface StepDraft extends Omit<
+  RolloutStep,
+  'wait' | 'time_limit' | 'after' | 'approval_timeout'
+> {
   key: number;
   after: DraftAfter[] | null;
   wait: string;
   time_limit: string;
+  /** Empty for 7 days. */
+  approval_timeout: string;
 }
 
 export const newStep = (key: number): StepDraft => ({
@@ -32,6 +37,7 @@ export const newStep = (key: number): StepDraft => ({
   any: false,
   wait: '0',
   time_limit: '60',
+  approval_timeout: '',
 });
 
 export const draftSteps = (steps: RolloutStep[]): StepDraft[] =>
@@ -45,6 +51,7 @@ export const draftSteps = (steps: RolloutStep[]): StepDraft[] =>
     any: step.any ?? false,
     wait: String(step.wait),
     time_limit: String(step.time_limit),
+    approval_timeout: step.approval_timeout ? String(step.approval_timeout) : '',
   }));
 
 const isMinutes = (text: string, min: number) =>
@@ -52,6 +59,9 @@ const isMinutes = (text: string, min: number) =>
 
 export const waitValid = (step: StepDraft) => isMinutes(step.wait, 0);
 export const limitValid = (step: StepDraft) => isMinutes(step.time_limit, 1);
+/** Empty means 7 days. */
+export const approvalTimeoutValid = (step: StepDraft) =>
+  !step.approval || step.approval_timeout === '' || isMinutes(step.approval_timeout, 1);
 
 /** Whether a step starts together with the rollout. */
 export const startsFirst = (step: StepDraft, index: number) =>
@@ -86,7 +96,7 @@ export const withoutStep = (drafts: StepDraft[], removed: number): StepDraft[] =
  */
 export const savedSteps = (drafts: StepDraft[]): RolloutStep[] =>
   drafts.map((draft, index) => {
-    const { key: _key, wait, time_limit, tgt, ...step } = draft;
+    const { key: _key, wait, time_limit, approval_timeout, tgt, ...step } = draft;
     const first = startsFirst(draft, index);
     return {
       ...step,
@@ -95,6 +105,8 @@ export const savedSteps = (drafts: StepDraft[]): RolloutStep[] =>
       any: Boolean(step.any) && index > 0 && (step.after?.length ?? 0) > 1,
       wait: first ? 0 : Number(wait),
       approval: !first && Boolean(step.approval),
+      approval_timeout:
+        !first && step.approval && approval_timeout !== '' ? Number(approval_timeout) : 0,
       time_limit: Number(time_limit),
     };
   });

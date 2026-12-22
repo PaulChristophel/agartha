@@ -43,6 +43,7 @@ export const queryKeys = {
   inventories: {
     all: () => ['inventories'] as const,
     detail: (id: string) => ['inventories', id] as const,
+    statuses: (id: string) => ['inventories', id, 'statuses'] as const,
   },
   savedJobs: {
     all: () => ['saved-jobs'] as const,
@@ -63,6 +64,7 @@ export const queryKeys = {
     all: () => ['credentials'] as const,
     list: (everyone: boolean) => ['credentials', everyone] as const,
     status: () => ['credentials', 'status'] as const,
+    types: () => ['credentials', 'types'] as const,
   },
   tokens: {
     all: () => ['api-tokens'] as const,

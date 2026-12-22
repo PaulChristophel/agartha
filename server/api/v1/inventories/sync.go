@@ -454,6 +454,8 @@ func (h handler) setSource(c *gin.Context) {
 	case err != nil:
 	case inventory.TgtType != model.TargetDevices:
 		err = errors.New("only lists of devices can follow a repository")
+	case inventory.Smart != nil:
+		err = errors.New("a smart list chooses its devices with its filter, so it can't follow anything")
 	case input.File == "":
 		err = errors.New("the path of the inventory is required")
 	}

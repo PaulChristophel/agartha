@@ -1,0 +1,106 @@
+package admin
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/PaulChristophel/agartha/server/config"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+var userColumns = []string{"id", "username", "is_superuser", "is_active"}
+
+func TestOnlySuperusers(t *testing.T) {
+	recorder, _ := serveNow(t, model.AuthUser{ID: 1}, http.MethodGet, "/admin/users", "", nil)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestNotYourself(t *testing.T) {
+	recorder, _ := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodPut, "/admin/users/1", `{"is_superuser":false}`, nil)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestLastSuperuser(t *testing.T) {
+	recorder, mock := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodPut, "/admin/users/2", `{"is_active":false}`,
+		func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectQuery(`FROM "auth_user".*FOR UPDATE`).WillReturnRows(sqlmock.NewRows(userColumns).AddRow(2, "ann", true, true))
+			mock.ExpectQuery(`SELECT count\(\*\) FROM \(SELECT id FROM auth_user WHERE is_superuser AND is_active AND id <> \$1 FOR UPDATE\)`).
+				WithArgs(2).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			mock.ExpectRollback()
+		})
+	require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMakeSuperuser(t *testing.T) {
+	recorder, mock := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodPut, "/admin/users/2", `{"is_superuser":true}`,
+		func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectQuery(`FROM "auth_user".*FOR UPDATE`).WillReturnRows(sqlmock.NewRows(userColumns).AddRow(2, "bob", false, true))
+			mock.ExpectExec(`UPDATE "auth_user" SET "is_superuser"=\$1 WHERE "id" = \$2`).WithArgs(true, 2).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery(`FROM "auth_user"`).WillReturnRows(sqlmock.NewRows(userColumns).AddRow(2, "bob", true, true))
+			mock.ExpectCommit()
+			mock.ExpectQuery(`FROM "team_members"`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+		})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), `"is_superuser":true`)
+	require.Contains(t, recorder.Body.String(), `"teams":3`)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSettingsHideSecrets(t *testing.T) {
+	config.Settings = []config.Setting{{Key: "db.password", Secret: true, Set: true}, {Key: "http.port", Value: "8443"}}
+	t.Cleanup(func() { config.Settings = nil })
+	recorder, _ := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodGet, "/admin/settings", "", nil)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"key":"db.password","env":"","value":"","source":"","secret":true,"set":true`)
+}
+
+// serveNow sends one request after setting up what the database answers.
+func serveNow(t *testing.T, me model.AuthUser, method, path, body string, expect func(sqlmock.Sqlmock)) (*httptest.ResponseRecorder, sqlmock.Sqlmock) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	connection, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{})
+	require.NoError(t, err)
+	if expect != nil {
+		expect(mock)
+	}
+	router := gin.New()
+	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", me) }), database, config.SaltOptions{})
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(recorder, request)
+	return recorder, mock
+}
+
+func TestStatus(t *testing.T) {
+	salt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	t.Cleanup(salt.Close)
+	gin.SetMode(gin.TestMode)
+	connection, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{})
+	require.NoError(t, err)
+	mock.ExpectQuery(`FROM schema_migrations`).WillReturnRows(sqlmock.NewRows([]string{"version", "dirty"}).AddRow(4, false))
+	mock.ExpectQuery(`FROM auth_user`).WillReturnRows(sqlmock.NewRows([]string{"users", "active", "superusers"}).AddRow(5, 4, 2))
+	router := gin.New()
+	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", model.AuthUser{ID: 1, IsSuperuser: true}) }),
+		database, config.SaltOptions{URL: salt.URL})
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/status", nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.JSONEq(t, `{"migration":4,"dirty":false,"salt":"","salt_url":"`+salt.URL+`","users":5,"active":4,"superusers":2}`, recorder.Body.String())
+}
