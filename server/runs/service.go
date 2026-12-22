@@ -238,6 +238,9 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 	if len(bundle.Login) > 0 && job.Playbook.Place != model.OnRunner {
 		return launch{}, errLoginPlace
 	}
+	if len(bundle.Environment) > 0 && job.Playbook.Place == model.OnMinions {
+		return launch{}, errors.New("credentials: environment variables are only for runs from the master or a runner")
+	}
 	if len(bundle.MoreKeys) > 0 && job.Playbook.Place != model.OnRunner {
 		return launch{}, errKeysPlace
 	}

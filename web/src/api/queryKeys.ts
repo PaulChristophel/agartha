@@ -64,6 +64,7 @@ export const queryKeys = {
     all: () => ['credentials'] as const,
     list: (everyone: boolean) => ['credentials', everyone] as const,
     status: () => ['credentials', 'status'] as const,
+    types: () => ['credentials', 'types'] as const,
   },
   tokens: {
     all: () => ['api-tokens'] as const,

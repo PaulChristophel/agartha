@@ -97,14 +97,14 @@ func TestCheck(t *testing.T) {
 }
 
 func TestPayload(t *testing.T) {
-	payload, err := Bundle{}.Payload()
+	payload, err := Bundle{}.Payload("")
 	require.NoError(t, err)
 	require.Empty(t, payload)
 	require.True(t, Bundle{Variables: map[string]any{}}.Empty())
 
 	bundle := Bundle{VaultPassword: "pw", PrivateKey: "key\n", Variables: map[string]any{"a": 1}}
 	require.False(t, bundle.Empty())
-	payload, err = bundle.Payload()
+	payload, err = bundle.Payload("")
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{VaultFile: "pw\n", KeyFile: "key\n", VariablesFile: `{"a":1}`}, payload)
 }
@@ -141,7 +141,7 @@ func TestDeviceLogin(t *testing.T) {
 
 	bundle := Bundle{Login: map[string]string{"ansible_user": "pi"}}
 	require.False(t, bundle.Empty())
-	payload, err := bundle.Payload()
+	payload, err := bundle.Payload("")
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{LoginFile: `{"ansible_user":"pi"}`}, payload)
 }
@@ -157,7 +157,7 @@ func TestSeveralKeys(t *testing.T) {
 	require.True(t, bundle.UsersDiffer)
 	require.ErrorContains(t, bundle.addKey("f", ""), "at most 5 SSH keys")
 
-	payload, err := bundle.Payload()
+	payload, err := bundle.Payload("")
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"key": "a", "key-2": "b", "key-3": "c", "key-4": "d", "key-5": "e"}, payload)
 }

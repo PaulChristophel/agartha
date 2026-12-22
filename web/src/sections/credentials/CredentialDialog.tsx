@@ -8,6 +8,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
+import ListSubheader from '@mui/material/ListSubheader';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
@@ -19,6 +20,7 @@ import {
   useCredentials,
   type Credential,
   useSaveCredential,
+  useCredentialTypes,
   type StoreSettings,
   type CredentialKind,
   type CredentialSecret,
@@ -28,6 +30,7 @@ import { isDict } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import StoreFields from './StoreFields.tsx';
+import CustomFields from './CustomFields.tsx';
 import { parsePillar } from '../run/command.ts';
 import ReferenceFields from './ReferenceFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
@@ -75,6 +78,11 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
   const [variablesText, setVariablesText] = useState(
     credential?.kind === 'secret_variables' ? referencesText(credential.references) : ''
   );
+  const [typeId, setTypeId] = useState<number | null>(credential?.type_id ?? null);
+  const [inputs, setInputs] = useState<Record<string, string>>(credential?.inputs ?? {});
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const { data: types = [] } = useCredentialTypes();
+  const customType = kind === 'custom' ? types.find(({ id }) => id === typeId) : undefined;
   const { data: hosts = [] } = useStoreHosts();
   const { data: credentials = [] } = useCredentials();
   const stores = credentials.filter(isSecretStore);
@@ -90,12 +98,31 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     (signsIn && JSON.stringify(settings) !== JSON.stringify(credential.settings));
   const parsed = kind === 'secret_variables' && secretText ? readVariables(secretText) : null;
   const secretProblem = parsed?.error ?? '';
+  const secretFields = customType?.fields.filter((field) => field.secret) ?? [];
+  const customParts = secretFields.map(({ id, label }) => ({ part: id, label }));
+  // Secret values of the same type stay when they are left empty.
+  const keepsCustom =
+    editing &&
+    credential.kind === 'custom' &&
+    credential.type_id === typeId &&
+    !credential.store_id;
+  const customReady =
+    customType !== undefined &&
+    customType.fields.every(
+      (field) =>
+        field.optional ||
+        (field.secret
+          ? linked
+            ? Boolean(references[field.id]?.trim())
+            : keepsCustom || Boolean(fields[field.id])
+          : Boolean(inputs[field.id]?.trim()))
+    );
   const chosen =
     kind === 'secret_variables'
       ? readReferences(variablesText)
       : {
           references: Object.fromEntries(
-            partsOf(kind)
+            (kind === 'custom' ? customParts : partsOf(kind))
               .map(({ part }) => [part, references[part]?.trim() ?? ''])
               .filter(([, reference]) => reference)
           ) as Record<string, string>,
@@ -103,11 +130,24 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
         };
   const ready =
     name.trim() !== '' &&
-    (linked
-      ? !chosen.error && Object.keys(chosen.references).length > 0
-      : secretText !== '' || (kind === 'device_login' && becomeText !== '') || !needsSecret) &&
+    (kind === 'custom'
+      ? customReady
+      : linked
+        ? !chosen.error && Object.keys(chosen.references).length > 0
+        : secretText !== '' || (kind === 'device_login' && becomeText !== '') || !needsSecret) &&
     (linked || secretProblem === '') &&
     !save.isPending;
+  const customInput = () =>
+    kind === 'custom' && typeId !== null
+      ? {
+          type_id: typeId,
+          inputs: Object.fromEntries(
+            (customType?.fields ?? [])
+              .filter((field) => !field.secret && inputs[field.id])
+              .map(({ id }) => [id, inputs[id]])
+          ),
+        }
+      : {};
 
   const secret = (): CredentialSecret | undefined => {
     if (kind === 'device_login' && (secretText || becomeText)) {
@@ -138,9 +178,16 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
           username,
           variable,
           ...sharing,
+          ...customInput(),
           ...(linked
             ? { store_id: storeId, references: chosen.references }
-            : { secret: secret(), settings: signsIn ? settings : undefined }),
+            : kind === 'custom'
+              ? {
+                  secret: {
+                    fields: Object.fromEntries(Object.entries(fields).filter(([, value]) => value)),
+                  },
+                }
+              : { secret: secret(), settings: signsIn ? settings : undefined }),
         },
       },
       { onSuccess: onClose }
@@ -155,6 +202,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
     device_login: 'Password',
     hashicorp_vault: settings.auth === 'token' ? 'Token' : 'Secret ID',
     onepassword: 'Token',
+    custom: '',
   }[kind];
 
   return (
@@ -173,8 +221,12 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
             <TextField
               select
               label="Kind"
-              value={kind}
-              onChange={(event) => setKind(event.target.value as CredentialKind)}
+              value={kind === 'custom' ? `custom:${typeId ?? ''}` : kind}
+              onChange={(event) => {
+                const [chosenKind, id] = event.target.value.split(':');
+                setKind(chosenKind as CredentialKind);
+                if (chosenKind === 'custom') setTypeId(Number(id));
+              }}
             >
               {KINDS.filter(
                 ([value]) =>
@@ -184,6 +236,17 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                   {label}
                 </MenuItem>
               ))}
+              {types.length > 0 && <ListSubheader>Defined by superusers</ListSubheader>}
+              {types.map((type) => (
+                <MenuItem key={type.id} value={`custom:${type.id}`}>
+                  {type.name}
+                </MenuItem>
+              ))}
+              {kind === 'custom' && !customType && (
+                <MenuItem value={`custom:${typeId ?? ''}`}>
+                  {credential?.type_name ?? 'Custom'}
+                </MenuItem>
+              )}
             </TextField>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {
@@ -202,6 +265,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                     'Lets other credentials refer to key/value secrets in HashiCorp Vault. Use an AppRole or token that may only read what your playbooks need: whoever may use this credential can use all of that.',
                   onepassword:
                     'Lets other credentials refer to secrets in 1Password, with a service account or a Connect server. Give it only the vaults that your playbooks need: whoever may use this credential can use all of them.',
+                  custom: customType?.description ?? '',
                 }[kind]
               }
             </Typography>
@@ -257,9 +321,21 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                 )}
               </TextField>
             )}
-            {linked && (
+            {customType && (
+              <CustomFields
+                type={customType}
+                inputs={inputs}
+                fields={fields}
+                linked={linked}
+                keeps={keepsCustom}
+                onInputs={setInputs}
+                onFields={setFields}
+              />
+            )}
+            {linked && (kind !== 'custom' || secretFields.length > 0) && (
               <ReferenceFields
                 kind={kind}
+                parts={kind === 'custom' ? customParts : undefined}
                 store={stores.find(({ id }) => id === storeId)?.kind}
                 references={references}
                 text={variablesText}
@@ -268,7 +344,7 @@ const CredentialDialog: React.FC<CredentialDialogProps> = ({ credential, onClose
                 onText={setVariablesText}
               />
             )}
-            {!linked && (
+            {!linked && kind !== 'custom' && (
               <TextField
                 required={needsSecret && kind !== 'device_login'}
                 label={secretLabel}

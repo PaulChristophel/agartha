@@ -132,6 +132,17 @@ func (b *Box) Secret(ctx context.Context, database *gorm.DB, credential model.Cr
 }
 
 func (s *Secret) set(kind, name string, value any) error {
+	if kind == model.CredentialCustom {
+		text, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("the value for %s is not text", name)
+		}
+		if s.Fields == nil {
+			s.Fields = map[string]string{}
+		}
+		s.Fields[name] = text
+		return nil
+	}
 	if kind == model.CredentialVariables {
 		if s.Variables == nil {
 			s.Variables = map[string]any{}

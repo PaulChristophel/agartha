@@ -269,6 +269,8 @@ Runs on the Salt master read their delivery straight from the database, decrypt 
 
 Playbooks see secret variables like other variables, and they win over variables with the same name. An SSH key's file is in `agartha_ssh_key_file`, for tasks such as `git`, and its user in `agartha_ssh_user`, for plays that connect through SSH (`remote_user: "{{ agartha_ssh_user }}"`). A Git token sets the variable that the credential names, and `<name>_username` if it has a username. A run can use one vault password and one SSH key; keys with a passphrase aren't supported.
 
+Superusers can define more kinds on the Administration page, under **Credential types**. A type lists the fields that its credentials hold, secret or not, and puts their values into variables of the playbook, environment variables of `ansible-playbook` (only in runs from the master or a runner) and files whose paths go into variables, with templates such as `Bearer {{ token }}`. `GET /api/v1/credential-types` lists them; superusers change them with POST, PUT and DELETE.
+
 Instead of storing a secret, a credential can refer to one in HashiCorp Vault or 1Password. Agartha then reads it whenever a run or a Git repository needs it, and doesn't store it:
 
 1. List the hosts of the stores in `credentials.store_hosts`, with the port if the address has one. Agartha has to reach them over HTTPS and trust their certificates.

@@ -48,12 +48,14 @@ type Secret struct {
 	Token      string         `json:"token,omitempty"`
 	// BecomePassword is what sudo asks for on a device, if it isn't Password.
 	BecomePassword string `json:"become_password,omitempty"`
+	// Fields holds the secret values of a custom credential.
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
 // Kinds lists the kinds of credentials in the order that the page shows them.
 var Kinds = []string{
 	model.CredentialVariables, model.CredentialVaultPassword, model.CredentialSSHKey, model.CredentialDeviceLogin, model.CredentialGitToken,
-	model.CredentialHashiCorpVault, model.CredentialOnePassword,
+	model.CredentialHashiCorpVault, model.CredentialOnePassword, model.CredentialCustom,
 }
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
@@ -184,6 +186,9 @@ func Check(kind, variable, username string, secret Secret) ([]string, string) {
 			return nil, "A token or secret ID without spaces is required."
 		}
 		return []string{}, ""
+	case model.CredentialCustom:
+		// The API checks the values against the type.
+		return []string{}, ""
 	case model.CredentialGitToken:
 		if secret.Token == "" || len(secret.Token) > 1024 || strings.ContainsAny(secret.Token, "\r\n") {
 			return nil, "A token of one line with at most 1024 characters is required."
@@ -218,7 +223,7 @@ func Usable(ctx context.Context, database *gorm.DB, user model.AuthUser, ids []u
 		return nil, nil
 	}
 	var found []model.Credential
-	if err := database.WithContext(ctx).Where("id IN ?", ids).Where(teams.Visible(model.SharedCredential, user.ID)).Order("id").Find(&found).Error; err != nil {
+	if err := database.WithContext(ctx).Preload("Type").Where("id IN ?", ids).Where(teams.Visible(model.SharedCredential, user.ID)).Order("id").Find(&found).Error; err != nil {
 		return nil, err
 	}
 	for _, id := range ids {
@@ -241,11 +246,15 @@ type Bundle struct {
 	Variables   map[string]any
 	// Login holds the variables with which Ansible signs in to devices.
 	Login map[string]string
+	// Environment holds environment variables of ansible-playbook, from custom credentials.
+	Environment map[string]string
+	// Files are written for the run, by the variable that gets the path.
+	Files map[string]string
 }
 
 // Empty tells whether there is nothing to deliver.
 func (b Bundle) Empty() bool {
-	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0 && len(b.Login) == 0
+	return b.VaultPassword == "" && b.PrivateKey == "" && len(b.Variables) == 0 && len(b.Login) == 0 && len(b.Environment) == 0 && len(b.Files) == 0
 }
 
 // Most SSH servers hang up after six attempts to sign in, one of which may be the password.
@@ -332,6 +341,10 @@ func Prepare(ctx context.Context, database *gorm.DB, box *Box, user model.AuthUs
 					bundle.Login[name] = value
 				}
 			}
+		case model.CredentialCustom:
+			if err := bundle.addCustom(credential, secret, set); err != nil {
+				return bundle, err
+			}
 		case model.CredentialGitToken:
 			if len(credential.Names) == 0 {
 				return bundle, fmt.Errorf("%s names no variable", credential.Name)
@@ -355,11 +368,46 @@ const (
 	KeyFile       = "key"
 	VariablesFile = "variables.json"
 	LoginFile     = "login.json"
+	// EnvironmentFile holds environment variables, which only runs through program.py set.
+	EnvironmentFile = "environment.json"
+	// FilesFile tells program.py which variable gets the path of which file.
+	FilesFile  = "files.json"
+	filePrefix = "file-"
 )
 
-// Payload holds the contents of the files to write, by file name.
-func (b Bundle) Payload() (map[string]string, error) {
+// Payload holds the contents of the files to write, by file name. With dir, the variables of files get
+// their paths in that folder; otherwise program.py sets them.
+func (b Bundle) Payload(dir string) (map[string]string, error) {
 	payload := map[string]string{}
+	if len(b.Files) > 0 {
+		paths := map[string]string{}
+		for i, name := range slices.Sorted(maps.Keys(b.Files)) {
+			file := fmt.Sprintf("%s%d", filePrefix, i+1)
+			payload[file], paths[name] = b.Files[name], file
+		}
+		if dir == "" {
+			encoded, err := json.Marshal(paths)
+			if err != nil {
+				return nil, err
+			}
+			payload[FilesFile] = string(encoded)
+		} else {
+			b.Variables = maps.Clone(b.Variables)
+			if b.Variables == nil {
+				b.Variables = map[string]any{}
+			}
+			for name, file := range paths {
+				b.Variables[name] = dir + "/" + file
+			}
+		}
+	}
+	if len(b.Environment) > 0 {
+		encoded, err := json.Marshal(b.Environment)
+		if err != nil {
+			return nil, err
+		}
+		payload[EnvironmentFile] = string(encoded)
+	}
 	if b.VaultPassword != "" {
 		payload[VaultFile] = b.VaultPassword + "\n"
 	}
@@ -403,29 +451,33 @@ func (b *Box) sealPayload(id string, minions []string, payload map[string]string
 }
 
 // Deliver stores the encrypted payload for a short time, for the minions or for the master if none
-// are named.
-func (b *Box) Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []string) (string, error) {
+// are named. With dirOf, the variables of files get their paths in the folder of the delivery. It
+// returns the ID and the payload.
+func (b *Box) Deliver(ctx context.Context, database *gorm.DB, bundle Bundle, minions []string, dirOf func(string) string) (string, map[string]string, error) {
 	if b == nil {
-		return "", ErrOff
-	}
-	payload, err := bundle.Payload()
-	if err != nil {
-		return "", err
+		return "", nil, ErrOff
 	}
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
-		return "", err
+		return "", nil, err
+	}
+	id, dir := hex.EncodeToString(random), ""
+	if dirOf != nil {
+		dir = dirOf(id)
+	}
+	payload, err := bundle.Payload(dir)
+	if err != nil {
+		return "", nil, err
 	}
 	if minions == nil {
 		minions = []string{}
 	}
-	id := hex.EncodeToString(random)
 	sealed, err := b.sealPayload(id, minions, payload)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	delivery := model.CredentialDelivery{ID: id, Minions: minions, Payload: sealed, ExpiresAt: time.Now().Add(deliveryLife)}
-	return delivery.ID, database.WithContext(ctx).Create(&delivery).Error
+	return delivery.ID, payload, database.WithContext(ctx).Create(&delivery).Error
 }
 
 // Withdraw deletes a delivery.

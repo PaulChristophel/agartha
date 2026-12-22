@@ -31,6 +31,8 @@ import { useSession } from 'src/api/session.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import CredentialTypes from './CredentialTypes.tsx';
+
 type Change = { user: AdminUser; is_superuser?: boolean; is_active?: boolean };
 
 const describe = ({ user, is_superuser, is_active }: Change) => {
@@ -235,10 +237,12 @@ const AdminView: React.FC = () => {
         <Tab label="Users" />
         <Tab label="Settings" />
         <Tab label="Status" />
+        <Tab label="Credential types" />
       </Tabs>
       {tab === 0 && <Users />}
       {tab === 1 && <Settings />}
       {tab === 2 && <Status />}
+      {tab === 3 && <CredentialTypes />}
     </Stack>
   );
 };

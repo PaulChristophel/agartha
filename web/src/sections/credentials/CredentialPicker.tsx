@@ -3,7 +3,11 @@ import React from 'react';
 import TextField from '@mui/material/TextField';
 import Autocomplete from '@mui/material/Autocomplete';
 
-import { kindLabel, isSecretStore, type Credential } from 'src/hooks/credentials/useCredentials.ts';
+import {
+  isSecretStore,
+  credentialKind,
+  type Credential,
+} from 'src/hooks/credentials/useCredentials.ts';
 
 interface CredentialPickerProps {
   credentials: Credential[];
@@ -13,8 +17,8 @@ interface CredentialPickerProps {
 
 const describe = (credential: Credential) =>
   credential.variables.length > 0
-    ? `${kindLabel(credential.kind)}: ${credential.variables.join(', ')}`
-    : kindLabel(credential.kind);
+    ? `${credentialKind(credential)}: ${credential.variables.join(', ')}`
+    : credentialKind(credential);
 
 /** Chooses the credentials that a playbook gets. IDs that the user can't see stay as they are. */
 const CredentialPicker: React.FC<CredentialPickerProps> = ({ credentials, value, onChange }) => {
@@ -35,7 +39,7 @@ const CredentialPicker: React.FC<CredentialPickerProps> = ({ credentials, value,
       value={chosen}
       getOptionLabel={(credential) => credential.name}
       isOptionEqualToValue={(option, selected) => option.id === selected.id}
-      groupBy={(credential) => kindLabel(credential.kind)}
+      groupBy={(credential) => credentialKind(credential)}
       onChange={(_, selected) => onChange(selected.map(({ id }) => id))}
       renderOption={({ key, ...props }, credential) => (
         <li key={key} {...props}>

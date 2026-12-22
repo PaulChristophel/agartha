@@ -29,7 +29,7 @@ vi.mock('src/hooks/credentials/useCredentials.ts', () => ({
   useCredentials: () => ({
     data: [{ id: 3, name: 'DB password', kind: 'secret_variables', variables: ['db_pw'] }],
   }),
-  kindLabel: (kind: string) => kind,
+  credentialKind: ({ kind }: { kind: string }) => kind,
   isSecretStore: () => false,
 }));
 vi.mock('../run/PillarEditor.tsx', () => ({ default: () => null }));

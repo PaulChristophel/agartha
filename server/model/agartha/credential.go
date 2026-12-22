@@ -45,6 +45,11 @@ type Credential struct {
 	StoreID *uint `gorm:"index"`
 	// References tell where each part of the secret is in the store.
 	References map[string]string `gorm:"type:jsonb;serializer:json"`
+	// TypeID is the type of a custom credential.
+	TypeID *uint           `gorm:"index"`
+	Type   *CredentialType `gorm:"foreignKey:TypeID;references:ID;constraint:OnDelete:RESTRICT"`
+	// Inputs are the values of the fields of a custom credential that aren't secret.
+	Inputs map[string]string `gorm:"type:jsonb;serializer:json"`
 	// Secret is encrypted with the key from the configuration.
 	Secret    []byte    `gorm:"type:bytea;not null"`
 	UserID    uint      `gorm:"not null;index"`

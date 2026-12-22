@@ -16,6 +16,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Schedule | [Schedule](/schedules) | Runs with your own permissions |
 | Webhook | **After a push or tag in Git** in a schedule | |
 | Credential | [Credential](/credentials) | Never shown again once it is saved |
+| Credential type | Credential type on [Administration](/admin) | Fields, then variables, environment variables and files with `{{ field }}` templates |
 | Execution node | **Runner** | An ordinary Salt minion that has Ansible |
 | Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
 | Ad hoc command | **Run a command** on a device list | For minions, run Salt commands on the Run page instead |

@@ -49,7 +49,7 @@ func (s *Service) launchLookup(ctx context.Context, user model.AuthUser, lookup 
 		return launch{}, fmt.Errorf("credentials: %w", err)
 	}
 	if bundle.PrivateKey != "" || bundle.VaultPassword != "" || len(bundle.Login) > 0 {
-		return launch{}, errors.New("credentials: an inventory plugin only takes secret variables and tokens")
+		return launch{}, errors.New("credentials: an inventory plugin only takes secret variables, tokens and custom credentials")
 	}
 	signedIn, end, err := signIn(ctx)
 	if err != nil {
