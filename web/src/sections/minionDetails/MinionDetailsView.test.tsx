@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   caches: [] as { bank: string; psql_key: string; id: string }[],
   grains: {},
   pillar: {},
+  facts: null as null | { run_name: string; facts: Record<string, unknown>; facts_at: string },
 }));
 
 vi.mock('src/api/client.ts', () => ({ apiClient: { post: mocks.post } }));
@@ -31,6 +32,10 @@ vi.mock('src/hooks/saltCache/useCachePaginated.ts', () => ({
 vi.mock('src/hooks/saltMinion/useSaltMinionID.ts', () => ({
   default: () => ({ grains: mocks.grains, pillar: mocks.pillar, isLoading: false }),
 }));
+vi.mock('src/hooks/saltMinion/useAnsibleFacts.ts', () => ({
+  default: () => ({ data: mocks.facts, isLoading: false }),
+}));
+vi.mock('./AnsibleFactsView.tsx', () => ({ default: () => <div>ansible facts</div> }));
 vi.mock('./CodeView.tsx', () => ({
   default: ({ cacheID }: { cacheID: string }) => <div>cache row: {cacheID}</div>,
 }));
@@ -43,6 +48,44 @@ vi.mock('./ConformityDetailsView.tsx', () => ({ default: () => <div>conformity</
 describe('MinionDetailsView', () => {
   beforeEach(() => {
     mocks.caches = [];
+    mocks.facts = null;
+  });
+
+  const renderView = () =>
+    render(
+      <MemoryRouter initialEntries={['/minion/minion-1']}>
+        <Routes>
+          <Route path="/minion/:id" element={<MinionDetailsView />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+  it('shows Ansible facts right after grains and pillar when a playbook gathered some', async () => {
+    mocks.caches = [{ bank: 'other_cache', psql_key: 'minions/minion-1', id: 'other' }];
+    mocks.facts = {
+      run_name: 'Patch',
+      facts: { ansible_kernel: '6.12.0' },
+      facts_at: '2026-12-22T12:00:00Z',
+    };
+    renderView();
+
+    await screen.findByRole('tab', { name: 'other_cache' });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Grains',
+      'Pillar',
+      'Ansible facts',
+      'other_cache',
+      'HighState',
+    ]);
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Ansible facts' }));
+    expect(screen.getByText('ansible facts')).toBeInTheDocument();
+  });
+
+  it('leaves out the Ansible facts tab when there are no facts', async () => {
+    renderView();
+
+    await screen.findByRole('tab', { name: 'HighState' });
+    expect(screen.queryByRole('tab', { name: 'Ansible facts' })).not.toBeInTheDocument();
   });
 
   it('discovers migrated tabs, prefers migrated rows, and excludes neighboring minions', async () => {
