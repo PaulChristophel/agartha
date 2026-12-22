@@ -42,8 +42,8 @@ func FinishJob(ctx context.Context, database *gorm.DB, id uint64, status int, re
 	}
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
+	var entry model.AuditEntry
 	err := database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var entry model.AuditEntry
 		if err := tx.First(&entry, id).Error; err != nil {
 			return err
 		}
@@ -56,6 +56,9 @@ func FinishJob(ctx context.Context, database *gorm.DB, id uint64, status int, re
 		entry.Status = status
 		return tx.Save(&entry).Error
 	})
+	if err == nil {
+		forwardEntry(entry)
+	}
 	if err != nil {
 		logger.GetLogger().Error("Failed to complete an audit entry", zap.Uint64("entry", id), zap.Error(err))
 	}

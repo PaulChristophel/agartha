@@ -36,6 +36,7 @@ type Config struct {
 	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
 	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
+	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
 }
 
 func NewConfig() *Config {
@@ -192,6 +193,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.Credentials.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Forward.validate(); err != nil {
 		errs = append(errs, err)
 	}
 

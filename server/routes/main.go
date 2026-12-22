@@ -59,6 +59,7 @@ import (
 	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
+	"github.com/PaulChristophel/agartha/server/forward"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -82,6 +83,7 @@ var (
 	playbookOptions  config.PlaybookOptions
 	authMethods      []string
 	notifyOptions    config.NotificationOptions
+	forwardOptions   config.ForwardOptions
 	tokenOptions     config.APITokenOptions
 	credentialBox    *storedcredentials.Box
 	runService       *jobruns.Service
@@ -101,6 +103,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	playbookOptions = agarthaOptions.Playbooks
 	saltDBTables = agarthaOptions.DB.Tables
 	notifyOptions = agarthaOptions.Notifications
+	forwardOptions = agarthaOptions.Forward
 	tokenOptions = agarthaOptions.APITokens
 	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
 	credentialBox.Connect(secretstores.New(agarthaOptions.Credentials.StoreHosts))
@@ -166,6 +169,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		SameSite: http.SameSiteLaxMode,
 	})
 	router.Use(sessions.Sessions("agarthaAuthSession", store))
+	// Stops after the server, so that the last requests are forwarded too.
+	defer forward.Start(forwardOptions, logger.GetLogger()).Stop()
 	addServerRoutes(router)
 	addStaticRoutes(router, frontend)
 

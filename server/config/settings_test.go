@@ -37,3 +37,14 @@ func TestIsSecret(t *testing.T) {
 		require.Equal(t, secret, IsSecret(key), key)
 	}
 }
+
+func TestForwardOptions(t *testing.T) {
+	require.NoError(t, ForwardOptions{}.validate())
+	require.NoError(t, ForwardOptions{Stdout: true, URL: "https://logs.example.org/in", Authorization: "Bearer x", Syslog: "tcp://syslog.example.org:514"}.validate())
+	require.Error(t, ForwardOptions{URL: "logs.example.org"}.validate())
+	require.Error(t, ForwardOptions{Authorization: "Bearer x"}.validate())
+	require.Error(t, ForwardOptions{URL: "https://a.example.org", Authorization: "Bearer x\r\nX: y"}.validate())
+	require.Error(t, ForwardOptions{Syslog: "syslog.example.org:514"}.validate())
+	require.Error(t, ForwardOptions{Syslog: "udp://syslog.example.org"}.validate())
+	require.True(t, IsSecret("forward.authorization"))
+}

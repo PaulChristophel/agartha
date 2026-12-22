@@ -344,6 +344,16 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 - A username that belongs to a local account with a password can't use single sign-on. Clear the account's password in `auth_user` to switch it over.
 - `auth.single_logout` also ends the session at the sign-in service. With OpenID Connect, register `https://<host>/login` as the address to return to.
 
+### Administration
+
+Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
+
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Settings still change only in the configuration, so deployments managed with GitOps keep one source of truth.
+
+### Forwarding the audit log
+
+`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. The audit log in the database stays complete either way.
+
 ## Releases
 
 Git tags are the source of truth for Agartha release versions. Pull requests

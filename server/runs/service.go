@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/credentials"
+	"github.com/PaulChristophel/agartha/server/forward"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -388,6 +389,13 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
 		return false
 	}
+	if result.RowsAffected == 1 {
+		forward.Send("run", Finished{
+			ID: run.ID, Name: run.Name, State: run.State, Message: run.Message, UserID: run.UserID,
+			ScheduleID: run.ScheduleID, ParentID: run.ParentID, SavedJobID: run.SavedJobID, JID: run.JID,
+			Minions: len(run.Minions), Problems: len(run.Problems), Started: run.CreatedAt, Finished: now,
+		})
+	}
 	if result.RowsAffected == 1 && run.ScheduleID != nil {
 		s.pending.Go(func() { s.tell(run) })
 	}
@@ -398,6 +406,23 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 		s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
 	}
 	return result.RowsAffected == 1
+}
+
+// Finished is the result of a run as it is forwarded. It leaves out the output, which can hold secrets.
+type Finished struct {
+	ID         uint      `json:"id"`
+	Name       string    `json:"name"`
+	State      string    `json:"state"`
+	Message    string    `json:"message"`
+	UserID     uint      `json:"user_id"`
+	ScheduleID *uint     `json:"schedule_id"`
+	ParentID   *uint     `json:"rollout_id"`
+	SavedJobID *uint     `json:"saved_job_id"`
+	JID        string    `json:"jid"`
+	Minions    int       `json:"minions"`
+	Problems   int       `json:"problems"`
+	Started    time.Time `json:"started"`
+	Finished   time.Time `json:"finished"`
 }
 
 const maxNamedMinions = 20

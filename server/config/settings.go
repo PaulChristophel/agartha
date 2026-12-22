@@ -36,7 +36,7 @@ var Settings []Setting
 
 // secretKey matches settings whose values must not be shown: passwords, keys, tokens and the
 // notification channels, whose web addresses usually hold a token.
-var secretKey = regexp.MustCompile(`(^|[._])(password|secret|client_secret|key|delivery_key|token|channels)$`)
+var secretKey = regexp.MustCompile(`(^|[._])(password|secret|client_secret|key|delivery_key|token|channels|authorization)$`)
 
 // IsSecret tells whether a setting holds a secret.
 func IsSecret(key string) bool { return secretKey.MatchString(key) }
