@@ -18,6 +18,7 @@ export const queryKeys = {
     list: (params: object) => ['salt-minions', 'list', params] as const,
     byId: (id: string) => ['salt-minions', 'id', id] as const,
     byUUID: (id: string) => ['salt-minions', 'uuid', id] as const,
+    ansibleFacts: (id: string) => ['salt-minions', 'ansible-facts', id] as const,
   },
   saltCache: {
     all: () => ['salt-cache'] as const,

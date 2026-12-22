@@ -62,3 +62,24 @@ func TestDeviceInventory(t *testing.T) {
 	require.Zero(t, deviceInventory(model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnMinions, TgtType: model.TargetInventory, Tgt: "3"}}))
 	require.Zero(t, deviceInventory(model.JobRun{}))
 }
+
+func TestFactsOfMinion(t *testing.T) {
+	facts := map[string]map[string]any{
+		"localhost": {"ansible_architecture": "x86_64"},
+		"pi1":       {"ansible_architecture": "aarch64"},
+	}
+	for place, want := range map[string]map[string]any{
+		model.OnMinions: facts["localhost"],
+		"":              facts["localhost"],
+		model.OnMaster:  nil,
+		model.OnRunner:  nil,
+	} {
+		run := model.JobRun{Playbook: &model.PlaybookJob{Place: place}}
+		require.Equal(t, want, factsOfMinion(run, facts), place)
+	}
+	// A run that went to the master after all, and other jobs, don't belong to a minion.
+	require.Nil(t, factsOfMinion(model.JobRun{OnMaster: true, Playbook: &model.PlaybookJob{Place: model.OnMinions}}, facts))
+	require.Nil(t, factsOfMinion(model.JobRun{}, facts))
+	// Without gather_facts, there is nothing to keep.
+	require.Nil(t, factsOfMinion(model.JobRun{Playbook: &model.PlaybookJob{Place: model.OnMinions}}, nil))
+}
