@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.58.0](https://github.com/PaulChristophel/agartha/compare/v0.57.0...v0.58.0) (2026-12-22)
+
+
+### Features
+
+* add dashboard cards for approvals, failures, schedules and quiet minions ([63d2415](https://github.com/PaulChristophel/agartha/commit/63d241576b7b0cfd6a76345f6fa4286a2a86cce9))
+* add dashboard cards for devices in trouble and sync problems ([138fa9d](https://github.com/PaulChristophel/agartha/commit/138fa9d3080bfaead4d74fa76f0fa7c881f89c9f))
+* add dashboard cards for recent activity and expiring tokens ([1e5a3c9](https://github.com/PaulChristophel/agartha/commit/1e5a3c91e8cf5396f6dfb1edd8e181ab158ddd72))
+* dashboard cards and an arrangeable dashboard ([14f22b6](https://github.com/PaulChristophel/agartha/commit/14f22b62907c7e455ce330d6287508bef13a360b))
+* let superusers change some settings on the administration page ([cb1e988](https://github.com/PaulChristophel/agartha/commit/cb1e98817a87b22305374a0a2375382d319955fa))
+* let superusers change some settings on the administration page ([ebb9eb2](https://github.com/PaulChristophel/agartha/commit/ebb9eb2784bcc9abe222864106dd59c5081d3441))
+* let users arrange the dashboard ([6d270b6](https://github.com/PaulChristophel/agartha/commit/6d270b69e38cd72ca348c246e1b4fc8bfff8241e))
+* show Ansible facts on the minion detail page ([a8a427e](https://github.com/PaulChristophel/agartha/commit/a8a427e7de59f7a9a95b2c80fe6c1eb8d1b46cf3))
+* show Ansible facts on the minion detail page ([cdc8220](https://github.com/PaulChristophel/agartha/commit/cdc822093132ec1176fa20c00d55f5e8bdc46192))
+
 ## [0.57.0](https://github.com/PaulChristophel/agartha/compare/v0.56.0...v0.57.0) (2026-12-22)
 
 
