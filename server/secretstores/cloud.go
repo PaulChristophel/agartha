@@ -279,7 +279,7 @@ func (c *Client) openAzure(ctx context.Context, settings Settings, secret string
 		if reason == "" {
 			reason = fmt.Sprintf("status %d", response.StatusCode)
 		}
-		return nil, fmt.Errorf("Azure refused the service principal: %s", strings.TrimSuffix(reason, "."))
+		return nil, fmt.Errorf("the sign-in to Azure failed: %s", strings.TrimSuffix(reason, "."))
 	}
 	store := &azureStore{client: c.http, address: address, header: http.Header{}, read: map[string]string{}}
 	store.header.Set("Authorization", "Bearer "+answer.Token)

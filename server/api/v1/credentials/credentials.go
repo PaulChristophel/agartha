@@ -470,7 +470,8 @@ func (h handler) place(c *gin.Context, credential *model.Credential, input *Inpu
 		fail(c, "load", err)
 		return false
 	}
-	names, problem := []string{}, ""
+	var names []string
+	var problem string
 	if input.Kind == model.CredentialCustom {
 		names, problem = store.TypeNames(*credential.Type), store.CheckTypeReferences(*credential.Type, usable[0].Kind, credential.Inputs, input.References)
 	} else {
