@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.59.1](https://github.com/PaulChristophel/agartha/compare/v0.59.0...v0.59.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep Ansible facts from playbooks run from the Salt master ([3b3ce81](https://github.com/PaulChristophel/agartha/commit/3b3ce81d3603f58be2d570e7510d10deb24121a7))
+* keep Ansible facts from playbooks run from the Salt master ([dcee13b](https://github.com/PaulChristophel/agartha/commit/dcee13b2e6954fa6f5ae14d970e3f25a60c9a07c))
+
 ## [0.59.0](https://github.com/PaulChristophel/agartha/compare/v0.58.0...v0.59.0) (2026-12-22)
 
 
