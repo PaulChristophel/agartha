@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.55.1](https://github.com/PaulChristophel/agartha/compare/v0.55.0...v0.55.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* stop the dashboard from showing "Missing auth token" ([36fecea](https://github.com/PaulChristophel/agartha/commit/36feceacb510d02af324b0d62a0961942e31ed05))
+* stop the dashboard from showing "Missing auth token" ([5c951e3](https://github.com/PaulChristophel/agartha/commit/5c951e3dd9ee02c9827f4b0599d6a7697cf7d1fb))
+
 ## [0.55.0](https://github.com/PaulChristophel/agartha/compare/v0.54.0...v0.55.0) (2026-12-22)
 
 
