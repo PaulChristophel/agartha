@@ -18,6 +18,7 @@ import { usePreferences } from 'src/api/preferences.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import { isTargetLost } from './longTarget.ts';
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
@@ -77,6 +78,7 @@ const FormattedView: React.FC<{
 }> = ({ onRun, onSave }) => {
   const preferences = usePreferences();
   const [form, setForm] = useState(() => readForm(preferences));
+  const [targetLost] = useState(isTargetLost);
   const [scheduled, setScheduled] = useState(false);
   const [schedule, setSchedule] = useState<Schedule>({
     name: '',
@@ -179,6 +181,12 @@ const FormattedView: React.FC<{
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      {targetLost && !form.tgt && (
+        <Alert severity="warning">
+          The list of minions was too long for this address, and only the browser tab where it was
+          chosen knows it. Choose the minions again.
+        </Alert>
+      )}
       <Grid container spacing={2} sx={{ alignItems: 'center' }}>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField
