@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
+
+// functionInList matches the functions of a comma-separated list. Salt stores the functions of a
+// command that ran several at once as a single value, such as {state.sls,cmd.run}, which stays whole.
+var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 
 // GetSaltReturns func get all SaltReturns
 //
@@ -175,7 +180,7 @@ func GetSaltReturns(c *gin.Context) {
 		}
 	}
 	if fun != "" {
-		funs := strings.Split(fun, ",")
+		funs := functionInList.FindAllString(fun, -1)
 		orConditions := make([]string, 0, len(funs))
 		args := make([]any, 0, len(funs))
 

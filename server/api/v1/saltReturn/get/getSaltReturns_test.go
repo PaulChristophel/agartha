@@ -199,6 +199,18 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 	}
 }
 
+func TestFunctionsOfOneCommandStayTogether(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "salt_returns" WHERE \(fun = \$1 OR fun = \$2 OR fun LIKE \$3\) AND alter_time >= \$4`).
+		WithArgs("test.ping", "{state.sls,cmd.run}", "{state.apply,test.ping}%", sqlmock.AnyArg()).
+		WillReturnError(errors.New("stop here"))
+
+	query := url.Values{"fun": {"test.ping,{state.sls,cmd.run},{state.apply,test.ping}*"}}
+	serveSaltReturnRequest("/salt_return?" + query.Encode())
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBuildReturnQueryClause(t *testing.T) {
 	tests := []struct {
 		name          string
