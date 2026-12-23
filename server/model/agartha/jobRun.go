@@ -17,12 +17,17 @@ const (
 // JobRun is a job that Agartha started itself: for a schedule, or a playbook for a user.
 type JobRun struct {
 	ID         uint         `gorm:"primaryKey;autoIncrement:true"`
-	UserID     uint         `gorm:"not null;index"`
+	UserID     uint         `gorm:"not null;index;uniqueIndex:idx_job_runs_request,priority:1"`
 	User       AuthUser     `gorm:"foreignKey:UserID;references:ID"`
 	ScheduleID *uint        `gorm:"index"`
 	Schedule   *JobSchedule `gorm:"foreignKey:ScheduleID;references:ID;constraint:OnDelete:SET NULL"`
 	Name       string       `gorm:"type:varchar(255);not null"`
 	State      string       `gorm:"type:varchar(16);not null;index"`
+	// RequestKey is the Idempotency-Key of the request that started the run, if it had one. Another
+	// request of the user with the same key gets this run instead of a new one.
+	RequestKey *string `gorm:"type:varchar(255);uniqueIndex:idx_job_runs_request,priority:2"`
+	// RequestHash tells whether another request with the key asks for the same.
+	RequestHash string `gorm:"type:varchar(64);not null;default:''"`
 	// JID is empty until Salt started the job, and for commands that Salt only runs while the
 	// request is open.
 	JID string `gorm:"column:jid;type:varchar(20);not null;default:''"`

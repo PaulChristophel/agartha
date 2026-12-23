@@ -257,7 +257,7 @@ func NeedsMaster(steps []model.RunStep) bool {
 
 // StartRollout stores a rollout. The service then runs its steps as their conditions are met. It signs in to
 // Salt as the user for each, because the rollout can take longer than a browser session.
-func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep) (model.JobRun, error) {
+func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep, request *Request) (model.JobRun, error) {
 	limit := slack
 	for _, step := range steps {
 		limit += time.Duration(step.Wait+step.TimeLimit) * time.Minute
@@ -266,7 +266,7 @@ func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job mod
 		UserID: user.ID, SavedJobID: &job.ID, Name: job.Name, State: model.RunRunning, Steps: steps,
 		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: time.Now().Add(limit),
 	}
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
+	if err := s.create(ctx, &run, request); err != nil {
 		return run, fmt.Errorf("store the rollout: %w", err)
 	}
 	s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })

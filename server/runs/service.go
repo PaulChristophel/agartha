@@ -20,6 +20,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 	"github.com/PaulChristophel/agartha/server/saltlogin"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -118,12 +119,35 @@ type Job struct {
 	Playbook *model.PlaybookJob
 	// SavedJobID is the saved job that this came from, if any.
 	SavedJobID *uint
+	// Request is set if the job must start only once, however often the request is sent.
+	Request *Request
 	// Test is set instead of the others to find out whether a runner reaches its devices.
 	Test *DeviceTest
 	// Lookup is set instead of the others to run an inventory plugin on a runner.
 	Lookup *Lookup
 	// AdHoc is set instead of the others to run one module on devices.
 	AdHoc *AdHoc
+}
+
+// Request identifies a request that may be sent again, such as after a timeout.
+type Request struct {
+	Key  string
+	Hash string
+}
+
+// ErrRepeated tells that another request with the same key was faster.
+var ErrRepeated = errors.New("a request with this key started a run already")
+
+// create stores a new run.
+func (s *Service) create(ctx context.Context, run *model.JobRun, request *Request) error {
+	if request != nil {
+		run.RequestKey, run.RequestHash = &request.Key, request.Hash
+	}
+	err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(run).Error
+	if exists, ok := errors.AsType[*pgconn.PgError](err); ok && exists.ConstraintName == "idx_job_runs_request" {
+		return ErrRepeated
+	}
+	return err
 }
 
 // direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
@@ -148,7 +172,7 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	if job.AdHoc != nil {
 		run.AdHoc = &job.AdHoc.Command
 	}
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
+	if err := s.create(ctx, &run, job.Request); err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
 	signIn, start := s.signInAs(user), ByToken
