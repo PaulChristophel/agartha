@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -25,6 +27,7 @@ import (
 
 const (
 	maxTokens  = 50
+	maxJobs    = 100
 	prefixSize = 8
 )
 
@@ -37,6 +40,10 @@ type Token struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	ExpiresAt  *time.Time `json:"expires_at"`
+	// Access is run for a token that starts and follows jobs, or read for one that only reads.
+	Access string `json:"access" example:"run" enums:"run,read"`
+	// SavedJobIDs are the only saved jobs that the token can start and follow, if there are any.
+	SavedJobIDs []uint `json:"saved_job_ids"`
 }
 
 // Created is a new token with its secret.
@@ -51,6 +58,11 @@ type Input struct {
 	Name string `json:"name" example:"Deploy pipeline"`
 	// Days until the token expires, or 0 for a token that doesn't expire, if the server allows that.
 	Days int `json:"days" example:"90"`
+	// Access is run, which is the default, to start and follow jobs, or read to read minions, returns,
+	// conformity, jobs, runs, saved jobs and schedules.
+	Access string `json:"access" example:"run" enums:"run,read"`
+	// SavedJobIDs limits a token with the access run to these saved jobs.
+	SavedJobIDs []uint `json:"saved_job_ids"`
 }
 
 // Limits tell how long new tokens may last.
@@ -133,7 +145,7 @@ func (h handler) list(c *gin.Context) {
 // create makes an API token.
 //
 //	@Summary		Create an API token.
-//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. The answer holds the token, which can't be shown again.
+//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. It can be limited to chosen saved jobs, or to reading. The answer holds the token, which can't be shown again.
 //	@Tags			Tokens
 //	@Accept			json
 //	@Produce		json
@@ -167,7 +179,42 @@ func (h handler) create(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, fmt.Sprintf("A token lasts between 1 and %d days, or 0 for no end.", config.MaxAPITokenDays))
 		return
 	}
-	audit.From(c).Describe("%s", input.Name)
+	if input.Access == "" {
+		input.Access = model.TokenRuns
+	}
+	slices.Sort(input.SavedJobIDs)
+	input.SavedJobIDs = slices.Compact(input.SavedJobIDs)
+	switch {
+	case input.Access != model.TokenRuns && input.Access != model.TokenReads:
+		httputil.NewError(c, http.StatusBadRequest, "The access is run or read.")
+		return
+	case input.Access == model.TokenReads && len(input.SavedJobIDs) > 0:
+		httputil.NewError(c, http.StatusBadRequest, "Only tokens that run jobs can be limited to saved jobs.")
+		return
+	case len(input.SavedJobIDs) > maxJobs:
+		httputil.NewError(c, http.StatusBadRequest, "A token can be limited to at most 100 saved jobs.")
+		return
+	}
+	switch {
+	case input.Access == model.TokenReads:
+		audit.From(c).Describe("%s, only reads", input.Name)
+	case len(input.SavedJobIDs) > 0:
+		audit.From(c).Describe("%s, only saved jobs %s", input.Name, strings.Trim(fmt.Sprint(input.SavedJobIDs), "[]"))
+	default:
+		audit.From(c).Describe("%s", input.Name)
+	}
+	if len(input.SavedJobIDs) > 0 {
+		var visible int64
+		if err := h.database.WithContext(c.Request.Context()).Model(&model.JobTemplate{}).
+			Where(teams.Visible(model.SharedJob, user.ID)).Where("id IN ?", input.SavedJobIDs).Count(&visible).Error; err != nil {
+			fail(c, "create", err)
+			return
+		}
+		if visible != int64(len(input.SavedJobIDs)) {
+			httputil.NewError(c, http.StatusBadRequest, "One of the saved jobs doesn't exist.")
+			return
+		}
+	}
 	var count int64
 	if err := h.database.WithContext(c.Request.Context()).Model(&model.APIToken{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil {
 		fail(c, "create", err)
@@ -186,6 +233,7 @@ func (h handler) create(c *gin.Context) {
 	token := model.APIToken{
 		UserID: user.ID, User: user, Name: input.Name, Prefix: secret[:len(middleware.APITokenPrefix)+prefixSize],
 		Hash: middleware.HashAPIToken(secret), CreatedAt: time.Now(),
+		Access: input.Access, SavedJobIDs: input.SavedJobIDs,
 	}
 	if input.Days > 0 {
 		expires := token.CreatedAt.AddDate(0, 0, input.Days)
@@ -246,6 +294,7 @@ func toToken(token model.APIToken) Token {
 	return Token{
 		ID: token.ID, Name: token.Name, Prefix: token.Prefix, Owner: token.User.Username,
 		CreatedAt: token.CreatedAt, LastUsedAt: token.LastUsedAt, ExpiresAt: token.ExpiresAt,
+		Access: token.Access, SavedJobIDs: append([]uint{}, token.SavedJobIDs...),
 	}
 }
 

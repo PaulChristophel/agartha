@@ -297,7 +297,9 @@ curl -X POST https://agartha.example.com/api/v1/runs \
 curl https://agartha.example.com/api/v1/runs/<id> -H "Authorization: Bearer $AGARTHA_TOKEN"
 ```
 
-- Tokens can only list saved jobs and schedules, start them, and follow runs and jobs. Every other request is refused.
+- A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
+- A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, jobs, runs, saved jobs and schedules, as far as its owner may see them.
+- Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.
 - Revoking a token, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.

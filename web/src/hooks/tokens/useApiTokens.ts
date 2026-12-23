@@ -11,6 +11,10 @@ export interface ApiToken {
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
+  /** Whether it runs jobs or only reads. */
+  access: 'run' | 'read';
+  /** The only saved jobs that it can run, if there are any. */
+  saved_job_ids: number[];
   /** Set when the list arrives, since pages must not read the clock while they render. */
   expired?: boolean;
   /** Also set then: whether it expires within a week. */
