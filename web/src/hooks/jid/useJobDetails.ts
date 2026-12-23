@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
+
+import { jobOutputQuery } from './useJobOutput.ts';
 
 export interface JobReturn {
   id: string;
@@ -10,8 +12,8 @@ export interface JobReturn {
   fun: string;
   success: boolean;
   alter_time: string | null;
+  /** Only there if it is the only return of the job. useJobOutput loads the others. */
   return: unknown;
-  full_ret: unknown;
 }
 
 export interface JobDetails {
@@ -41,6 +43,7 @@ function intervalFor(recent: boolean, job?: JobDetails): number | false {
 
 /** Salt records jobs that run on the master when they finish, so those are waited for longer. */
 export default function useJobDetails(jid: string, submittedAt?: number, onMaster = false) {
+  const client = useQueryClient();
   const [recent, setRecent] = useState(true);
   useEffect(() => {
     setRecent(true);
@@ -52,9 +55,15 @@ export default function useJobDetails(jid: string, submittedAt?: number, onMaste
     queryKey: queryKeys.jobs.detail(jid),
     queryFn: async ({ signal }) => {
       const response = await apiClient.get<JobDetails>(`/api/v1/jobs/${encodeURIComponent(jid)}`, {
+        params: { load_output: false },
         signal,
       });
-      return response.data;
+      const job = response.data;
+      // Playbooks on the master or a runner have one return, which tells what they are and did.
+      if (job.returns?.length !== 1) return job;
+      const [row] = job.returns;
+      const output = await client.fetchQuery(jobOutputQuery(jid, row, 'return'));
+      return { ...job, returns: [{ ...row, return: output }] };
     },
     enabled: Boolean(jid),
     staleTime: 5_000,

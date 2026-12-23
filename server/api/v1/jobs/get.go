@@ -3,6 +3,7 @@ package jobs
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
@@ -44,6 +45,7 @@ type handler struct {
 // @Tags Jobs
 // @Produce json
 // @Param jid path string true "Stored job identifier"
+// @Param load_output query bool false "Load the return and full_ret fields of the returns. This defaults to true; false leaves them null, which keeps jobs of many minions small"
 // @Success 200 {object} Detail
 // @Failure 401 {object} httputil.HTTPError401
 // @Failure 403 {object} httputil.HTTPError403
@@ -65,7 +67,11 @@ func (h handler) getJob(c *gin.Context) {
 		return
 	}
 	returns := make([]model.SaltReturn, 0)
-	if err := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id")).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
+	returnsQuery := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id"))
+	if loadOutput, err := strconv.ParseBool(c.Query("load_output")); err == nil && !loadOutput {
+		returnsQuery = returnsQuery.Select("fun", "jid", "id", "success", "alter_time")
+	}
+	if err := returnsQuery.Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
 		h.fail(c, err)
 		return
 	}

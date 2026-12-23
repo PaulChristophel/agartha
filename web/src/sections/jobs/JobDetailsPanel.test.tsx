@@ -19,13 +19,13 @@ afterEach(() => {
 
 it('keeps unknown counts distinct, filters returns locally, and preserves results on refresh errors', async () => {
   const user = userEvent.setup();
-  api.get.mockResolvedValue({
+  const job = {
     data: {
       jid: 'job-1',
       load: { fun: 'test.ping' },
       returns: [
-        { id: 'alpha', success: true, alter_time: null, return: true, full_ret: {} },
-        { id: 'beta', success: false, alter_time: null, return: 'failed', full_ret: {} },
+        { id: 'alpha', success: true, alter_time: null, return: null, full_ret: null },
+        { id: 'beta', success: false, alter_time: null, return: null, full_ret: null },
       ],
       targeted_count: null,
       pending_count: null,
@@ -35,8 +35,14 @@ it('keeps unknown counts distinct, filters returns locally, and preserves result
       started_at: null,
       last_return_at: null,
     },
+  };
+  let offline = true;
+  api.get.mockImplementation(async (url: string) => {
+    if (!url.startsWith('/api/v1/salt_return/')) return job;
+    if (offline) throw new Error('offline');
+    return { data: { return: 'failed', full_ret: null } };
   });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
@@ -50,9 +56,19 @@ it('keeps unknown counts distinct, filters returns locally, and preserves result
   await user.type(screen.getByLabelText('Search minion ID'), 'beta');
   expect(screen.queryByText('alpha')).not.toBeInTheDocument();
   expect(screen.getByText('beta')).toBeInTheDocument();
-  await user.click(screen.getByText('Return', { exact: true }));
-  expect(await screen.findByText('failed')).toBeInTheDocument();
+  // Only the output that is opened is loaded.
   expect(api.get).toHaveBeenCalledTimes(1);
+  expect(api.get.mock.calls[0][1]).toMatchObject({ params: { load_output: false } });
+  await user.click(screen.getByText('Return', { exact: true }));
+  expect(await screen.findByText(/Couldn’t load the output/)).toBeInTheDocument();
+  offline = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('failed')).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledTimes(3);
+  expect(api.get.mock.calls[2][0]).toBe('/api/v1/salt_return/job-1/beta');
+  expect(api.get.mock.calls[2][1]).toMatchObject({
+    params: { load_return: true, load_full_ret: false },
+  });
   api.get.mockRejectedValue(new Error('offline'));
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(
