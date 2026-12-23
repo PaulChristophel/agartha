@@ -8,6 +8,7 @@ import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import Checkbox from '@mui/material/Checkbox';
 import TableCell from '@mui/material/TableCell';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -51,6 +52,8 @@ interface MinionsTableProps {
 
 const countMinions = (count: number) => (count === 1 ? '1 minion' : `${count} minions`);
 
+const DELETES_AT_ONCE = 10;
+
 const MinionsTable: React.FC<MinionsTableProps> = ({
   minions,
   loadAll,
@@ -70,6 +73,8 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   // Holds the rows themselves, so that exactly the minions that were confirmed are deleted.
   const [confirming, setConfirming] = useState<Target[] | null>(null);
+  /** Typing how many there are shows that someone looked, if the minions weren't ticked one by one. */
+  const [typedCount, setTypedCount] = useState('');
   const [notice, setNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -192,9 +197,15 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
       return;
     }
 
-    const results = await Promise.allSettled(
-      targets.map((row) => axios.delete(`/api/v1/salt_cache/uuid/${row.id}`))
-    );
+    const results: PromiseSettledResult<unknown>[] = [];
+    for (let start = 0; start < targets.length; start += DELETES_AT_ONCE) {
+      const some = targets.slice(start, start + DELETES_AT_ONCE);
+      results.push(
+        ...(await Promise.allSettled(
+          some.map((row) => axios.delete(`/api/v1/salt_cache/uuid/${row.id}`))
+        ))
+      );
+    }
     const failures = results.flatMap((result, index) =>
       result.status === 'rejected'
         ? [`${targets[index].minion_id} (${errorMessage(result.reason)})`]
@@ -308,12 +319,15 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
                   </IconButton>
                 </span>
               </Tooltip>
-              <Tooltip title={inBulk ? 'To delete minions, tick them one by one' : 'Delete'}>
+              <Tooltip title="Delete">
                 <span>
                   <IconButton
                     aria-label="delete"
-                    onClick={() => setConfirming(selectedRows)}
-                    disabled={nothingSelected || inBulk || deleting}
+                    onClick={() => {
+                      setTypedCount('');
+                      setConfirming(selectedRows);
+                    }}
+                    disabled={nothingSelected || deleting}
                   >
                     <DeleteIcon />
                   </IconButton>
@@ -356,7 +370,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
           title={`Delete ${countMinions(confirming.length)}?`}
           action="Delete"
           color="error"
-          disabled={deleting}
+          disabled={deleting || (inBulk && typedCount.trim() !== String(confirming.length))}
           onClose={() => setConfirming(null)}
           onConfirm={() => void handleDelete(confirming)}
         >
@@ -364,7 +378,18 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
             This deletes their Salt keys and cached data. It can’t be undone. A minion that still
             runs has to be accepted again.
           </Typography>
-          <NameList names={confirming.map((row) => row.minion_id)} />
+          <NameList names={confirming.map((row) => row.minion_id)} all={inBulk} />
+          {inBulk && (
+            <TextField
+              fullWidth
+              size="small"
+              autoComplete="off"
+              value={typedCount}
+              onChange={(event) => setTypedCount(event.target.value)}
+              label={`Type ${confirming.length} to delete all of them`}
+              sx={{ mt: 2 }}
+            />
+          )}
         </ConfirmDialog>
       )}
     </Box>

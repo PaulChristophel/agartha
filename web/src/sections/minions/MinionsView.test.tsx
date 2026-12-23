@@ -171,7 +171,6 @@ describe('MinionsView', () => {
     const router = show('/minions?minion_id=web&grain_keys=os');
     await screen.findByText('web1');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
-    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
     answer = () => Promise.resolve({ data: { results: all, paging: { num_pages: 1, count: 3 } } });
     await userEvent.click(screen.getByRole('button', { name: 'Select all 60 that match' }));
     expect(await screen.findByText('3 minions selected, on all pages.')).toBeInTheDocument();
@@ -181,7 +180,16 @@ describe('MinionsView', () => {
     // A single one can still be left out.
     await userEvent.click(screen.getAllByRole('checkbox')[1]);
     expect(screen.getByText('2 minions selected, on all pages.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+
+    // Deleting them takes more than a click.
+    await userEvent.click(screen.getByRole('button', { name: 'delete' }));
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Type 2 to delete all of them'), '2');
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.deleteKeys).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
     await userEvent.click(screen.getByRole('button', { name: 'run' }));
     expect(router.state.location.search).toBe('?tgt=web2%2Cweb3&tgt_type=list');
   });
