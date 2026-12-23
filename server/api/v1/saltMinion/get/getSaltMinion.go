@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/dto"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
@@ -100,6 +101,12 @@ func GetSaltMinion(c *gin.Context) {
 	}
 	if jsonpathPillar != "" {
 		boolPillarValue = false
+	}
+
+	// Filters would tell the values too.
+	if (boolPillarValue || jsonpathPillar != "" || jsonpathPillarFilter != "") && !middleware.ReadsPillar(c) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can't read pillar.")
+		return
 	}
 
 	if perPage > 1000 {

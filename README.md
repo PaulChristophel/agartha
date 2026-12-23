@@ -304,7 +304,7 @@ To follow a run instead, `GET /api/v1/runs/<id>/stream` sends it as a server-sen
 To repeat a request safely after a timeout, send a header such as `Idempotency-Key: deploy-4711` with the POST. The same request with the same key returns the run that it started before instead of starting another.
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
-- A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them.
+- A token that only reads can't start anything. It gets minions with their grains, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them. It only gets the pillar of minions if **Include pillar** was ticked, because pillar often holds secrets. Returns can still show pillar if a job printed it, such as `pillar.items`. Tokens from version 0.63.0 can't read pillar anymore; create a new one if a script needs it.
 - Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.

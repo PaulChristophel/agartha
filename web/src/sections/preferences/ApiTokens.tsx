@@ -7,6 +7,7 @@ import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Switch from '@mui/material/Switch';
+import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -71,7 +72,7 @@ const USES: [Use, string][] = [
 
 /** Shows a new token once, with how to use it. */
 const NewToken: React.FC<{ token: ApiToken & { token: string }; onClose: () => void }> = ({
-  token: { token, access, saved_job_ids: jobs },
+  token: { token, access, pillar, saved_job_ids: jobs },
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -84,7 +85,7 @@ const NewToken: React.FC<{ token: ApiToken & { token: string }; onClose: () => v
           <Alert severity="warning">
             Copy it now: it can’t be shown again. Anyone with it can{' '}
             {access === 'read'
-              ? 'read what you can, such as grains, pillar and returns'
+              ? `read what you can, such as grains, ${pillar ? 'pillar and ' : ''}returns and jobs`
               : `run ${jobs.length > 0 ? 'the chosen' : 'your'} saved jobs with your Salt permissions`}
             , so keep it like a password.
           </Alert>
@@ -150,10 +151,11 @@ const ApiTokens: React.FC = () => {
     Number.isInteger(customValue) && customValue >= 1 && customValue <= (limits.max_days || 3650);
   const [use, setUse] = useState<Use>('run');
   const [jobs, setJobs] = useState<number[]>([]);
+  const [pillar, setPillar] = useState(false);
   const { data: savedJobs = [] } = useSavedJobs();
   const jobName = (id: number) => savedJobs.find((job) => job.id === id)?.name ?? `Job ${id}`;
   const describeUse = (token: ApiToken) => {
-    if (token.access === 'read') return 'Only read';
+    if (token.access === 'read') return token.pillar ? 'Only read, with pillar' : 'Only read';
     return token.saved_job_ids.length > 0
       ? `Run ${token.saved_job_ids.map(jobName).join(', ')}`
       : 'Run and follow jobs';
@@ -171,12 +173,14 @@ const ApiTokens: React.FC = () => {
           days: custom ? customValue : days,
           access: use === 'read' ? 'read' : 'run',
           saved_job_ids: use === 'jobs' ? jobs : [],
+          pillar: use === 'read' && pillar,
         })
       ).data,
     onSuccess: (token) => {
       setCreated(token);
       setName('');
       setJobs([]);
+      setPillar(false);
       void refresh();
     },
   });
@@ -193,8 +197,8 @@ const ApiTokens: React.FC = () => {
       <Typography variant="h6">API tokens</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Scripts, such as deployment pipelines, can use a token to run saved jobs and schedules and
-        follow the results, or only to read minions, returns, conformity and jobs. They have your
-        Salt permissions at that time. Tokens can do nothing else.
+        follow the results, or only to read minions, returns, conformity and jobs. Returns can hold
+        secrets too. They have your Salt permissions at that time. Tokens can do nothing else.
       </Typography>
       <Stack
         direction="row"
@@ -270,6 +274,14 @@ const ApiTokens: React.FC = () => {
               </li>
             )}
             renderInput={(input) => <TextField {...input} label="Saved jobs" />}
+          />
+        )}
+        {use === 'read' && (
+          <FormControlLabel
+            control={
+              <Checkbox checked={pillar} onChange={(event) => setPillar(event.target.checked)} />
+            }
+            label="Include pillar, which often holds secrets"
           />
         )}
         <Button

@@ -18,7 +18,7 @@ import (
 // GetSaltMinion func one saltMinion by the item's UUID
 //
 //	@Summary		Get one salt_minion item by UUID
-//	@Description	Get one salt_minion item by UUID
+//	@Description	Get one salt_minion item by UUID. API tokens without the right to read pillar get it as null.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -50,7 +50,7 @@ func GetSaltMinionUUID(c *gin.Context) {
 	}
 
 	// Find the saltMinion with the given UUID
-	if err := db.Scopes(saltaccess.From(c).Minions("minion_id")).Where("id = ?", uuid).Find(&saltMinion).Error; err != nil {
+	if err := withoutPillar(c, db.Scopes(saltaccess.From(c).Minions("minion_id"))).Where("id = ?", uuid).Find(&saltMinion).Error; err != nil {
 		log.Error("Failed to fetch salt minion data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt minion data.")
 		return

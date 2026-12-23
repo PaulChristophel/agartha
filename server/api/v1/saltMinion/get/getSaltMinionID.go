@@ -8,16 +8,26 @@ import (
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
+
+// withoutPillar leaves the pillar out for API tokens that can't read it.
+func withoutPillar(c *gin.Context, query *gorm.DB) *gorm.DB {
+	if middleware.ReadsPillar(c) {
+		return query
+	}
+	return query.Omit("pillar")
+}
 
 // GetSaltMinion func one saltCache by SaltMinion
 //
 //	@Summary		Get one salt_minion item by minion_id.
-//	@Description	Get one salt_minion item by minion_id.
+//	@Description	Get one salt_minion item by minion_id. API tokens without the right to read pillar get it as null.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -44,7 +54,7 @@ func GetSaltMinionID(c *gin.Context) {
 	}
 
 	// Find the saltCache with the given minionID
-	if err := db.Scopes(saltaccess.From(c).Minions("minion_id")).Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
+	if err := withoutPillar(c, db.Scopes(saltaccess.From(c).Minions("minion_id"))).Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
 		log.Error("Failed to fetch salt minion data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt minion data.")
 		return

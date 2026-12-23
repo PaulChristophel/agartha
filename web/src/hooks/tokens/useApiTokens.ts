@@ -15,6 +15,8 @@ export interface ApiToken {
   access: 'run' | 'read';
   /** The only saved jobs that it can run, if there are any. */
   saved_job_ids: number[];
+  /** Whether a token that reads can also read pillar. */
+  pillar: boolean;
   /** Set when the list arrives, since pages must not read the clock while they render. */
   expired?: boolean;
   /** Also set then: whether it expires within a week. */

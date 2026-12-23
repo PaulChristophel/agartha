@@ -7,6 +7,7 @@ import (
 	get "github.com/PaulChristophel/agartha/server/api/v1/saltMinion/get"
 	post "github.com/PaulChristophel/agartha/server/api/v1/saltMinion/post"
 
+	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,7 +25,7 @@ func AddRoutes(rg *gin.RouterGroup) {
 	grp.GET("", get.GetSaltMinion)
 	grp.GET("/uuid/:uuid", get.GetSaltMinionUUID)
 	grp.GET("/grains_keys", get.ListSaltMinionGrainsKeys)
-	grp.GET("/pillar_keys", get.ListSaltMinionPillarKeys)
+	grp.GET("/pillar_keys", middleware.RequirePillar, get.ListSaltMinionPillarKeys)
 	grp.GET("/keys/refresh", get.RefreshKeys)
 	grp.GET("/targets/count", get.CountTargets)
 	grp.GET("/:minion_id", get.GetSaltMinionID)

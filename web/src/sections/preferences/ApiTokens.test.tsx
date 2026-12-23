@@ -61,6 +61,7 @@ it('takes another number of days, but no more than the limit', async () => {
     days: 45,
     access: 'run',
     saved_job_ids: [],
+    pillar: false,
   });
 });
 
@@ -85,6 +86,24 @@ it('limits a token to chosen jobs', async () => {
     days: 30,
     access: 'run',
     saved_job_ids: [5],
+    pillar: false,
   });
   expect(await screen.findByText(/run the chosen saved jobs/)).toBeInTheDocument();
+});
+
+it('reads pillar only when that is ticked', async () => {
+  show({ max_days: 60, default_days: 30 });
+  await waitFor(() => expect(lifetime()).toHaveTextContent('30 days'));
+  await userEvent.type(screen.getByLabelText('Name'), 'Monitoring');
+  expect(screen.queryByRole('checkbox', { name: /Include pillar/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('combobox', { name: 'Can' }));
+  await userEvent.click(screen.getByRole('option', { name: 'Only read' }));
+  const pillar = screen.getByRole('checkbox', { name: /Include pillar/ });
+  expect(pillar).not.toBeChecked();
+  await userEvent.click(pillar);
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
+  expect(mocks.post).toHaveBeenLastCalledWith(
+    '/api/v1/tokens',
+    expect.objectContaining({ access: 'read', pillar: true })
+  );
 });

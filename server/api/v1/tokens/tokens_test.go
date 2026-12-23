@@ -25,12 +25,15 @@ func TestCreateWithAccess(t *testing.T) {
 		status  int
 		access  string
 		jobs    []uint
+		pillar  bool
 	}{
 		"runs jobs unless told otherwise": {body: `{"name":"CI","days":30}`, status: http.StatusCreated, access: "run", jobs: []uint{}},
 		"only reads":                      {body: `{"name":"CI","days":30,"access":"read"}`, status: http.StatusCreated, access: "read", jobs: []uint{}},
 		"chosen jobs":                     {body: `{"name":"CI","days":30,"saved_job_ids":[5,3,5]}`, visible: 2, status: http.StatusCreated, access: "run", jobs: []uint{3, 5}},
 		"a job of someone else":           {body: `{"name":"CI","days":30,"saved_job_ids":[3,5]}`, visible: 1, status: http.StatusBadRequest},
 		"reads with chosen jobs":          {body: `{"name":"CI","days":30,"access":"read","saved_job_ids":[3]}`, status: http.StatusBadRequest},
+		"reads pillar too":                {body: `{"name":"CI","days":30,"access":"read","pillar":true}`, status: http.StatusCreated, access: "read", jobs: []uint{}, pillar: true},
+		"runs jobs and reads pillar":      {body: `{"name":"CI","days":30,"pillar":true}`, status: http.StatusBadRequest},
 		"unknown access":                  {body: `{"name":"CI","days":30,"access":"admin"}`, status: http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -58,6 +61,7 @@ func TestCreateWithAccess(t *testing.T) {
 				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
 				require.Equal(t, test.access, created.Access)
 				require.Equal(t, test.jobs, created.SavedJobIDs)
+				require.Equal(t, test.pillar, created.Pillar)
 			}
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
