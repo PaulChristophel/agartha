@@ -96,6 +96,7 @@ describe('ConformityView', () => {
         return Promise.resolve({ data: { ...summary, refreshed_at: refreshedAt } });
       }
       if (url === REFRESH) return Promise.resolve({ data: { status: refreshStatus, message: '' } });
+      if (url === `${FAILING}/minions`) return Promise.resolve({ data: ['web1', 'web2', 'web6'] });
       if (url === FAILING) {
         return Promise.resolve({
           data: [
@@ -135,6 +136,27 @@ describe('ConformityView', () => {
     expect(within(table).getByRole('link', { name: 'web2' })).toHaveAttribute(
       'href',
       '/conformity/web2?filter=failed'
+    );
+  });
+
+  it('lists all minions of a failing state to run a command on them', async () => {
+    await open();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /most common failing states/ })
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Show the 7 minions/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('3 of 3 selected')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith(
+      `${FAILING}/minions`,
+      expect.objectContaining({
+        params: { state: 'pkg.installed', state_id: 'nginx', sls: 'web' },
+      })
+    );
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Select web2' }));
+    expect(dialog.getByRole('link', { name: 'Run a command on these' })).toHaveAttribute(
+      'href',
+      '/run?tgt=web1%2Cweb6&tgt_type=list'
     );
   });
 

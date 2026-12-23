@@ -43,6 +43,7 @@ var (
 	// readRoutes only read. Events, the cache, keys, credentials and users aren't among them.
 	readRoutes = map[string]bool{
 		"GET /api/v1/conformity/failing_states":            true,
+		"GET /api/v1/conformity/failing_states/minions":    true,
 		"GET /api/v1/alerts":                               true,
 		"GET /api/v1/saved_jobs/:id":                       true,
 		"GET /api/v1/schedules/:id":                        true,

@@ -134,6 +134,8 @@ export const queryKeys = {
     summary: () => ['conformity', 'list', 'summary'] as const,
     history: () => ['conformity', 'list', 'history'] as const,
     failingStates: () => ['conformity', 'list', 'failing-states'] as const,
+    failingStateMinions: (state: object) =>
+      ['conformity', 'list', 'failing-states', state] as const,
     refresh: () => ['conformity', 'refresh', 'status'] as const,
   },
 } satisfies Record<string, Record<string, (...args: never[]) => QueryKey>>;
