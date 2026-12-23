@@ -33,6 +33,8 @@ import { Version, GetStartedURL, ForgotPasswordURL } from 'src/config.ts';
 
 import Logo from 'src/components/logo';
 
+import { takePage } from './returnPath.ts';
+
 const SSO_ERRORS: Record<string, string> = {
   expired: 'This sign-in took too long or was started elsewhere. Try again.',
   denied: 'The sign-in service refused to sign you in.',
@@ -81,8 +83,8 @@ const LoginView: React.FC = () => {
     // Salt has just told what this user can read.
     queryClient.removeQueries({ queryKey: queryKeys.saltAccess.all() });
 
-    // Redirect to the home page
-    router.push('/');
+    // Back to the page that asked to sign in, or else to the home page.
+    router.push(takePage());
   };
 
   useEffect(() => {

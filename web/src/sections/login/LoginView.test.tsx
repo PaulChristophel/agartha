@@ -9,6 +9,7 @@ import { ApiError } from 'src/api/client.ts';
 import { sessionStore } from 'src/api/session.ts';
 
 import LoginView from './LoginView.tsx';
+import { rememberPage } from './returnPath.ts';
 
 const mocks = vi.hoisted(() => ({
   getAuthMethods: vi.fn(),
@@ -32,6 +33,8 @@ describe('LoginView', () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
     sessionStore.clear();
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mocks.getAuthMethods.mockResolvedValue({ auth_methods: ['local', 'ldap'] });
@@ -128,6 +131,17 @@ describe('LoginView', () => {
     expect(mocks.login).not.toHaveBeenCalled();
     expect(mocks.postSaltAuth).toHaveBeenCalledOnce();
     expect(sessionStore.getSnapshot().status).toBe('authenticated');
+  });
+
+  it.each([
+    ['/job/2026?tab=1', '/job/2026?tab=1'],
+    ['//example.com', '/'],
+    ['/\\example.com', '/'],
+    ['/login?sso=done', '/'],
+  ])('opens the remembered page %s after signing in', async (remembered, opened) => {
+    rememberPage(remembered);
+    renderLogin('/login?sso=done');
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(opened));
   });
 
   it('explains when Salt refuses the user after single sign-on', async () => {
