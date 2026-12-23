@@ -245,7 +245,7 @@ def returner(ret):
             """
             cleaned_return = salt.utils.data.decode(ret)
             success = False
-            # Runners always return false, for whatever reason. This fixes that.
+            # Salt keeps the result of runners and wheel functions only inside of their return.
             if isinstance(cleaned_return["return"], dict):
                 success = cleaned_return["return"].get(
                     "success", ret.get("success", success)
@@ -253,7 +253,8 @@ def returner(ret):
             else:
                 success = ret.get("success", success)
 
-            if "runner" not in ret["fun"]:
+            # The function is a list if a job ran several at once.
+            if not str(ret["fun"]).startswith(("runner.", "wheel.")):
                 success = ret.get("success", success)
             # High state runs with failed states should report as "failed"
             # Likewise, commands that return 0 should always be marked as true

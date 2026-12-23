@@ -12,6 +12,7 @@ import (
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/model/custom"
+	salt "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 	"gorm.io/gorm"
 )
@@ -43,7 +44,7 @@ type saltReturns struct {
 func (s saltReturns) results(ctx context.Context, jid string) ([]result, error) {
 	var found []result
 	err := s.database.WithContext(ctx).Table(s.table).
-		Select(`id, lower(success::text) = 'true' AS success, "return"`).
+		Select(`id, `+salt.Succeeded+` AS success, "return"`).
 		Where("jid = ?", jid).Order("id").Find(&found).Error
 	if err != nil {
 		return nil, fmt.Errorf("read the results of job %s: %w", jid, err)

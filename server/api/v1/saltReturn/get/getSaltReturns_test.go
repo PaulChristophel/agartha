@@ -115,7 +115,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: "pkg_|-chrony_|-chrony_|-installed",
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'object' ` +
 				`AND jsonb_exists\("return", \$1\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND jsonb_exists\("return", \$1\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -127,7 +127,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: "Unhandled exception running event.fire",
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'string' ` +
 				`AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'string' AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -142,7 +142,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: `{"file_|-Install root Bashrc_|-/root/.bashrc_|-managed":{"result":false}}`,
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'object' ` +
 				`AND "return" @> CAST\(\$1 AS jsonb\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND "return" @> CAST\(\$1 AS jsonb\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -370,7 +370,7 @@ func TestGetSaltReturnsCombinesAdvancedClausesWithOr(t *testing.T) {
 		`]}`
 	countQuery := `SELECT count\(\*\) FROM "salt_returns" WHERE .*CAST\(\$2 AS numeric\).* OR ` +
 		`.*CAST\(\$4 AS jsonb\).* AND jid = \$5`
-	selectionQuery := `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+	selectionQuery := `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 		`.*CAST\(\$2 AS numeric\).* OR .*CAST\(\$4 AS jsonb\).* AND jid = \$5 ` +
 		`ORDER BY alter_time desc, jid desc, id LIMIT \$6`
 
@@ -451,7 +451,7 @@ func serveSaltReturnRequest(requestURL string) *httptest.ResponseRecorder {
 func TestGetSaltReturnsAddsArguments(t *testing.T) {
 	_, mock := installSaltReturnMockDatabase(t, true)
 	mock.ExpectQuery(`SELECT count`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-	mock.ExpectQuery(`SELECT "fun","jid","id","success","alter_time" FROM "salt_returns"`).
+	mock.ExpectQuery(`SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns"`).
 		WillReturnRows(sqlmock.NewRows([]string{"fun", "jid", "id", "success"}).
 			AddRow("state.apply", "1", "web1", "true").AddRow("test.ping", "1", "web2", "true"))
 	mock.ExpectQuery(`SELECT jid, id, .*fun_args.* FROM "salt_returns" WHERE \(jid, id\) IN \(\(\$1,\$2\),\(\$3,\$4\)\)`).

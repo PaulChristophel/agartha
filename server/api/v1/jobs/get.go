@@ -67,11 +67,11 @@ func (h handler) getJob(c *gin.Context) {
 		return
 	}
 	returns := make([]model.SaltReturn, 0)
-	returnsQuery := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id"))
-	if loadOutput, err := strconv.ParseBool(c.Query("load_output")); err == nil && !loadOutput {
-		returnsQuery = returnsQuery.Select("fun", "jid", "id", "success", "alter_time")
+	columns := []string{"fun", "jid", "id", model.SuccessColumn, "alter_time"}
+	if loadOutput, err := strconv.ParseBool(c.Query("load_output")); err != nil || loadOutput {
+		columns = append(columns, "return", "full_ret")
 	}
-	if err := returnsQuery.Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
+	if err := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id")).Select(columns).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
 		h.fail(c, err)
 		return
 	}
