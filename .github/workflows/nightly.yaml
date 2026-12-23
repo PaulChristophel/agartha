@@ -1,0 +1,154 @@
+name: Nightly dependency release
+
+on:
+  schedule:
+    - cron: "23 7 * * *" # 02:23 or 03:23 in Atlanta
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Merge and release if the tests pass (off = only update and test)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  BRANCH: nightly/dependencies
+  COMMIT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+  # "fix" makes Release Please propose a patch release.
+  COMMIT_SUBJECT: "fix(deps): nightly dependency update"
+
+jobs:
+  # New dependency versions can run their own scripts here, so this job must not get a write token.
+  update:
+    name: Update dependencies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      base: ${{ steps.diff.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Update Go, Node.js, pnpm, golangci-lint and swag
+        run: .github/scripts/update-toolchain.sh
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.toolchain.outputs.GO }}
+          cache: false
+      - uses: pnpm/setup@v3
+        with:
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
+          install: false
+      # "go get ./..." needs the generated docs package, and swag needs a file for main.go to embed.
+      - name: Generate API docs
+        run: |
+          mkdir -p web/dist
+          touch web/dist/placeholder
+          go run "github.com/swaggo/swag/cmd/swag@v${{ steps.toolchain.outputs.SWAG }}" init \
+            -p snakecase --generatedTime --pd --pdl 3 \
+            --exclude bin,web,.pnpm-store,node_modules,.github,docker-compose,.git,.vscode,.cache,extras \
+            --output server/docs/v1
+      - name: Update Go modules and frontend packages
+        run: make upgrade
+      - name: Look for changes
+        id: diff
+        run: |
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git diff --stat | tee -a "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Everything is up to date." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: steps.diff.outputs.changed == 'true'
+        with:
+          name: dependencies
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            glibc.podmanfile
+            musl.podmanfile
+            go.mod
+            go.sum
+            web/package.json
+            web/pnpm-lock.yaml
+            web/pnpm-workspace.yaml
+
+  test:
+    name: Test the update
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: write
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.update.outputs.base }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependencies
+      - name: Push the update to its branch
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "$COMMIT_EMAIL"
+          git commit --all --message "$COMMIT_SUBJECT"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Run the pull request quality gate on the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: .github/scripts/run-workflow.sh ci.yaml "$BRANCH" "$COMMIT"
+
+  # Also runs without new updates, to finish a release that failed on an earlier night.
+  release:
+    name: Release
+    needs: [update, test]
+    if: >-
+      ${{ !cancelled() && needs.update.result == 'success' &&
+          (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+          (github.event_name == 'schedule' || inputs.release) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+      # Not forced: if master has moved since the tests, this fails and the next night tries again.
+      - name: Move master to the tested commit
+        if: needs.test.result == 'success'
+        env:
+          COMMIT: ${{ needs.test.outputs.commit }}
+        run: |
+          git fetch origin "$BRANCH"
+          git push origin "$COMMIT:refs/heads/master"
+          git push origin --delete "$BRANCH"
+      - name: Release the next patch version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-nightly.sh
