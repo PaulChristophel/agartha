@@ -21,6 +21,8 @@ export interface ConformityFilter {
   /** Supports the wildcards * and ?. */
   id?: string;
   status?: ConformityStatus;
+  changed?: true;
+  stale?: true;
   since?: string;
   until?: string;
   order_by?: string;

@@ -16,6 +16,7 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 import type { Conformity } from 'src/hooks/conformity/useConformities.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { fToNow } from 'src/utils/format-time.ts';
 import { formatMinion } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -53,9 +54,11 @@ const CountCell: React.FC<CountCellProps> = ({ id, count, filter, color }) => (
 
 interface RowProps {
   row: Conformity;
+  /** Whether the last check-in is old. */
+  isStale?: boolean;
 }
 
-const Row: React.FC<RowProps> = ({ row }) => {
+const Row: React.FC<RowProps> = ({ row, isStale = false }) => {
   const [open, setOpen] = useState(false);
   const hasHighstate = row.status !== 'no_highstate';
   const hasStates = hasHighstate && row.status !== 'failed_to_run';
@@ -114,7 +117,21 @@ const Row: React.FC<RowProps> = ({ row }) => {
             color={STATUSES[row.status].color}
           />
         </TableCell>
-        <TableCell>{row.alter_time ? formatTime(row.alter_time) : 'Never'}</TableCell>
+        <TableCell>
+          {row.alter_time ? (
+            <Box
+              component="time"
+              dateTime={row.alter_time}
+              title={formatTime(row.alter_time)}
+              sx={{ color: isStale ? 'warning.main' : undefined }}
+            >
+              {fToNow(row.alter_time)}
+              {isStale && ' (stale)'}
+            </Box>
+          ) : (
+            'Never'
+          )}
+        </TableCell>
       </TableRow>
       <TableRow>
         <TableCell style={{ paddingBottom: 0, paddingTop: 0 }} colSpan={8}>

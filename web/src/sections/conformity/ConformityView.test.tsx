@@ -14,6 +14,7 @@ vi.mock('src/api/client.ts', () => ({
 }));
 
 const LIST = '/api/v1/conformity';
+const SUMMARY = '/api/v1/conformity/summary';
 const REFRESH = '/api/v1/conformity/refresh';
 const get = vi.mocked(apiClient.get);
 const post = vi.mocked(apiClient.post);
@@ -29,6 +30,18 @@ const row = {
   status: 'non_conforming',
 };
 
+const summary = {
+  total: 150,
+  conforming: 100,
+  non_conforming: 40,
+  failed_to_run: 6,
+  no_highstate: 4,
+  changed: 9,
+  stale: 2,
+  stale_days: 7,
+};
+
+let refreshedAt: string;
 let refreshStatus: string;
 let respond: () => Promise<unknown>;
 
@@ -73,10 +86,14 @@ describe('ConformityView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     refreshStatus = 'available';
+    refreshedAt = new Date().toISOString();
     respond = () =>
       Promise.resolve({ data: { results: [row], paging: { num_pages: 3, count: 150 } } });
     get.mockImplementation((url) => {
       if (url === LIST) return respond();
+      if (url === SUMMARY) {
+        return Promise.resolve({ data: { ...summary, refreshed_at: refreshedAt } });
+      }
       if (url === REFRESH) return Promise.resolve({ data: { status: refreshStatus, message: '' } });
       return Promise.reject(new Error('Not expected'));
     });
@@ -84,6 +101,8 @@ describe('ConformityView', () => {
 
   it('shows the most failures first and links counts to the filtered details', async () => {
     await open();
+    expect(await screen.findByText(/Data as of/)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(lastRequest()).toMatchObject({ order_by: 'status asc,false_count desc', page: 1 });
     expect(screen.getByRole('link', { name: '3 failed on web1' })).toHaveAttribute(
       'href',
@@ -170,6 +189,43 @@ describe('ConformityView', () => {
     await choose('All');
     await waitFor(() => expect(lastRequest()?.status).toBeUndefined());
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('replaces all filters with the chosen total, and removes it with a second click', async () => {
+    await open('?id=web&since=2026-01-01T00:00&page=2');
+    await userEvent.click(await screen.findByRole('button', { name: /^2\s*Stale/ }));
+    await waitFor(() => expect(lastRequest()).toMatchObject({ stale: true, page: 1 }));
+    expect(lastRequest()?.id).toBeUndefined();
+    expect(screen.getByRole('status')).toHaveTextContent(/^\?stale=true$/);
+    const tile = screen.getByRole('button', { name: /Stale/, pressed: true });
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeEnabled();
+    await userEvent.click(tile);
+    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
+    expect(screen.getByRole('button', { name: /All minions/, pressed: true })).toBeVisible();
+  });
+
+  it('marks old check-ins, counted from when the data was collected', async () => {
+    refreshedAt = '2026-01-10T03:04:05Z';
+    respond = () =>
+      Promise.resolve({
+        data: {
+          results: [
+            { ...row, id: 'old', alter_time: '2026-01-02T03:04:05Z' },
+            { ...row, id: 'recent', alter_time: '2026-01-09T03:04:05Z' },
+          ],
+          paging: { num_pages: 1, count: 2 },
+        },
+      });
+    await open();
+    expect(await screen.findByText(/\(stale\)/)).toBeVisible();
+    expect(screen.getByRole('row', { name: /old/ })).toHaveTextContent('(stale)');
+    expect(screen.getByRole('row', { name: /recent/ })).not.toHaveTextContent('(stale)');
+  });
+
+  it('warns only about data that is over a day old', async () => {
+    refreshedAt = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString();
+    await open();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Data as of .*3 days ago/);
   });
 
   it('says when nothing matches', async () => {

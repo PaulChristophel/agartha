@@ -13,6 +13,7 @@ import TableSortLabel from '@mui/material/TableSortLabel';
 import TablePagination from '@mui/material/TablePagination';
 
 import type { Conformity } from 'src/hooks/conformity/useConformities.ts';
+import { isStale, type ConformitySummary } from 'src/hooks/conformity/useConformitySummary.ts';
 
 import Row from './Row.tsx';
 
@@ -26,11 +27,12 @@ const COLUMNS: [name: string, label: string, first: Direction][] = [
   ['changed_count', 'Changed', 'desc'],
   ['unchanged_count', 'Unchanged', 'desc'],
   ['status', 'Status', 'asc'],
-  ['alter_time', 'Check-in Time', 'desc'],
+  ['alter_time', 'Check-in', 'desc'],
 ];
 
 interface ConformityTableProps {
   rows: Conformity[];
+  summary?: ConformitySummary;
   count: number;
   page: number;
   limit: number;
@@ -42,6 +44,7 @@ interface ConformityTableProps {
 
 const ConformityTable: React.FC<ConformityTableProps> = ({
   rows,
+  summary,
   count,
   page,
   limit,
@@ -79,7 +82,7 @@ const ConformityTable: React.FC<ConformityTableProps> = ({
           </TableHead>
           <TableBody>
             {rows.map((row) => (
-              <Row key={row.id} row={row} />
+              <Row key={row.id} row={row} isStale={isStale(row.alter_time, summary)} />
             ))}
             {rows.length === 0 && (
               <TableRow>
