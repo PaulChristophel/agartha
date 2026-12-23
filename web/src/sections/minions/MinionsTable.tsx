@@ -11,6 +11,7 @@ import Checkbox from '@mui/material/Checkbox';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PlayArrow from '@mui/icons-material/PlayArrow';
@@ -26,6 +27,9 @@ import useMinionsPaginated from 'src/hooks/saltMinion/useMinionPaginated.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { apiClient as axios } from 'src/api/client.ts';
+
+import NameList from 'src/components/NameList.tsx';
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import Row from './Row.tsx';
 
@@ -48,6 +52,10 @@ interface MinionsTableProps {
   // grainKeys: string[];
 }
 
+type Target = { id: string; minion_id: string };
+
+const countMinions = (count: number) => (count === 1 ? '1 minion' : `${count} minions`);
+
 const MinionsTable: React.FC<MinionsTableProps> = ({
   queryParams,
   setLimit,
@@ -64,12 +72,18 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
     setCurrentPage,
     setRowsPerPage,
     totalCount,
+    refetch,
   } = useMinionsPaginated(queryParams, queryParams.page || 1, queryParams.limit || 50);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectAll, setSelectAll] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  // Holds the rows themselves, so that exactly the minions that were confirmed are deleted.
+  const [confirming, setConfirming] = useState<Target[] | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null
+  );
   const { deleteKeys } = useDeleteKeyDict();
 
   const navigate = useNavigate();
@@ -142,16 +156,18 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
     setSelectAll((prev) => !prev);
   };
 
+  const selectedRows = minions.filter((row) => selectedIds.includes(row.id));
+  const nothingSelected = selectedRows.length === 0;
+
   const handleRun = () => {
-    // Implement run logic here
+    navigate(`/run?tgt=${selectedRows.map((row) => row.minion_id)}&tgt_type=list`);
   };
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setNotice(null);
 
-    const minionIds = selectedIds.map(
-      (id) => minions.find((row) => row.id === id)?.minion_id || ''
-    );
+    const minionIds = selectedRows.map((row) => row.minion_id);
 
     try {
       await axios.post(`/api/v1/netapi/`, [
@@ -168,43 +184,61 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
           tgt_type: 'list',
         },
       ]);
-    } catch (err) {
-      console.error(`Failed to update cache for minion ids ${minionIds.join(', ')}: `, err);
-    } finally {
-      setRefreshing(false);
+      setNotice({
+        severity: 'success',
+        text: `Asked ${countMinions(minionIds.length)} for new grains and pillar. Reload the list in a moment to see them.`,
+      });
       setSelectedIds([]);
       setSelectAll(false);
-
-      setCurrentPage(0);
-      setPage(0);
+    } catch (err) {
+      setNotice({
+        severity: 'error',
+        text: `Couldn’t refresh ${countMinions(minionIds.length)}: ${errorMessage(err)}`,
+      });
+    } finally {
+      setRefreshing(false);
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (targets: Target[]) => {
     setDeleting(true);
+    setNotice(null);
 
-    const deleteCache = async (id: string) => {
-      try {
-        await axios.delete(`/api/v1/salt_cache/uuid/${id}`);
-      } catch (err) {
-        console.error(`Failed to delete cache with id ${id}: `, err);
-      }
-    };
+    try {
+      await deleteKeys({ match: { minions: targets.map((row) => row.minion_id) } });
+    } catch (err) {
+      // Keep the cached data, or a minion that is still accepted would drop out of the list.
+      setNotice({
+        severity: 'error',
+        text: `Couldn’t delete the keys, so nothing was deleted: ${errorMessage(err)}`,
+      });
+      setDeleting(false);
+      setConfirming(null);
+      return;
+    }
 
-    const selectedMinions = selectedIds.map(
-      (id) => minions.find((row) => row.id === id)?.minion_id || ''
+    const results = await Promise.allSettled(
+      targets.map((row) => axios.delete(`/api/v1/salt_cache/uuid/${row.id}`))
     );
+    const failures = results.flatMap((result, index) =>
+      result.status === 'rejected'
+        ? [`${targets[index].minion_id} (${errorMessage(result.reason)})`]
+        : []
+    );
+    if (failures.length > 0) {
+      setNotice({
+        severity: 'error',
+        text: `The keys were deleted, but not the cached data of ${failures.join(', ')}`,
+      });
+    }
 
-    const keyDict = { match: { minions: selectedMinions } };
-    await deleteKeys(keyDict);
-
-    await Promise.all(selectedIds.map(deleteCache));
     setDeleting(false);
+    setConfirming(null);
     setSelectedIds([]);
     setSelectAll(false);
-
-    setCurrentPage(0);
-    setPage(0);
+    setCurrentPage(1);
+    setPage(1);
+    refetch();
   };
 
   if (isLoading) return <CircularProgress color="success" />;
@@ -224,6 +258,11 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
 
   return (
     <Box>
+      {notice && (
+        <Alert severity={notice.severity} sx={{ mb: 2 }} onClose={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
+      )}
       <TableContainer component={Paper}>
         <Table size="small" aria-label="collapsible table">
           <TableHead>
@@ -234,30 +273,29 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
               <TableCell sx={{ width: '50px' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'left' }}>
                   <Tooltip title="Run Job">
-                    <IconButton aria-label="job" onClick={handleRun}>
-                      <PlayArrow
-                        aria-label="run"
-                        onClick={() =>
-                          navigate(
-                            `/run?tgt=${selectedIds.map(
-                              (id) => minions.find((row) => row.id === id)?.minion_id || ''
-                            )}&tgt_type=list`
-                          )
-                        }
-                      />
-                    </IconButton>
+                    <span>
+                      <IconButton aria-label="run" onClick={handleRun} disabled={nothingSelected}>
+                        <PlayArrow />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title="Refresh">
-                    <IconButton aria-label="refresh" onClick={handleRefresh} disabled={refreshing}>
-                      <RefreshIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        aria-label="refresh"
+                        onClick={handleRefresh}
+                        disabled={nothingSelected || refreshing}
+                      >
+                        <RefreshIcon />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title="Delete">
                     <span>
                       <IconButton
                         aria-label="delete"
-                        onClick={handleDelete}
-                        disabled={selectAll || deleting}
+                        onClick={() => setConfirming(selectedRows)}
+                        disabled={nothingSelected || selectAll || deleting}
                       >
                         <DeleteIcon />
                       </IconButton>
@@ -330,6 +368,22 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
         onPageChange={handleChangePage}
         onRowsPerPageChange={handleChangeRowsPerPage}
       />
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete ${countMinions(confirming.length)}?`}
+          action="Delete"
+          color="error"
+          disabled={deleting}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => void handleDelete(confirming)}
+        >
+          <Typography gutterBottom>
+            This deletes their Salt keys and cached data. It can’t be undone. A minion that still
+            runs has to be accepted again.
+          </Typography>
+          <NameList names={confirming.map((row) => row.minion_id)} />
+        </ConfirmDialog>
+      )}
     </Box>
   );
 };

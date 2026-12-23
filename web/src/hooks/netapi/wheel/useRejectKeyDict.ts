@@ -22,7 +22,8 @@ interface UseKeyDict {
   rejectedMinions: string[];
   isLoading: boolean;
   error: Error | null;
-  rejectKeys: (keyDict: KeyDict) => void;
+  /** Rejects when the keys could not be changed. */
+  rejectKeys: (keyDict: KeyDict) => Promise<void>;
 }
 
 const useKeyDict = (): UseKeyDict => {
@@ -60,6 +61,7 @@ const useKeyDict = (): UseKeyDict => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.saltKeys.all() });
     } catch (err) {
       setError(err as Error);
+      throw err;
     } finally {
       setIsLoading(false);
     }

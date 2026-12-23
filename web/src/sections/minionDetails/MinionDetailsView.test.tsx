@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   facts: null as null | { run_name: string; facts: Record<string, unknown>; facts_at: string },
 }));
 
-vi.mock('src/api/client.ts', () => ({ apiClient: { post: mocks.post } }));
+vi.mock('src/api/client.ts', () => ({
+  apiClient: { post: mocks.post },
+  isApiError: () => false,
+}));
 vi.mock('src/hooks/saltCache/useCachePaginated.ts', () => ({
   default: function useMockCache({ bank, key }: { bank?: string; key?: string }) {
     const caches = useMemo(
@@ -49,6 +52,7 @@ describe('MinionDetailsView', () => {
   beforeEach(() => {
     mocks.caches = [];
     mocks.facts = null;
+    mocks.post.mockReset().mockResolvedValue({ data: {} });
   });
 
   const renderView = () =>
@@ -151,6 +155,8 @@ describe('MinionDetailsView', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Run highstate on minion' }));
+    expect(mocks.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Run' }));
 
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith('/api/v1/netapi/', {
@@ -160,5 +166,34 @@ describe('MinionDetailsView', () => {
         tgt_type: 'glob',
       })
     );
+  });
+
+  const runHighstate = async () => {
+    const user = userEvent.setup();
+    renderView();
+    await user.click(screen.getByRole('button', { name: 'Run highstate on minion' }));
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+  };
+  const state = (id: string) => `file_|-${id}_|-${id}_|-managed`;
+
+  it.each([
+    [
+      'failed states',
+      { [state('a')]: { result: true }, [state('b')]: { result: false } },
+      /1 state failed/,
+    ],
+    ['finished states', { [state('a')]: { result: true } }, /1 state applied/],
+    ['a run that could not start', ['Pillar failed to render'], /didn’t run: Pillar failed/],
+    ['no answer', undefined, /didn’t answer/],
+  ])('reports %s', async (_name, answer, message) => {
+    mocks.post.mockResolvedValue({ data: { return: [{ 'minion-1': answer }] } });
+    await runHighstate();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('shows why a highstate request failed', async () => {
+    mocks.post.mockRejectedValue(new Error('Salt is down'));
+    await runHighstate();
+    expect(await screen.findByText(/Couldn’t run the highstate: Salt is down/)).toBeInTheDocument();
   });
 });
