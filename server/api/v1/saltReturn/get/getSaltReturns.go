@@ -241,9 +241,10 @@ func GetSaltReturns(c *gin.Context) {
 	}
 
 	if validatedOrderBy != "" {
-		filterQuery = filterQuery.Order(validatedOrderBy)
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		filterQuery = filterQuery.Order(validatedOrderBy + ", jid desc, id")
 	} else {
-		filterQuery = filterQuery.Order("alter_time desc")
+		filterQuery = filterQuery.Order("alter_time desc, jid desc, id")
 	}
 
 	// First, get the total count for pagination metadata

@@ -64,7 +64,10 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
         sx={{ flex: '1 1 260px' }}
       />
     </Tooltip>
-    <Tooltip {...hoverHelpProps} title="Filter by the ID of the master that received the event.">
+    <Tooltip
+      {...hoverHelpProps}
+      title="Filter by the whole ID of the master that received the event."
+    >
       <TextField
         label="Master ID"
         value={masterID}

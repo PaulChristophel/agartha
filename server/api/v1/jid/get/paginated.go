@@ -35,6 +35,7 @@ import (
 //	@router			/api/v1/jid [get]
 //	@Param			jid			query	string	false	"Filter based on JIDs starting with input string"
 //	@Param			load_load	query	bool	false	"Load the Load field. This defaults to false for performance reasons"
+//	@Param			load_summary	query	bool	false	"Fill the Load field with only the function, user and target of each job. A list of targets is cut to its first 3, and tgt_count has the full number. Ignored if load_load is true."
 //	@Param			load_query	query	string	false	"JSON load query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; any_key may specify a container_path; path selects a nested value; and operators include eq, ne, gt, gte, lt, lte, contains, icontains, regex, exists, or not_exists."
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
@@ -62,6 +63,9 @@ func GetJIDs(c *gin.Context) {
 		log.Debug("Invalid load_load value, defaulting to false", zap.String("load_load", loadLoad))
 		boolValue = false // Default or log the error
 	}
+
+	// Like load_load, anything but a true value counts as false.
+	loadSummary, _ := strconv.ParseBool(c.Query("load_summary"))
 
 	// Define selection fields
 	selection := []string{"jid", "alter_time"}
@@ -128,9 +132,10 @@ func GetJIDs(c *gin.Context) {
 		return
 	}
 	if validatedOrderBy != "" {
-		baseQuery = baseQuery.Order(validatedOrderBy)
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		baseQuery = baseQuery.Order(validatedOrderBy + ", jid desc")
 	} else {
-		baseQuery = baseQuery.Order("alter_time desc")
+		baseQuery = baseQuery.Order("alter_time desc, jid desc")
 	}
 	// Parse pagination query parameters with default values
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -145,13 +150,33 @@ func GetJIDs(c *gin.Context) {
 
 	// First, get the total count for pagination metadata
 	var totalCount int64
-	baseQuery.Count(&totalCount)
+	if err := baseQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count jids", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count jids.")
+		return
+	}
 
 	// Fetch the records with pagination
 	paginatedQuery := baseQuery.Offset((page - 1) * perPage).Limit(perPage)
-	paginatedQuery.Find(&jids)
+	if err := paginatedQuery.Find(&jids).Error; err != nil {
+		log.Error("Failed to retrieve jids", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve jids.")
+		return
+	}
+	if loadSummary && !boolValue {
+		if err := addLoads(jids); err != nil {
+			log.Error("Failed to summarize jids", zap.Error(err))
+			httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve jids.")
+			return
+		}
+	}
 	for _, job := range jids {
 		scope.HideMinions(job.Load.Data)
+	}
+	if loadSummary && !boolValue {
+		for i := range jids {
+			jids[i].Load.Data = summarizeLoad(jids[i].Load.Data)
+		}
 	}
 
 	// Generate URLs for next and previous pages

@@ -79,7 +79,7 @@ func TestGetJIDsAppliesLoadQueryBeforeCountAndResults(t *testing.T) {
 	selectionQuery := `SELECT "jid","alter_time" FROM "jids" WHERE \(\(EXISTS \(SELECT 1 FROM ` +
 		`\(SELECT jsonb_extract_path\(` + regexp.QuoteMeta(model.LoadWithoutCredentials) + `, \$1\) AS value\) AS load_target WHERE ` +
 		`load_target.value = CAST\(\$2 AS jsonb\)\)\)\) AND alter_time >= \$3 ` +
-		`ORDER BY alter_time desc LIMIT \$4`
+		`ORDER BY alter_time desc, jid desc LIMIT \$4`
 
 	mock.ExpectQuery(countQuery).
 		WithArgs("fun", `"state.sls"`, sqlmock.AnyArg()).
