@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.60.0](https://github.com/PaulChristophel/agartha/compare/v0.59.1...v0.60.0) (2026-12-23)
+
+
+### Features
+
+* make the conformity page easier to use ([9739b1b](https://github.com/PaulChristophel/agartha/commit/9739b1b848cf936a25aaeff5546bf1942fb54826))
+* make the conformity page easier to use ([21246ab](https://github.com/PaulChristophel/agartha/commit/21246ab348d4d9a7863d40085cd953ce70b09927))
+* show older runs and search schedules, teams and credentials ([c1c3633](https://github.com/PaulChristophel/agartha/commit/c1c363331d713165e1355eab74f40dc09ef8e78f))
+* show older runs and search schedules, teams and credentials ([d798a74](https://github.com/PaulChristophel/agartha/commit/d798a747ddcc5b6e6dfcfc0c4fd281abb0cf05d6))
+* summarize conformity and show how old its data is ([6de95c5](https://github.com/PaulChristophel/agartha/commit/6de95c5c4564cd654846d44f19c320bb503780f8))
+* summarize conformity and show how old its data is ([201b63a](https://github.com/PaulChristophel/agartha/commit/201b63a82738ca30dde997709b4a8d1ecddaa39f))
+
+
+### Bug Fixes
+
+* confirm risky minion actions and show failures ([dbf85f8](https://github.com/PaulChristophel/agartha/commit/dbf85f8c5f30c6dfc92720ce33fa9051a8352143))
+* confirm risky minion actions and show failures ([52dcbcf](https://github.com/PaulChristophel/agartha/commit/52dcbcfe9169d9a6f86e8b73be922f06e6a0a26d))
+* give pages matching titles and lists a complete order ([18bd955](https://github.com/PaulChristophel/agartha/commit/18bd955876a1d6f0f892916baca0e7df039f4458))
+* give pages matching titles and lists a complete order ([1a3f750](https://github.com/PaulChristophel/agartha/commit/1a3f750ee1f8c94582f314f1599b00b98dc485d8))
+* load the output of a job's minions only when it is opened ([717da55](https://github.com/PaulChristophel/agartha/commit/717da55fe8df8dbf0afd2bb1ba7d5403a5547a22))
+* load the output of a job's minions only when it is opened ([2b553de](https://github.com/PaulChristophel/agartha/commit/2b553defe955b9e47b2ec0b813216e1d2f2cafe0))
+* make the conformity, return and event detail pages clearer ([d7b4609](https://github.com/PaulChristophel/agartha/commit/d7b4609f9845addb94f48e0a0740b38d557d764c))
+* make the conformity, return and event detail pages clearer ([5c18b83](https://github.com/PaulChristophel/agartha/commit/5c18b83d9d5789aebf3a4847b656b031c9839332))
+* make the job, return and event lists reliable to filter ([e2e0fb1](https://github.com/PaulChristophel/agartha/commit/e2e0fb16e710abe319ac867177530cb1755ef6a6))
+* make the job, return and event lists reliable to filter ([0c1170b](https://github.com/PaulChristophel/agartha/commit/0c1170bb59d59d76d6daf15088a44de14213963a))
+* make the minion list reliable to filter and export ([821ddff](https://github.com/PaulChristophel/agartha/commit/821ddff1d4bd772b184027a1ca41353db40f72a0))
+* make the minion list reliable to filter and export ([d8cf859](https://github.com/PaulChristophel/agartha/commit/d8cf8594910561be70273b508258c3d7747b3524))
+* return to the page that asked to sign in ([f2fbc80](https://github.com/PaulChristophel/agartha/commit/f2fbc80356c74e6193fb55241128c51c097f79a4))
+* return to the page that asked to sign in ([0780020](https://github.com/PaulChristophel/agartha/commit/07800206ce7b0642601f7b13650680742ffb4309))
+* show minions with broken or no highstates in conformity ([bd1c480](https://github.com/PaulChristophel/agartha/commit/bd1c480229edbb10b0e353266b17b4830542612b))
+* show minions with broken or no highstates in conformity ([42005ed](https://github.com/PaulChristophel/agartha/commit/42005ed19a54a13a37e60445b64c445c31b67241))
+* show the right minion details and stop hiding failures ([95d7131](https://github.com/PaulChristophel/agartha/commit/95d713160588d858ebf2f512a31dfe2466d16cb4))
+* show the right minion details and stop hiding failures ([c7d2372](https://github.com/PaulChristophel/agartha/commit/c7d23729efe6b2505ca21372e78547ada99efab1))
+
 ## [0.59.1](https://github.com/PaulChristophel/agartha/compare/v0.59.0...v0.59.1) (2026-12-22)
 
 
