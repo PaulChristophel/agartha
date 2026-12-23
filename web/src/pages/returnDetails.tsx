@@ -9,7 +9,7 @@ export default function ReturnDetailsPage() {
   return (
     <>
       <Helmet>
-        <title> Return Details | Agartha </title>
+        <title> Return details | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

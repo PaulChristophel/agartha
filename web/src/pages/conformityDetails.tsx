@@ -9,7 +9,7 @@ export default function ConformityPage() {
   return (
     <>
       <Helmet>
-        <title> Conformity Details | Agartha </title>
+        <title> Conformity details | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

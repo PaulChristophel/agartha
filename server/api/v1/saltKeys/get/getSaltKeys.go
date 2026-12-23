@@ -113,7 +113,8 @@ func GetSaltKeys(c *gin.Context) {
 		return
 	}
 	if validatedOrderBy != "" {
-		baseQuery = baseQuery.Order(validatedOrderBy)
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		baseQuery = baseQuery.Order(validatedOrderBy + ", bank, psql_key")
 	} else {
 		baseQuery = baseQuery.Order("bank").Order("psql_key")
 	}

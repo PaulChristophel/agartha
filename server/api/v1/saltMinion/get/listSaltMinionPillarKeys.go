@@ -102,7 +102,7 @@ func ListSaltMinionPillarKeys(c *gin.Context) {
 	log.Debug("Generated SQL query", zap.String("sql", sql), zap.Any("args", args))
 
 	// Apply pagination
-	query = query.Offset((page - 1) * perPage).Limit(perPage)
+	query = query.Order("path").Offset((page - 1) * perPage).Limit(perPage)
 
 	// Execute the query to fetch pillar keys
 	if err := query.Find(&pillarKeys).Error; err != nil {

@@ -9,7 +9,7 @@ export default function ReturnsPage() {
   return (
     <>
       <Helmet>
-        <title> Salt Returns | Agartha </title>
+        <title> Returns | Agartha </title>
       </Helmet>
 
       <AuthWrapper>

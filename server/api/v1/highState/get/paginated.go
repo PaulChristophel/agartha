@@ -138,7 +138,10 @@ func GetHighStates(c *gin.Context) {
 	}
 
 	if validatedOrderBy != "" {
-		filterQuery = filterQuery.Order(validatedOrderBy)
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		filterQuery = filterQuery.Order(validatedOrderBy + ", id")
+	} else {
+		filterQuery = filterQuery.Order("id")
 	}
 
 	// First, get the total count for pagination metadata

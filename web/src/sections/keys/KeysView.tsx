@@ -176,6 +176,9 @@ export default function KeysView() {
 
   return (
     <Box sx={{ width: '100%' }}>
+      <Typography variant="h4" gutterBottom>
+        Keys
+      </Typography>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
           Couldn’t load the keys: {errorMessage(error)}

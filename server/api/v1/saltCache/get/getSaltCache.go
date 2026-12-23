@@ -185,10 +185,11 @@ func GetSaltCache(c *gin.Context) {
 		return
 	}
 	if validatedOrderBy != "" {
-		baseQuery = baseQuery.Order(validatedOrderBy)
+		// Break ties, or rows with equal values could repeat or go missing between pages.
+		baseQuery = baseQuery.Order(validatedOrderBy + ", bank, psql_key")
 		log.Debug("Applied order_by", zap.String("order_by", validatedOrderBy))
 	} else {
-		baseQuery = baseQuery.Order("bank")
+		baseQuery = baseQuery.Order("bank, psql_key")
 	}
 
 	// Get total count for pagination metadata before applying pagination

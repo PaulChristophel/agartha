@@ -9,7 +9,7 @@ export default function EventsPage() {
   return (
     <>
       <Helmet>
-        <title> Event Details | Agartha </title>
+        <title> Event details | Agartha </title>
       </Helmet>
 
       <AuthWrapper>
