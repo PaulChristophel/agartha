@@ -20,6 +20,7 @@ const interval = 5 * time.Minute
 const (
 	refreshLock = 0x61676172_72656672 // "agarrefr"
 	alertLock   = 0x61676172_616c7274 // "agaralrt"
+	countLock   = 0x61676172_636f756e // "agarcoun"
 	cleanupLock = 0x61676172_636c6561 // "agarclea"
 )
 
@@ -33,6 +34,7 @@ type Service struct {
 
 	refreshTried  time.Time
 	quietChecked  time.Time
+	counted       time.Time
 	cleanupFailed time.Time
 }
 
@@ -44,6 +46,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.report("refresh the conformity data", s.refreshConformity(ctx))
 		s.report("store the conformity of the day", s.storeConformity(ctx))
 		s.report("tell about problems with minions", s.tellProblems(ctx))
+		s.report("count the returns of functions", s.countFunctions(ctx))
 		s.report("delete old data", s.cleanup(ctx))
 		select {
 		case <-ctx.Done():

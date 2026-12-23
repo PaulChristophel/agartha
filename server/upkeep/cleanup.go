@@ -26,6 +26,16 @@ func (s *Service) cleanup(ctx context.Context) error {
 	err := func() error {
 		if options.JobsDays > 0 {
 			before := time.Now().AddDate(0, 0, -options.JobsDays)
+			// The counts of functions need the returns first.
+			counted, err := s.lastCounted(s.Database.WithContext(ctx))
+			if err != nil {
+				return err
+			}
+			if counted == nil {
+				before = time.Time{}
+			} else if counted.Before(before) {
+				before = *counted
+			}
 			if err := s.deleteOld(ctx, s.Tables.SaltReturns, oldReturns(s.Tables.SaltReturns), before, end); err != nil {
 				return err
 			}

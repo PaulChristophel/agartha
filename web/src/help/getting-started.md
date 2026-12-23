@@ -51,6 +51,8 @@ Each card shows only what you may see. **Arrange** hides cards and changes their
 
 ## Save filters
 
+[Functions](/functions) shows how often functions ran and failed on each day, for example to notice that more runners fail. Choose **All runners**, or any functions. You see it if you may read the jobs of all minions.
+
 **Saved filters** on [Jobs](/jobs), [Returns](/returns), [Events](/events), [Minions](/minions) and [Conformity](/conformity) keeps filters under a name, such as “Failed gtad runs”. Set the filters, then choose **Save the current filters…**. You can share them with everyone or a team. Others see only the results that their own permissions allow.
 
 “From” and “To” are left out unless you tick their box, because the dates would stay the same.
