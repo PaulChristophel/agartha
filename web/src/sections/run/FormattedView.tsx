@@ -22,7 +22,7 @@ import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { formPath, readForm, writeForm, type FormState } from './form.ts';
-import { findReach, type Reach, describeReach, reachToConfirm } from './reach.ts';
+import { shorten, findReach, type Reach, describeReach, reachToConfirm } from './reach.ts';
 import {
   hasTarget,
   parsePillar,
@@ -167,7 +167,7 @@ const FormattedView: React.FC<{
         setConfirming({
           verb,
           fun: command.fun,
-          target: `${form.tgtType} “${withInventoryName(form, inventories).tgt.trim()}”`,
+          target: `${form.tgtType} “${shorten(withInventoryName(form, inventories).tgt.trim())}”`,
           reach: reach ?? undefined,
           changes,
           run: start,

@@ -42,9 +42,12 @@ const requests = () =>
     .map(([, options]) => options.params);
 
 const show = (path = '/minions') => {
-  const router = createMemoryRouter([{ path: '/minions', element: <MinionsView /> }], {
-    initialEntries: [path],
-  });
+  const router = createMemoryRouter(
+    [{ path: '/minions', element: <MinionsView /> }, { path: '/run' }],
+    {
+      initialEntries: [path],
+    }
+  );
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -161,6 +164,52 @@ describe('MinionsView', () => {
     await screen.findByText('web1');
     await userEvent.type(screen.getByLabelText('SELECT Grain'), 'kernel{Enter}');
     await waitFor(() => expect(router.state.location.search).toBe('?grain_keys=os%2Ckernel'));
+  });
+
+  it('selects all minions that match, and runs on them', async () => {
+    const all = ['web1', 'web2', 'web3'].map((name) => ({ id: `id-${name}`, minion_id: name }));
+    const router = show('/minions?minion_id=web&grain_keys=os');
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+    answer = () => Promise.resolve({ data: { results: all, paging: { num_pages: 1, count: 3 } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Select all 60 that match' }));
+    expect(await screen.findByText('3 minions selected, on all pages.')).toBeInTheDocument();
+    expect(requests().at(-1)).toMatchObject({ minion_id: 'web*', page: 1, per_page: 1000 });
+    expect(requests().at(-1).jsonpath_grains).toBeUndefined();
+
+    // A single one can still be left out.
+    await userEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(screen.getByText('2 minions selected, on all pages.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'run' }));
+    expect(router.state.location.search).toBe('?tgt=web2%2Cweb3&tgt_type=list');
+  });
+
+  it('asks before it refreshes many minions', async () => {
+    show();
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    const all = Array.from({ length: 60 }, (_, i) => ({ id: `${i}`, minion_id: `m${i}` }));
+    answer = () => Promise.resolve({ data: { results: all, paging: { num_pages: 1, count: 60 } } });
+    await userEvent.click(screen.getByRole('button', { name: /^Select all/ }));
+    await screen.findByText('60 minions selected, on all pages.');
+    await userEvent.click(screen.getByRole('button', { name: 'refresh' }));
+    expect(mocks.post).not.toHaveBeenCalledWith('/api/v1/netapi/', expect.anything());
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(mocks.post.mock.calls.at(-1)?.[1][0].tgt).toHaveLength(60));
+  });
+
+  it('keeps the page selected when the others fail to load', async () => {
+    show();
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    answer = () => Promise.reject(new Error('Database error'));
+    await userEvent.click(screen.getByRole('button', { name: /^Select all/ }));
+    expect(
+      await screen.findByText('Couldn’t select all minions: Database error')
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 minions on this page selected.')).toBeInTheDocument();
   });
 
   it('forgets the selection when the list changes', async () => {

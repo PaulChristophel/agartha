@@ -55,6 +55,10 @@ Each card shows only what you may see. **Arrange** hides cards and changes their
 
 “From” and “To” are left out unless you tick their box, because the dates would stay the same.
 
+## Act on many minions
+
+On [Minions](/minions), tick the box in the heading to select the page, then **Select all … that match** to select the minions of the other pages too. **Run Job** opens the Run page with all of them as the target. To delete minions, tick them one by one.
+
 ## Compare two minions
 
 When a state works on one minion but not on another, compare them: tick both on [Minions](/minions) and choose **Compare two minions**, or choose **Compare with another minion** on the page of one. It shows where their grains, their pillar and their last highstates differ. Of lists, it shows only the items that one of them lacks.
