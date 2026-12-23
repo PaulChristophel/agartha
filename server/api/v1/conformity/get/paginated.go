@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,16 @@ import (
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+)
+
+// statuses lists what a minion's status can be, the worst first.
+var statuses = []string{"failed_to_run", "non_conforming", "no_highstate", "conforming"}
+
+// orderExpression adjusts a validated order: statuses sort by how bad they are instead of by name,
+// and minions that never checked in come last.
+var orderExpression = strings.NewReplacer(
+	"status ", "array_position(ARRAY['"+strings.Join(statuses, "','")+"'], status) ",
+	"alter_time desc", "alter_time desc NULLS LAST",
 )
 
 // GetConformities retrieves paginated conformity items based on the provided limit and page query parameters.
@@ -34,11 +45,12 @@ import (
 //	@router			/api/v1/conformity [get]
 //	@Param			id			query	string	false	"Filter items by minion id (Supports wildcards * and ? for single char matches.)"
 //	@Param			success		query	boolean	false	"Filter items by success status (true/false). This can be null so it's a string in the database."
+//	@Param			status		query	string	false	"Filter items by status. Only conforming minions have success true."	Enums(conforming, non_conforming, failed_to_run, no_highstate)
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			limit		query	int		false	"Number of items per page"
 //	@Param			page		query	int		false	"Page number of results to retrieve"
-//	@Param			order_by	query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,true_count desc,success asc)"
+//	@Param			order_by	query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,true_count desc,success asc). Status sorts the worst first."
 //	@Security		Bearer
 func GetConformities(c *gin.Context) {
 	var log = logger.GetLogger()
@@ -47,6 +59,7 @@ func GetConformities(c *gin.Context) {
 
 	id := c.Query("id")
 	success := c.Query("success")
+	status := c.Query("status")
 
 	since := c.Query("since")
 	until := c.Query("until")
@@ -87,6 +100,14 @@ func GetConformities(c *gin.Context) {
 		filterQuery = filterQuery.Where("success = ?", success)
 	}
 
+	if status != "" {
+		if !slices.Contains(statuses, status) {
+			httputil.NewError(c, http.StatusBadRequest, "invalid status parameter")
+			return
+		}
+		filterQuery = filterQuery.Where("status = ?", status)
+	}
+
 	if since != "" {
 		fromTime, err := time.Parse(time.RFC3339, since)
 		if err != nil {
@@ -110,6 +131,7 @@ func GetConformities(c *gin.Context) {
 		"id",
 		"alter_time",
 		"success",
+		"status",
 		"true_count",
 		"false_count",
 		"changed_count",
@@ -124,7 +146,7 @@ func GetConformities(c *gin.Context) {
 		return
 	}
 
-	filterQuery = filterQuery.Order(validatedOrderBy)
+	filterQuery = filterQuery.Order(orderExpression.Replace(validatedOrderBy))
 
 	// First, get the total count for pagination metadata
 	var totalCount int64

@@ -21,6 +21,8 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
+import { STATUSES } from './status.ts';
+
 interface CountCellProps {
   id: string;
   count: number;
@@ -55,50 +57,64 @@ interface RowProps {
 
 const Row: React.FC<RowProps> = ({ row }) => {
   const [open, setOpen] = useState(false);
+  const hasHighstate = row.status !== 'no_highstate';
+  const hasStates = hasHighstate && row.status !== 'failed_to_run';
   const { returnData, isLoading, error } = useHighState(open ? row.id : '', true, false);
   return (
     <>
       <TableRow sx={{ '& > *': { borderBottom: 'unset' } }}>
         <TableCell>
-          <IconButton aria-label="expand row" size="small" onClick={() => setOpen(!open)}>
-            {open ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
-          </IconButton>
+          {hasHighstate && (
+            <IconButton aria-label="expand row" size="small" onClick={() => setOpen(!open)}>
+              {open ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
+            </IconButton>
+          )}
         </TableCell>
         <TableCell component="th" scope="row">
-          <Link to={detailsPath(row.id)}>{row.id}</Link>
+          <Link to={hasHighstate ? detailsPath(row.id) : `/minion/${encodeURIComponent(row.id)}`}>
+            {row.id}
+          </Link>
         </TableCell>
-        <CountCell
-          id={row.id}
-          count={row.true_count}
-          filter="succeeded"
-          color={row.true_count ? 'success' : 'error'}
-        />
-        <CountCell
-          id={row.id}
-          count={row.false_count}
-          filter="failed"
-          color={row.false_count ? 'error' : 'success'}
-        />
-        <CountCell
-          id={row.id}
-          count={row.changed_count}
-          filter="changed"
-          color={row.changed_count ? 'warning' : 'info'}
-        />
-        <CountCell
-          id={row.id}
-          count={row.unchanged_count}
-          filter="unchanged"
-          color={row.unchanged_count ? 'info' : 'success'}
-        />
+        {hasStates ? (
+          <>
+            <CountCell
+              id={row.id}
+              count={row.true_count}
+              filter="succeeded"
+              color={row.true_count ? 'success' : 'error'}
+            />
+            <CountCell
+              id={row.id}
+              count={row.false_count}
+              filter="failed"
+              color={row.false_count ? 'error' : 'success'}
+            />
+            <CountCell
+              id={row.id}
+              count={row.changed_count}
+              filter="changed"
+              color={row.changed_count ? 'warning' : 'info'}
+            />
+            <CountCell
+              id={row.id}
+              count={row.unchanged_count}
+              filter="unchanged"
+              color={row.unchanged_count ? 'info' : 'success'}
+            />
+          </>
+        ) : (
+          <TableCell colSpan={4} sx={{ color: 'text.secondary' }}>
+            {hasHighstate ? 'Returned errors instead of states' : 'No highstate on record'}
+          </TableCell>
+        )}
         <TableCell>
           <Chip
             variant="outlined"
-            label={row.success ? 'Conforming' : 'Non-conforming'}
-            color={row.success ? 'success' : 'error'}
+            label={STATUSES[row.status].label}
+            color={STATUSES[row.status].color}
           />
         </TableCell>
-        <TableCell>{formatTime(row.alter_time)}</TableCell>
+        <TableCell>{row.alter_time ? formatTime(row.alter_time) : 'Never'}</TableCell>
       </TableRow>
       <TableRow>
         <TableCell style={{ paddingBottom: 0, paddingTop: 0 }} colSpan={8}>

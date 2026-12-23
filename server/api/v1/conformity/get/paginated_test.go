@@ -17,10 +17,12 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
-func TestGetConformitiesSortsTiesByID(t *testing.T) {
+func TestGetConformitiesOrder(t *testing.T) {
 	for orderBy, want := range map[string]string{
-		"":                 "ORDER BY id asc LIMIT",
-		"false_count desc": "ORDER BY false_count desc, id asc LIMIT",
+		"":                            "ORDER BY id asc LIMIT",
+		"false_count desc":            "ORDER BY false_count desc, id asc LIMIT",
+		"alter_time desc":             "ORDER BY alter_time desc NULLS LAST, id asc LIMIT",
+		"status asc,false_count desc": "ORDER BY array_position(ARRAY['failed_to_run','non_conforming','no_highstate','conforming'], status) asc, false_count desc, id asc LIMIT",
 	} {
 		t.Run(orderBy, func(t *testing.T) {
 			_, err := logger.InitLogger(gin.TestMode)

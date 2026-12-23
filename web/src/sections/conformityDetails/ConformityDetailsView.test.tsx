@@ -72,4 +72,28 @@ describe('ConformityDetailsView', () => {
     expect(screen.queryByText(/-failed$/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/-ok$/, { selector: 'p' })).toHaveLength(1);
   });
+
+  it('shows why a highstate failed to run', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        id: 'web1',
+        jid: '1',
+        fun: 'state.highstate',
+        return: ['Rendering SLS "base:web" failed'],
+        success: false,
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/conformity/web1']}>
+          <Routes>
+            <Route path="/conformity/:id" element={<ConformityDetailsView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(/The highstate failed to run/)).toBeVisible();
+    expect(screen.getByText(/Rendering SLS "base:web" failed/)).toBeVisible();
+    expect(screen.queryByText('Succeeded:')).not.toBeInTheDocument();
+  });
 });

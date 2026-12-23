@@ -3,20 +3,24 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
 
+export type ConformityStatus = 'conforming' | 'non_conforming' | 'failed_to_run' | 'no_highstate';
+
 export interface Conformity {
-  alter_time: string;
+  /** Null if there is no highstate. */
+  alter_time: string | null;
   true_count: number;
   false_count: number;
   changed_count: number;
   unchanged_count: number;
   success: boolean;
+  status: ConformityStatus;
   id: string;
 }
 
 export interface ConformityFilter {
   /** Supports the wildcards * and ?. */
   id?: string;
-  success?: boolean;
+  status?: ConformityStatus;
   since?: string;
   until?: string;
   order_by?: string;
