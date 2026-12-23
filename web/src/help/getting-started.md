@@ -50,6 +50,10 @@ The **Dashboard**, the first page after you sign in, shows what needs you:
 
 Each card shows only what you may see. **Arrange** hides cards and changes their order. The choice is saved with your preferences, and cards added in later versions appear at the end.
 
+## Watch events
+
+**Watch live** on [Events](/events) shows new events as they arrive. **Pause** holds the list still, and tells how many events wait.
+
 ## Save filters
 
 [Functions](/functions) shows how often functions ran and failed on each day, for example to notice that more runners fail. Choose **All runners**, or any functions. You see it if you may read the jobs of all minions.

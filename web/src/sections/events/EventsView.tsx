@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
 import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
@@ -47,6 +49,11 @@ const EventsView: React.FC = () => {
     { keepPrevious: true, interval: auto.interval }
   );
 
+  // The live page has these filters too.
+  const live = new URLSearchParams(
+    ['tag', 'master_id'].filter((name) => get(name)).map((name) => [name, get(name)])
+  ).toString();
+
   return (
     <Box>
       <Typography variant="h4" gutterBottom>
@@ -76,6 +83,9 @@ const EventsView: React.FC = () => {
         onClear={filters.clear}
         onSince={(since) => filters.setAll({ since, until: '' })}
       >
+        <Button size="small" component={Link} to={`/events/live${live ? `?${live}` : ''}`}>
+          Watch live
+        </Button>
         <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
       </ListNote>
       <PagedTable
