@@ -25,8 +25,9 @@ export interface Column {
 
 interface PagedTableProps {
   label: string;
-  /** Every row starts with a cell for its expand button, which has no heading. */
   columns: Column[];
+  /** The headings before the columns. By default an empty one, above the buttons that expand rows. */
+  leading?: React.ReactNode[];
   emptyMessage: string;
   isLoading: boolean;
   isUpdating: boolean;
@@ -44,6 +45,7 @@ interface PagedTableProps {
 const PagedTable: React.FC<PagedTableProps> = ({
   label,
   columns,
+  leading = [<TableCell key="expand" />],
   emptyMessage,
   isLoading,
   isUpdating,
@@ -71,7 +73,7 @@ const PagedTable: React.FC<PagedTableProps> = ({
         <Table size="small" aria-label={label} aria-busy={isUpdating}>
           <TableHead>
             <TableRow>
-              <TableCell />
+              {leading}
               {columns.map((column) => (
                 <TableCell key={column.label}>
                   {column.sort ? (
@@ -98,7 +100,7 @@ const PagedTable: React.FC<PagedTableProps> = ({
             {children}
             {children.length === 0 && (
               <TableRow>
-                <TableCell colSpan={columns.length + 1}>
+                <TableCell colSpan={columns.length + leading.length}>
                   {page > 1 ? (
                     <>
                       There is nothing on page {page}.{' '}

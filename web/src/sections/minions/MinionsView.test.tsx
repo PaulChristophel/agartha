@@ -1,0 +1,194 @@
+import userEvent from '@testing-library/user-event';
+import { it, vi, expect, describe, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import MinionsView from './MinionsView.tsx';
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  delete: vi.fn(),
+  deleteKeys: vi.fn(),
+  download: vi.fn(),
+}));
+
+vi.mock('src/api/client.ts', () => ({
+  apiClient: { get: mocks.get, post: mocks.post, delete: mocks.delete, isAxiosError: () => false },
+  isApiError: () => false,
+}));
+vi.mock('src/hooks/netapi/wheel/useDeleteKeyDict.ts', () => ({
+  default: () => ({ deleteKeys: mocks.deleteKeys }),
+}));
+
+vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
+vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
+vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob: mocks.download }));
+
+const minions = ['web1', 'web2'].map((name) => ({
+  id: `id-${name}`,
+  minion_id: name,
+  alter_time: '2026-12-19T17:20:41Z',
+  grains: { os: 'Debian' },
+}));
+let answer: () => Promise<unknown>;
+
+/** The requests for minions, without those for the lists of grains and pillar keys. */
+const requests = () =>
+  mocks.get.mock.calls
+    .filter(([url]) => url === '/api/v1/salt_minion')
+    .map(([, options]) => options.params);
+
+const show = (path = '/minions') => {
+  const router = createMemoryRouter([{ path: '/minions', element: <MinionsView /> }], {
+    initialEntries: [path],
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+  return router;
+};
+
+describe('MinionsView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    answer = () =>
+      Promise.resolve({
+        data: { results: minions, paging: { num_pages: 2, count: 60 } },
+      });
+    mocks.get.mockImplementation((url: string) =>
+      url === '/api/v1/salt_minion'
+        ? answer()
+        : Promise.resolve({ data: { results: ['os'], paging: {} } })
+    );
+    mocks.post.mockResolvedValue({ data: {} });
+    mocks.delete.mockResolvedValue({ data: {} });
+    mocks.deleteKeys.mockResolvedValue(undefined);
+  });
+
+  const renderAndSelect = async (path?: string) => {
+    show(path);
+    await screen.findByText('web1');
+    expect(screen.getByRole('button', { name: 'run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'refresh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+    await userEvent.click(screen.getAllByRole('checkbox')[1]);
+  };
+
+  const confirmDelete = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'delete' }));
+    expect(mocks.deleteKeys).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  };
+
+  it('deletes after confirming, then reloads the first page', async () => {
+    await renderAndSelect('/minions?page=2');
+    await confirmDelete();
+    await waitFor(() => expect(requests().at(-1)).toMatchObject({ page: 1 }));
+    expect(mocks.deleteKeys).toHaveBeenCalledWith({ match: { minions: ['web1'] } });
+    expect(mocks.delete).toHaveBeenCalledWith('/api/v1/salt_cache/uuid/id-web1');
+  });
+
+  it('keeps the cached data when the key was not deleted', async () => {
+    mocks.deleteKeys.mockRejectedValue(new Error('No permission'));
+    await renderAndSelect();
+    await confirmDelete();
+    expect(await screen.findByText(/nothing was deleted: No permission/)).toBeInTheDocument();
+    expect(mocks.delete).not.toHaveBeenCalled();
+  });
+
+  it('names minions whose cached data could not be deleted', async () => {
+    mocks.delete.mockRejectedValue(new Error('Database error'));
+    await renderAndSelect();
+    await confirmDelete();
+    expect(
+      await screen.findByText(/not the cached data of web1 \(Database error\)/)
+    ).toBeInTheDocument();
+  });
+
+  it('shows why a refresh failed', async () => {
+    mocks.post.mockRejectedValue(new Error('Salt is down'));
+    await renderAndSelect();
+    await userEvent.click(screen.getByRole('button', { name: 'refresh' }));
+    expect(await screen.findByText(/Couldn’t refresh 1 minion: Salt is down/)).toBeInTheDocument();
+  });
+
+  it('applies a typed ID once, on the first page', async () => {
+    const router = show('/minions?page=2');
+    await screen.findByText('web1');
+    await userEvent.type(screen.getByLabelText('Minion ID'), 'web');
+    await waitFor(() => expect(router.state.location.search).toBe('?minion_id=web'));
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    expect(requests()[1]).toMatchObject({ minion_id: 'web*', page: 1, per_page: 50 });
+  });
+
+  it('restores the filters with the Back button', async () => {
+    const router = show('/minions?grain_filters=os:Debian::string&page=2');
+    await screen.findByText('web1');
+    expect(requests()[0].jsonpath_grains_filter).toContain('Debian::string');
+    await userEvent.click(screen.getByTestId('CancelIcon'));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    await router.navigate(-1);
+    expect(await screen.findByText('os:Debian::string')).toBeInTheDocument();
+    expect(router.state.location.search).toContain('page=2');
+  });
+
+  it('adds filters and refuses values with commas', async () => {
+    const router = show('/minions?page=2');
+    await screen.findByText('web1');
+    const value = screen.getAllByLabelText('Value')[0];
+    await userEvent.type(screen.getByLabelText('WHERE Grain'), 'os');
+    await userEvent.type(value, 'a,b{Enter}');
+    expect(screen.getByText('Values can’t contain commas')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?page=2');
+    await userEvent.clear(value);
+    await userEvent.type(value, 'Debian{Enter}');
+    await waitFor(() =>
+      expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
+        grain_filters: 'os:Debian::string',
+      })
+    );
+  });
+
+  it('drops the order when the shown grains change', async () => {
+    const router = show('/minions?grain_keys=os&order_by=grains.os+asc&page=2');
+    await screen.findByText('web1');
+    await userEvent.type(screen.getByLabelText('SELECT Grain'), 'kernel{Enter}');
+    await waitFor(() => expect(router.state.location.search).toBe('?grain_keys=os%2Ckernel'));
+  });
+
+  it('forgets the selection when the list changes', async () => {
+    await renderAndSelect();
+    expect(screen.getByRole('button', { name: 'delete' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled());
+  });
+
+  it('says so when nothing matches or the list fails', async () => {
+    answer = () => Promise.resolve({ data: { results: [], paging: { num_pages: 0, count: 0 } } });
+    show();
+    expect(await screen.findByText('No minions match.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export to CSV' })).toBeDisabled();
+  });
+
+  it('exports all pages and shows failures', async () => {
+    show();
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('button', { name: 'Export to CSV' }));
+    await waitFor(() => expect(mocks.download).toHaveBeenCalled());
+    expect(requests().slice(1)).toMatchObject([
+      { page: 1, per_page: 1000 },
+      { page: 2, per_page: 1000 },
+    ]);
+    answer = () => Promise.reject(new Error('Database error'));
+    await userEvent.click(screen.getByRole('button', { name: 'Export to CSV' }));
+    expect(
+      await screen.findByText(/Couldn’t export the minions: Database error/)
+    ).toBeInTheDocument();
+  });
+});

@@ -13,6 +13,22 @@ export interface PageOptions {
   keepPrevious?: boolean;
 }
 
+export async function fetchPage<Row>(
+  url: string,
+  params: object,
+  signal?: AbortSignal
+): Promise<Page<Row>> {
+  try {
+    return (await apiClient.get<Page<Row>>(url, { params, signal })).data;
+  } catch (failure) {
+    // The API answers 404 when nothing matches.
+    if (isApiError(failure) && failure.status === 404) {
+      return { results: [], paging: { num_pages: 0, count: 0 } };
+    }
+    throw failure;
+  }
+}
+
 /** Loads one page of a list. */
 export default function usePage<Row>(
   queryKey: QueryKey,
@@ -25,17 +41,7 @@ export default function usePage<Row>(
     // These lists grow all the time, so opening one again always asks for new rows.
     staleTime: 0,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
-    queryFn: async ({ signal }): Promise<Page<Row>> => {
-      try {
-        return (await apiClient.get<Page<Row>>(url, { params, signal })).data;
-      } catch (failure) {
-        // The API answers 404 when nothing matches.
-        if (isApiError(failure) && failure.status === 404) {
-          return { results: [], paging: { num_pages: 0, count: 0 } };
-        }
-        throw failure;
-      }
-    },
+    queryFn: ({ signal }) => fetchPage<Row>(url, params, signal),
   });
 
   return {

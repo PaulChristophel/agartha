@@ -35,6 +35,9 @@ const filterTypeOptions: FilterTypeaheadOption<MinionFilterType>[] = [
   { value: 'null', label: 'null' },
 ];
 
+/** Commas separate the filters, in the address as well as in the API. */
+const hasComma = (value: string) => value.includes(',');
+
 interface MinionsSearchProps {
   minionID: string;
   setMinionID: (value: string) => void;
@@ -45,12 +48,11 @@ interface MinionsSearchProps {
   grainKeys: string[];
   setGrainKeys: (value: string[]) => void;
   grainFilters: string[];
-  setGrainFilters: React.Dispatch<React.SetStateAction<string[]>>;
+  setGrainFilters: (value: string[]) => void;
   pillarKeys: string[];
   setPillarKeys: (value: string[]) => void;
   pillarFilters: string[];
-  setPillarFilters: React.Dispatch<React.SetStateAction<string[]>>;
-  setOrderBy: (orderBy: string) => void;
+  setPillarFilters: (value: string[]) => void;
 }
 
 const MinionsSearch: React.FC<MinionsSearchProps> = ({
@@ -68,7 +70,6 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
   setPillarKeys,
   pillarFilters,
   setPillarFilters,
-  setOrderBy,
 }) => {
   const [grainInputValue, setGrainInputValue] = useState('');
   const [grainPage, setGrainPage] = useState(1);
@@ -179,12 +180,10 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
 
   const handleGrainKeyChange = (_event: React.ChangeEvent<unknown>, newValue: string[]) => {
     setGrainKeys(newValue);
-    setOrderBy('');
   };
 
   const handlePillarKeyChange = (_event: React.ChangeEvent<unknown>, newValue: string[]) => {
     setPillarKeys(newValue);
-    setOrderBy('');
   };
 
   const handleGrainsScroll = (event: React.SyntheticEvent) => {
@@ -206,47 +205,37 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
   };
 
   const handleAddGrainFilter = () => {
-    if (!grainFilterPath.trim() || !grainFilterValue.trim()) {
+    if (!grainFilterPath.trim() || !grainFilterValue.trim() || hasComma(grainFilterValue)) {
       return;
     }
 
     const normalizedPath = grainFilterPath.trim();
     const operatorSuffix = grainFilterOperator === 'eq' ? '' : `::${grainFilterOperator}`;
     const newFilter = `${normalizedPath}:${grainFilterValue.trim()}::${grainFilterType}${operatorSuffix}`;
-    setGrainFilters((prev) => {
-      if (prev.includes(newFilter)) {
-        return prev;
-      }
-      return [...prev, newFilter];
-    });
+    if (!grainFilters.includes(newFilter)) setGrainFilters([...grainFilters, newFilter]);
     setGrainFilterValue('');
     setGrainFilterPath('');
   };
 
   const handleRemoveFilter = (targetFilter: string) => {
-    setGrainFilters((prev) => prev.filter((filter) => filter !== targetFilter));
+    setGrainFilters(grainFilters.filter((filter) => filter !== targetFilter));
   };
 
   const handleAddPillarFilter = () => {
-    if (!pillarFilterPath.trim() || !pillarFilterValue.trim()) {
+    if (!pillarFilterPath.trim() || !pillarFilterValue.trim() || hasComma(pillarFilterValue)) {
       return;
     }
 
     const normalizedPath = pillarFilterPath.trim();
     const operatorSuffix = pillarFilterOperator === 'eq' ? '' : `::${pillarFilterOperator}`;
     const newFilter = `${normalizedPath}:${pillarFilterValue.trim()}::${pillarFilterType}${operatorSuffix}`;
-    setPillarFilters((prev) => {
-      if (prev.includes(newFilter)) {
-        return prev;
-      }
-      return [...prev, newFilter];
-    });
+    if (!pillarFilters.includes(newFilter)) setPillarFilters([...pillarFilters, newFilter]);
     setPillarFilterValue('');
     setPillarFilterPath('');
   };
 
   const handleRemovePillarFilter = (targetFilter: string) => {
-    setPillarFilters((prev) => prev.filter((filter) => filter !== targetFilter));
+    setPillarFilters(pillarFilters.filter((filter) => filter !== targetFilter));
   };
 
   const grainValuePlaceholder =
@@ -416,6 +405,8 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             value={grainFilterValue}
             onChange={(e) => setGrainFilterValue(e.target.value)}
             placeholder={grainValuePlaceholder}
+            error={hasComma(grainFilterValue)}
+            helperText={hasComma(grainFilterValue) ? 'Values can’t contain commas' : ''}
             sx={{ flex: 1 }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -508,6 +499,8 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             value={pillarFilterValue}
             onChange={(e) => setPillarFilterValue(e.target.value)}
             placeholder={pillarValuePlaceholder}
+            error={hasComma(pillarFilterValue)}
+            helperText={hasComma(pillarFilterValue) ? 'Values can’t contain commas' : ''}
             sx={{ flex: 1 }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
