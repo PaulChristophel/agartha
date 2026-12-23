@@ -6,6 +6,7 @@ import { formatCommandLine } from './cli.ts';
 import {
   TARGET_TYPES,
   CLIENT_TYPES,
+  supportsTest,
   BATCH_PATTERN,
   parseFormArgs,
   type ClientType,
@@ -25,6 +26,8 @@ export interface FormState {
   kwargs: string;
   pillar: string;
   pillarVisible: boolean;
+  /** Only shows what would change, if the function can do that. */
+  test: boolean;
 }
 
 /** Reads the form from the address. The defaults fill in only what a new command leaves open. */
@@ -49,6 +52,8 @@ export const readForm = (
     kwargs: params.get('kwargs') ?? '',
     pillar: params.get('pillar') ?? '',
     pillarVisible: params.has('pillar'),
+    // A link must say so to change something right away.
+    test: params.get('test') !== 'false',
   };
 };
 
@@ -64,6 +69,7 @@ const formParams = (form: FormState): Record<string, string> => ({
   args: form.args,
   kwargs: form.kwargs,
   pillar: form.pillarVisible ? form.pillar : '',
+  test: supportsTest(form) && !form.test ? 'false' : '',
 });
 
 export const writeForm = (form: FormState) => {
@@ -85,6 +91,9 @@ const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(
 /** Converts a command to the form, or to null when the form can't show its arguments exactly. */
 function toForm(command: RunCommand): FormState | null {
   const { pillar, ...kwargs } = command.kwargs;
+  const testable = supportsTest(command);
+  const test = testable && kwargs.test === true;
+  if (test) delete kwargs.test;
   const form: FormState = {
     client: command.client,
     async: command.async,
@@ -99,6 +108,8 @@ function toForm(command: RunCommand): FormState | null {
       .join(','),
     pillar: pillar === undefined ? '' : JSON.stringify(pillar, null, 2),
     pillarVisible: pillar !== undefined,
+    // Unlike a new command, one that ran for real is shown as such.
+    test: test || !testable,
   };
   const exact =
     (pillar === undefined || (typeof pillar === 'object' && pillar !== null)) &&

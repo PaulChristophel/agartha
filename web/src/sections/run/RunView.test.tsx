@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import RunView from './RunView.tsx';
@@ -29,6 +29,7 @@ const sentPayload = () => mocks.post.mock.calls[0][1][0];
 
 describe('RunView', () => {
   beforeEach(() => {
+    mocks.post.mockReset();
     sessionStorage.clear();
     mocks.get.mockImplementation((url: string) =>
       Promise.resolve({
@@ -76,19 +77,52 @@ describe('RunView', () => {
     ).toHaveAttribute('href', '/job/20260904120000000000');
   });
 
-  it('adds test=True when testing and reports failures', async () => {
+  it('tests a state until the box is unchecked, and then asks', async () => {
     const user = userEvent.setup();
-    mocks.post.mockRejectedValue(new Error('Request failed'));
     await renderAt('?tgt=alpha&fun=state.apply');
     await user.click(screen.getByRole('button', { name: 'Test' }));
     expect(sentPayload().kwarg).toEqual({ test: true });
+
+    await user.click(screen.getByRole('checkbox', { name: /Test only/ }));
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('This changes the minions that match glob “alpha”.')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledTimes(2);
+    expect(mocks.post.mock.calls[1][1][0].kwarg).toBeUndefined();
+    await waitFor(() => expect(window.location.search).toContain('test=false'));
+  });
+
+  it.each([
+    ['False', 'Run'],
+    ['True', 'Test'],
+  ])('follows test=%s in the keyword arguments', async (value, button) => {
+    const user = userEvent.setup();
+    await renderAt(`?tgt=alpha&fun=state.apply&kwargs=test%3D${value}`);
+    expect(screen.getByRole('checkbox', { name: /Test only/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: button }));
+    if (button === 'Run') {
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    }
+    expect(sentPayload().kwarg).toEqual({ test: value === 'True' });
+  });
+
+  it('offers no test for functions that would ignore it, and reports failures', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockRejectedValue(new Error('Request failed'));
+    await renderAt('?tgt=alpha&fun=cmd.run&args=uptime');
+    expect(screen.queryByRole('checkbox', { name: /Test only/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Test' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(sentPayload().kwarg).toBeUndefined();
     expect(await screen.findByText('Request failed')).toBeInTheDocument();
   });
 
   it('fills in the form with a recent command, without running it', async () => {
     const user = userEvent.setup();
     await renderAt('?tgt=web*&fun=state.apply&args=gtad&batch=10');
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.click(screen.getByRole('button', { name: 'Test' }));
     const field = screen.getByLabelText('Function');
     await user.clear(field);
     await user.type(field, 'user.add');
@@ -112,7 +146,8 @@ describe('RunView', () => {
     await user.click(screen.getByRole('button', { name: 'Test' }));
     await user.click(screen.getByRole('button', { name: 'Recent commands' }));
     await user.click(screen.getByRole('menuitem', { name: /test=/ }));
-    expect(screen.getByLabelText('Keyword Arguments')).toHaveValue('test=True');
+    expect(screen.getByLabelText('Keyword Arguments')).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: /Test only/ })).toBeChecked();
   });
 
   it('shows documentation for the function', async () => {
