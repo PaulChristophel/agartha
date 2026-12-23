@@ -13,6 +13,8 @@ import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
 import useDebounce from 'src/hooks/useDebounce.ts';
 import useFetchFunKeys from 'src/hooks/saltReturn/useFetchFunKeys.ts';
 
+import { runnableFunction } from 'src/utils/saltFunctions.ts';
+
 import useFunctionDocs from './useFunctionDocs.ts';
 import { hasTarget, type ClientType } from './command.ts';
 
@@ -33,7 +35,7 @@ const FunctionField: React.FC<FunctionFieldProps> = ({ client, tgt, tgtType, val
   const { functionDocs, error, load } = useFunctionDocs(client);
 
   const documented = Object.keys(functionDocs?.docs ?? {});
-  const used = hasTarget(client) ? funKeys : [];
+  const used = hasTarget(client) ? funKeys.map(runnableFunction) : [];
   const options = [...new Set([...documented, ...used])].sort();
 
   const renderDocs = () => {
