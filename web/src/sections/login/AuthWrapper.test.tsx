@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { Route, Routes, MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { useSession, sessionStore } from 'src/api/session.ts';
 
+import { takePage } from './returnPath.ts';
 import AuthWrapper from './AuthWrapper.tsx';
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), loadPreferences: vi.fn() }));
@@ -17,6 +18,7 @@ describe('AuthWrapper', () => {
 
   beforeEach(() => {
     sessionStore.reset();
+    sessionStorage.clear();
     mocks.loadPreferences.mockResolvedValue({});
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
@@ -24,7 +26,7 @@ describe('AuthWrapper', () => {
   const renderRoute = () =>
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/protected']}>
+        <MemoryRouter initialEntries={['/protected?minion=web1#top']}>
           <Routes>
             <Route path="/login" element={<div>login page</div>} />
             <Route
@@ -94,6 +96,25 @@ describe('AuthWrapper', () => {
     renderRoute();
 
     expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(takePage()).toBe('/protected?minion=web1#top');
+    expect(takePage()).toBe('/');
+  });
+
+  it('remembers the page when the session ends, but not when the user signs out', async () => {
+    mocks.getSession.mockResolvedValue({ id: 1, username: 'alice' });
+    const view = renderRoute();
+    await screen.findByText('protected page');
+    act(() => sessionStore.clear());
+    expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(takePage()).toBe('/protected?minion=web1#top');
+    view.unmount();
+
+    sessionStore.reset();
+    renderRoute();
+    await screen.findByText('protected page');
+    act(() => sessionStore.signOut());
+    expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(takePage()).toBe('/');
   });
 
   it('cancels session validation when the protected view unmounts', () => {

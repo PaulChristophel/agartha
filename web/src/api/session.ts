@@ -7,6 +7,8 @@ export type SessionStatus = 'unknown' | 'authenticated' | 'anonymous';
 export interface SessionSnapshot {
   status: SessionStatus;
   authUser: AuthUser | null;
+  /** Whether the user chose to sign out, rather than the session having ended. */
+  signedOut?: boolean;
 }
 
 const listeners = new Set<() => void>();
@@ -29,6 +31,9 @@ export const sessionStore = {
   },
   clear() {
     emitChange({ status: 'anonymous', authUser: null });
+  },
+  signOut() {
+    emitChange({ status: 'anonymous', authUser: null, signedOut: true });
   },
   reset() {
     emitChange({ status: 'unknown', authUser: null });

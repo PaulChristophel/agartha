@@ -1,6 +1,7 @@
 import { Helmet } from 'react-helmet-async';
 
 import { KeysView } from 'src/sections/keys';
+import AuthWrapper from 'src/sections/login/AuthWrapper.tsx';
 
 // ----------------------------------------------------------------------
 
@@ -11,7 +12,9 @@ export default function KeysPage() {
         <title> Keys | Agartha </title>
       </Helmet>
 
-      <KeysView />
+      <AuthWrapper>
+        <KeysView />
+      </AuthWrapper>
     </>
   );
 }

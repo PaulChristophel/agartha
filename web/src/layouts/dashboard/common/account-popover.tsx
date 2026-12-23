@@ -36,7 +36,7 @@ export default function AccountPopover() {
     try {
       next = await logout();
     } finally {
-      sessionStore.clear();
+      sessionStore.signOut();
       queryClient.clear();
       preferencesStore.clear();
       if (next) window.location.assign(next);
