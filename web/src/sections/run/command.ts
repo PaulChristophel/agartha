@@ -27,14 +27,42 @@ export interface RunCommand {
   timeout: string;
   tgt: string;
   tgtType: string;
+  /** One function, or several that run in one command, separated by commas. */
   fun: string;
+  /** With several functions, the list of arguments of each one. */
   args: unknown[];
   kwargs: Record<string, unknown>;
 }
 
+/** Whether Salt reads an item of a list of arguments as keyword arguments. */
+export const isKwargs = (arg: unknown): arg is Record<string, unknown> =>
+  typeof arg === 'object' && arg !== null && '__kwarg__' in arg && arg.__kwarg__ === true;
+
 export const hasTarget = (client: ClientType) => client === 'local' || client === 'ssh';
 export const supportsAsync = (client: ClientType) => client !== 'ssh';
 export const supportsBatch = (client: ClientType) => client === 'local';
+
+/** The functions of a command that runs several at once. Only minions can do that. */
+export function combinedFunctions({ client, fun }: Pick<RunCommand, 'client' | 'fun'>): string[] {
+  if (client !== 'local' || !fun.includes(',')) return [];
+  return fun
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+/** The arguments of each function of a command that runs several at once. */
+function combinedArguments(functions: string[], { args, kwargs }: RunCommand): unknown[] {
+  // Minions don't answer unless each function has a list, even without arguments.
+  if (args.length === 0 && Object.keys(kwargs).length === 0) return functions.map(() => []);
+  const complete = args.length === functions.length && args.every(Array.isArray);
+  if (!complete || Object.keys(kwargs).length > 0) {
+    throw new Error(
+      'To give arguments to several functions, use the CLI and put " , " between those of each function.'
+    );
+  }
+  return args;
+}
 
 /**
  * Salt's default of 5 seconds can make a batch give up on slow minions and leave their results out.
@@ -70,6 +98,11 @@ export function buildPayload(command: RunCommand): Record<string, unknown> {
 
     const timeout = parseInt(command.timeout || (batch !== '' ? BATCH_TIMEOUT : ''), 10);
     if (!Number.isNaN(timeout)) payload.timeout = timeout;
+  }
+
+  const functions = combinedFunctions(command);
+  if (functions.length > 0) {
+    return { ...payload, fun: functions, arg: combinedArguments(functions, command) };
   }
 
   const hasArgs = command.args.length > 0;

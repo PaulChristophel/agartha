@@ -30,6 +30,14 @@ func TestPayload(t *testing.T) {
 			`{"client":"runner_async","fun":"jobs.active","arg":[1],"kwarg":{}}`,
 		},
 		{
+			"several functions", model.JobCommand{Client: "local", Tgt: "*", TgtType: "glob", Fun: "state.sls,cmd.run", Args: []any{[]any{"web", map[string]any{"__kwarg__": true, "test": true}}, []any{"id"}}},
+			`{"client":"local","fun":["state.sls","cmd.run"],"tgt":"*","tgt_type":"glob","arg":[["web",{"__kwarg__":true,"test":true}],["id"]]}`,
+		},
+		{
+			"several functions without arguments", model.JobCommand{Client: "local", Tgt: "*", TgtType: "glob", Fun: "test.ping, test.version"},
+			`{"client":"local","fun":["test.ping","test.version"],"tgt":"*","tgt_type":"glob","arg":[[],[]]}`,
+		},
+		{
 			"salt-ssh", model.JobCommand{Client: "ssh", Async: true, Tgt: "*", TgtType: "glob", Fun: "test.ping"},
 			`{"client":"ssh","fun":"test.ping","tgt":"*","tgt_type":"glob"}`,
 		},

@@ -63,10 +63,13 @@ func Arguments(query *gorm.DB, column, words string, jsonb bool) (*gorm.DB, erro
 		query = query.Where(`EXISTS (SELECT 1 FROM (SELECT `+column+` AS value) AS given `+
 			`CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(given.value) = 'array' `+
 			`THEN given.value ELSE '[]'::jsonb END) AS item(value) `+
-			`CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_typeof(item.value) = 'object' `+
+			// Functions that ran in one command have a list of arguments each.
+			`CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(item.value) = 'array' `+
+			`THEN item.value ELSE jsonb_build_array(item.value) END) AS part(value) `+
+			`CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_typeof(part.value) = 'object' `+
 			`THEN (SELECT string_agg(entry.key || '=' || COALESCE(entry.value #>> '{}', 'None'), ' ') `+
-			`FROM jsonb_each(item.value) AS entry(key, value) WHERE entry.key <> '__kwarg__') `+
-			`ELSE item.value #>> '{}' END) AS shown(text) `+
+			`FROM jsonb_each(part.value) AS entry(key, value) WHERE entry.key <> '__kwarg__') `+
+			`ELSE part.value #>> '{}' END) AS shown(text) `+
 			`WHERE strpos(lower(shown.text), lower(?)) > 0)`, word)
 	}
 	return query, nil
