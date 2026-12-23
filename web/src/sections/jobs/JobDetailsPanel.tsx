@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 
 import {
   Box,
@@ -21,9 +21,11 @@ import {
   CircularProgress,
 } from '@mui/material';
 
-import useJobDetails from 'src/hooks/jid/useJobDetails.ts';
+import { useJobOutput } from 'src/hooks/jid/useJobOutput.ts';
 import { useMasterRun } from 'src/hooks/jid/useMasterRun.ts';
+import useJobDetails, { type JobReturn } from 'src/hooks/jid/useJobDetails.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
 import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
 import {
   masterRunOf,
@@ -45,24 +47,47 @@ function timestamp(value: string | null) {
   return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
 }
 
-function Payload({
-  label,
-  value,
-  format = formatPayload,
-}: {
-  label: string;
-  value: unknown;
-  format?: (value: unknown) => string;
-}) {
+function Payload({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Box component="details" onToggle={(event) => setOpen(event.currentTarget.open)} sx={{ my: 1 }}>
       <Box component="summary" sx={{ cursor: 'pointer' }}>
         {label}
       </Box>
-      {open && <SaltOutput maxHeight={350} output={format(value)} data={value} />}
+      {open && children}
     </Box>
   );
+}
+
+/** Loads the output of a minion once it is shown, because jobs can have many large ones. */
+function MinionOutput({
+  jid,
+  row,
+  field,
+  format = formatPayload,
+}: {
+  jid: string;
+  row: JobReturn;
+  field: 'return' | 'full_ret';
+  format?: (value: unknown) => string;
+}) {
+  const { data, error, isPending, isFetching, refetch } = useJobOutput(jid, row, field);
+  if (isPending) return <CircularProgress size={20} aria-label="Loading the output" />;
+  if (error) {
+    return (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" size="small" disabled={isFetching} onClick={() => void refetch()}>
+            Try again
+          </Button>
+        }
+      >
+        Couldn’t load the output: {errorMessage(error)}
+      </Alert>
+    );
+  }
+  return <SaltOutput maxHeight={350} output={format(data)} data={data} />;
 }
 
 export default function JobDetailsPanel({
@@ -276,16 +301,21 @@ export default function JobDetailsPanel({
                     </TableCell>
                     <TableCell>{timestamp(row.alter_time)}</TableCell>
                     <TableCell>
-                      <Payload
-                        label="Return"
-                        value={row.return}
-                        format={(value) =>
-                          onRunner?.playbook || onRunner?.adHoc
-                            ? formatMasterRun(row.id, { result: value })
-                            : formatMinion(row.id, value, isStateFunction(row.fun))
-                        }
-                      />
-                      <Payload label="Full return" value={row.full_ret} />
+                      <Payload label="Return">
+                        <MinionOutput
+                          jid={jid}
+                          row={row}
+                          field="return"
+                          format={(value) =>
+                            onRunner?.playbook || onRunner?.adHoc
+                              ? formatMasterRun(row.id, { result: value })
+                              : formatMinion(row.id, value, isStateFunction(row.fun))
+                          }
+                        />
+                      </Payload>
+                      <Payload label="Full return">
+                        <MinionOutput jid={jid} row={row} field="full_ret" />
+                      </Payload>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -307,7 +337,9 @@ export default function JobDetailsPanel({
               onPageChange={(_, next) => setPage(next)}
             />
           )}
-          <Payload label="Original job load" value={data.load} />
+          <Payload label="Original job load">
+            <SaltOutput maxHeight={350} output={formatPayload(data.load)} data={data.load} />
+          </Payload>
         </>
       )}
     </Stack>

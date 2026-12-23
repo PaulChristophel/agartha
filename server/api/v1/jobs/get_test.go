@@ -24,7 +24,7 @@ func TestJobDetail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_, err := logger.InitLogger(gin.TestMode)
 	require.NoError(t, err)
-	for _, scenario := range []string{"legacy", "jsonb", "empty", "missing", "job error", "return error"} {
+	for _, scenario := range []string{"legacy", "jsonb", "without output", "empty", "missing", "job error", "return error"} {
 		t.Run(scenario, func(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
 			require.NoError(t, err)
@@ -44,7 +44,11 @@ func TestJobDetail(t *testing.T) {
 				status = 404
 			default:
 				query.WillReturnRows(sqlmock.NewRows([]string{"jid", "load", "alter_time"}).AddRow("20260904120000000000", load, start))
-				returnsQuery := mock.ExpectQuery(`SELECT \* FROM "custom_returns" WHERE jid = \$1 ORDER BY id ASC`).WithArgs("20260904120000000000")
+				columns := `\*`
+				if scenario == "without output" {
+					columns = `"fun","jid","id","success","alter_time"`
+				}
+				returnsQuery := mock.ExpectQuery(`SELECT ` + columns + ` FROM "custom_returns" WHERE jid = \$1 ORDER BY id ASC`).WithArgs("20260904120000000000")
 				rows := sqlmock.NewRows([]string{"jid", "id", "fun", "return", "full_ret", "success", "alter_time"})
 				switch scenario {
 				case "return error":
@@ -52,6 +56,8 @@ func TestJobDetail(t *testing.T) {
 					status = 500
 				case "empty":
 					returnsQuery.WillReturnRows(rows)
+				case "without output":
+					returnsQuery.WillReturnRows(sqlmock.NewRows([]string{"fun", "jid", "id", "success", "alter_time"}).AddRow("test.ping", "20260904120000000000", "a", "true", start.Add(time.Minute)).AddRow("test.ping", "20260904120000000000", "b", "false", start.Add(2*time.Minute)))
 				default:
 					var yes, no any = "true", "false"
 					if scenario == "jsonb" {
@@ -64,7 +70,11 @@ func TestJobDetail(t *testing.T) {
 			router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
 			AddRoutes(router.Group("/api/v1"), database, config.SaltDBTables{JIDs: "custom_jobs", SaltReturns: "custom_returns", UseJSONB: scenario == "jsonb"})
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/jobs/20260904120000000000", nil))
+			target := "/api/v1/jobs/20260904120000000000"
+			if scenario == "without output" {
+				target += "?load_output=false"
+			}
+			router.ServeHTTP(response, httptest.NewRequest("GET", target, nil))
 			require.Equal(t, status, response.Code, response.Body.String())
 			require.NotContains(t, response.Body.String(), "private database error")
 			if status == 200 {
@@ -86,7 +96,11 @@ func TestJobDetail(t *testing.T) {
 					require.Equal(t, 1, detail.FailedCount)
 					require.Equal(t, 1, *detail.PendingCount)
 					require.Equal(t, start.Add(2*time.Minute), *detail.LastReturnAt)
-					require.Equal(t, true, detail.Returns[0].Return.Data)
+					if scenario == "without output" {
+						require.Contains(t, response.Body.String(), `"return":null,"full_ret":null`)
+					} else {
+						require.Equal(t, true, detail.Returns[0].Return.Data)
+					}
 				}
 			}
 			require.NoError(t, mock.ExpectationsWereMet())

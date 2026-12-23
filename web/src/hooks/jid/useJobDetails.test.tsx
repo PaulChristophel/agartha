@@ -55,6 +55,28 @@ describe('job detail fetching', () => {
     await advance(10_000);
     expect(api.get).toHaveBeenCalledTimes(calls + 1);
   });
+  it('loads the output of an only return once, but not again with each refresh', async () => {
+    vi.useFakeTimers();
+    const row = { id: 'master', alter_time: '2026-12-22T10:00:00Z', return: null };
+    api.get.mockImplementation(async (url: string) =>
+      url === '/api/v1/salt_return/job-1/master'
+        ? { data: { return: { fun: 'runner.salt.cmd' } } }
+        : { data: { jid: 'job-1', returns: [row] } }
+    );
+    const client = new QueryClient();
+    const { result, unmount } = renderHook(() => useJobDetails('job-1'), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await advance(10);
+    expect(result.current.data?.returns[0].return).toEqual({ fun: 'runner.salt.cmd' });
+    await advance(5_000);
+    const urls = api.get.mock.calls.map(([url]) => url as string);
+    expect(urls.filter((url) => url.startsWith('/api/v1/jobs/'))).toHaveLength(2);
+    expect(urls.filter((url) => url.startsWith('/api/v1/salt_return/'))).toHaveLength(1);
+    unmount();
+  });
   it('keeps refreshing slowly while minions still have to answer', async () => {
     vi.useFakeTimers();
     const job = { pending_count: 1, started_at: new Date().toISOString() };

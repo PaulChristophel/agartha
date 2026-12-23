@@ -21,7 +21,7 @@ const load = {
 const playbook = { playbook_id: 12, version: 3, place: 'runner', tgt: '5', tgtType: 'inventory' };
 const stats = { pi1: { ok: 1 }, pi2: { unreachable: 1 } };
 
-let returned: object[] = [];
+let returned: { id: string; fun: string; success: boolean; return: unknown }[] = [];
 const show = () => {
   api.get.mockImplementation(async (url: string, options?: { params?: { tag?: string } }) => {
     if (url === '/api/v1/runs') return { data: [{ name: 'Lobby', playbook }] };
@@ -29,11 +29,12 @@ const show = () => {
       const data = { id: 'runner1', data: { tasks: 2, lines: ['changed: [pi1]'] } };
       return { data: { results: [{ data, alter_time: new Date().toISOString() }] } };
     }
+    if (url === '/api/v1/salt_return/2026/runner1') return { data: returned[0] };
     return {
       data: {
         jid: '2026',
         load,
-        returns: returned,
+        returns: returned.map((row) => ({ ...row, return: null })),
         targets: ['runner1'],
         targeted_count: 1,
         returned_count: returned.length,
