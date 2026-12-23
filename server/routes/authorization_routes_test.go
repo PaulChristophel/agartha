@@ -109,6 +109,14 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			expectSaltKeys:     true,
 		},
 		{
+			name:               "key.finger",
+			method:             http.MethodPost,
+			path:               "/api/v1/salt_keys/minion_keys/fingerprints",
+			allowedPermissions: `[{"@wheel":["key.finger"]}]`,
+			deniedPermissions:  `[{"@wheel":["key.list_all"]}]`,
+			allowedStatus:      http.StatusBadRequest,
+		},
+		{
 			name:               "key.accept",
 			method:             http.MethodPost,
 			path:               "/api/v1/salt_keys/minion_keys/accept",

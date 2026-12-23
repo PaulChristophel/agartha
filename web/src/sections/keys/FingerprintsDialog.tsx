@@ -1,5 +1,4 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
 
 import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
@@ -15,10 +14,9 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import { errorMessage } from 'src/utils/errorMessage.ts';
+import useFingerprints from 'src/hooks/netapi/wheel/useFingerprints.ts';
 
-import { executeWheel } from 'src/api/salt.ts';
-import { queryKeys } from 'src/api/queryKeys.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import type { KeyRow } from './KeysTable.tsx';
 import type { KeyState } from './keyStates.ts';
@@ -31,9 +29,6 @@ const SALT_STATES: Record<KeyState, string> = {
   rejected: 'minions_rejected',
 };
 
-/** Fingerprints by state and minion. A minion can have several denied keys. */
-type Fingerprints = Partial<Record<string, Record<string, string | string[]>>>;
-
 interface FingerprintsDialogProps {
   rows: KeyRow[];
   onClose: () => void;
@@ -42,17 +37,7 @@ interface FingerprintsDialogProps {
 /** Shows the fingerprints of keys, to compare with those on the minions before accepting them. */
 const FingerprintsDialog: React.FC<FingerprintsDialogProps> = ({ rows, onClose }) => {
   const names = [...new Set(rows.map((row) => row.name))];
-  const { data, isPending, error } = useQuery({
-    queryKey: queryKeys.saltKeys.fingerprints(names),
-    queryFn: ({ signal }) =>
-      executeWheel<{ fun: string; match: string[] }, Fingerprints>(
-        { fun: 'key.finger', match: names },
-        signal
-      ),
-    // A minion can get a new key at any time, and an old fingerprint would then mislead.
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const { data, isPending, error } = useFingerprints(names);
 
   const fingerprintOf = ({ name, state }: KeyRow) => {
     const found = data?.[SALT_STATES[state]]?.[name];
