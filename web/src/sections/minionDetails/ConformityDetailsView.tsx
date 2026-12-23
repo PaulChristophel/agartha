@@ -53,7 +53,7 @@ const ConformityDetailsView: React.FC = () => {
         </Button>
       )}
       {(failedToRun || !showsOutput) && (
-        <StateList states={states} filter={filter} onFilter={setFilter} />
+        <StateList states={states} filter={filter} onFilter={setFilter} minion={id} />
       )}
       {(failedToRun || showsOutput) && (
         <SaltOutput name={`${id}-highstate`} output={formatPayload(fullRet)} data={fullRet} />

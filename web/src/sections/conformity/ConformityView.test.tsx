@@ -158,6 +158,10 @@ describe('ConformityView', () => {
       'href',
       '/run?tgt=web1%2Cweb6&tgt_type=list'
     );
+    expect(dialog.getByRole('link', { name: 'Run this state' })).toHaveAttribute(
+      'href',
+      '/run?tgt=web1%2Cweb6&tgt_type=list&fun=state.sls_id&args=nginx%2Cweb'
+    );
   });
 
   it('sorts counts from high to low first', async () => {

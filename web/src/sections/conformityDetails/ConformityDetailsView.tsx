@@ -39,7 +39,7 @@ const ConformityDetailsPage: React.FC = () => {
         ['Returned', formatTime(alterTime)],
       ]}
     >
-      <StateList states={states} filter={filter} onFilter={setFilter} />
+      <StateList states={states} filter={filter} onFilter={setFilter} minion={id} />
       {states.length === 0 && (
         <SaltOutput
           name={`${id}-highstate`}
