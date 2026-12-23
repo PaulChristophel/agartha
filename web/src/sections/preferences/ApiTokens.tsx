@@ -15,10 +15,12 @@ import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
+import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import { TOKENS_URL, useApiTokens, type ApiToken } from 'src/hooks/tokens/useApiTokens.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
@@ -59,8 +61,19 @@ function lifetimes({ max_days: max, default_days: suggested }: Limits): [number,
   return offered;
 }
 
+type Use = 'run' | 'jobs' | 'read';
+
+const USES: [Use, string][] = [
+  ['run', 'Run and follow jobs'],
+  ['jobs', 'Run and follow chosen jobs'],
+  ['read', 'Only read'],
+];
+
 /** Shows a new token once, with how to use it. */
-const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onClose }) => {
+const NewToken: React.FC<{ token: ApiToken & { token: string }; onClose: () => void }> = ({
+  token: { token, access, saved_job_ids: jobs },
+  onClose,
+}) => {
   const [copied, setCopied] = useState(false);
   const { origin } = window.location;
   return (
@@ -69,8 +82,11 @@ const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onC
       <DialogContent>
         <Stack spacing={2}>
           <Alert severity="warning">
-            Copy it now: it can’t be shown again. Anyone with it can run your saved jobs with your
-            Salt permissions, so keep it like a password.
+            Copy it now: it can’t be shown again. Anyone with it can{' '}
+            {access === 'read'
+              ? 'read what you can, such as grains, pillar and returns'
+              : `run ${jobs.length > 0 ? 'the chosen' : 'your'} saved jobs with your Salt permissions`}
+            , so keep it like a password.
           </Alert>
           <TextField
             label="Token"
@@ -84,15 +100,21 @@ const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onC
           >
             {copied ? 'Copied' : 'Copy'}
           </Button>
-          <Typography variant="body2">For example, to run saved job 12 and follow it:</Typography>
+          <Typography variant="body2">
+            {access === 'read'
+              ? 'For example, to list minions:'
+              : `For example, to run saved job ${jobs[0] ?? 12} and follow it:`}
+          </Typography>
           <Typography
             component="pre"
             sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', m: 0 }}
           >
-            {`curl -X POST ${origin}/api/v1/runs \\
+            {access === 'read'
+              ? `curl ${origin}/api/v1/salt_minion -H "Authorization: Bearer $AGARTHA_TOKEN"`
+              : `curl -X POST ${origin}/api/v1/runs \\
   -H "Authorization: Bearer $AGARTHA_TOKEN" \\
   -H "Content-Type: application/json" \\
-  -d '{"saved_job_id": 12, "answers": {}}'
+  -d '{"saved_job_id": ${jobs[0] ?? 12}, "answers": {}}'
 
 curl ${origin}/api/v1/runs/<id> -H "Authorization: Bearer $AGARTHA_TOKEN"`}
           </Typography>
@@ -126,7 +148,17 @@ const ApiTokens: React.FC = () => {
   const customValue = Number(customDays);
   const customValid =
     Number.isInteger(customValue) && customValue >= 1 && customValue <= (limits.max_days || 3650);
-  const [created, setCreated] = useState<string | null>(null);
+  const [use, setUse] = useState<Use>('run');
+  const [jobs, setJobs] = useState<number[]>([]);
+  const { data: savedJobs = [] } = useSavedJobs();
+  const jobName = (id: number) => savedJobs.find((job) => job.id === id)?.name ?? `Job ${id}`;
+  const describeUse = (token: ApiToken) => {
+    if (token.access === 'read') return 'Only read';
+    return token.saved_job_ids.length > 0
+      ? `Run ${token.saved_job_ids.map(jobName).join(', ')}`
+      : 'Run and follow jobs';
+  };
+  const [created, setCreated] = useState<(ApiToken & { token: string }) | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const all = superuser && everyone;
   const { data: tokens = [], error } = useApiTokens(all);
@@ -137,11 +169,14 @@ const ApiTokens: React.FC = () => {
         await apiClient.post<ApiToken & { token: string }>(URL, {
           name: name.trim(),
           days: custom ? customValue : days,
+          access: use === 'read' ? 'read' : 'run',
+          saved_job_ids: use === 'jobs' ? jobs : [],
         })
       ).data,
     onSuccess: (token) => {
-      setCreated(token.token);
+      setCreated(token);
       setName('');
+      setJobs([]);
       void refresh();
     },
   });
@@ -157,9 +192,9 @@ const ApiTokens: React.FC = () => {
     <Stack spacing={2}>
       <Typography variant="h6">API tokens</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Scripts, such as deployment pipelines, can use a token to list saved jobs and schedules, run
-        them and follow the results, with your Salt permissions at that time. Tokens can do nothing
-        else.
+        Scripts, such as deployment pipelines, can use a token to run saved jobs and schedules and
+        follow the results, or only to read minions, returns, conformity and jobs. They have your
+        Salt permissions at that time. Tokens can do nothing else.
       </Typography>
       <Stack
         direction="row"
@@ -207,10 +242,45 @@ const ApiTokens: React.FC = () => {
             sx={{ width: 110 }}
           />
         )}
+        <TextField
+          select
+          size="small"
+          label="Can"
+          value={use}
+          onChange={(event) => setUse(event.target.value as Use)}
+        >
+          {USES.map(([value, label]) => (
+            <MenuItem key={value} value={value}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+        {use === 'jobs' && (
+          <Autocomplete
+            multiple
+            size="small"
+            sx={{ minWidth: 260 }}
+            value={jobs}
+            options={savedJobs.map((job) => job.id)}
+            getOptionLabel={jobName}
+            onChange={(_, value) => setJobs(value)}
+            renderOption={({ key: _, ...props }, id) => (
+              <li {...props} key={id}>
+                {jobName(id)}
+              </li>
+            )}
+            renderInput={(input) => <TextField {...input} label="Saved jobs" />}
+          />
+        )}
         <Button
           type="submit"
           variant="outlined"
-          disabled={!name.trim() || (custom && !customValid) || create.isPending}
+          disabled={
+            !name.trim() ||
+            (custom && !customValid) ||
+            (use === 'jobs' && jobs.length === 0) ||
+            create.isPending
+          }
         >
           Create token
         </Button>
@@ -233,6 +303,7 @@ const ApiTokens: React.FC = () => {
               <TableCell>Name</TableCell>
               <TableCell>Starts with</TableCell>
               {all && <TableCell>Owner</TableCell>}
+              <TableCell>Can</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>Last used</TableCell>
               <TableCell>Expires</TableCell>
               <TableCell />
@@ -246,6 +317,7 @@ const ApiTokens: React.FC = () => {
                   {token.prefix}…
                 </TableCell>
                 {all && <TableCell>{token.owner}</TableCell>}
+                <TableCell>{describeUse(token)}</TableCell>
                 <TableCell>
                   {token.last_used_at ? formatTime(token.last_used_at) : 'Never'}
                 </TableCell>

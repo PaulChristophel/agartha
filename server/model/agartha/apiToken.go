@@ -2,7 +2,15 @@ package model
 
 import "time"
 
-// APIToken lets scripts start and follow jobs as a user. Only the SHA-256 hash of the token is
+// What an API token can be used for.
+const (
+	// TokenRuns is for starting saved jobs and schedules, and following them.
+	TokenRuns = "run"
+	// TokenReads is for reading minions, returns, conformity, jobs and runs. It can't start anything.
+	TokenReads = "read"
+)
+
+// APIToken lets scripts use a part of the API as a user. Only the SHA-256 hash of the token is
 // stored. The token shows once, when it is created.
 type APIToken struct {
 	ID     uint     `gorm:"primaryKey;autoIncrement:true"`
@@ -12,9 +20,13 @@ type APIToken struct {
 	// Prefix is the start of the token, so that users can tell their tokens apart.
 	Prefix string `gorm:"type:varchar(16);not null"`
 	// bpchar is what PostgreSQL calls char. Gorm would change the column at every start otherwise.
-	Hash       string     `gorm:"type:bpchar(64);not null;uniqueIndex"`
-	CreatedAt  time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
-	LastUsedAt *time.Time `gorm:"type:timestamp with time zone"`
+	Hash string `gorm:"type:bpchar(64);not null;uniqueIndex"`
+	// Access is TokenRuns or TokenReads. Tokens from before there was a choice are for runs.
+	Access string `gorm:"type:varchar(8);not null;default:run"`
+	// SavedJobIDs limits a token for runs to these saved jobs. Without any, it has no such limit.
+	SavedJobIDs []uint     `gorm:"type:jsonb;serializer:json"`
+	CreatedAt   time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
+	LastUsedAt  *time.Time `gorm:"type:timestamp with time zone"`
 	// ExpiresAt is empty for a token that doesn't expire.
 	ExpiresAt *time.Time `gorm:"type:timestamp with time zone"`
 }

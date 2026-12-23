@@ -143,6 +143,9 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC").Limit(maxListed)
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 {
+		query = middleware.RunsOf(query, jobs)
+	}
 	schedule := c.Query("schedule_id")
 	if schedule != "" {
 		id, err := strconv.ParseUint(schedule, 10, 63)
@@ -461,6 +464,10 @@ func (h handler) create(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
 	if err := c.ShouldBindJSON(&input); err != nil {
 		httputil.NewError(c, http.StatusBadRequest, "The run is not valid JSON or is larger than 1 MB.")
+		return
+	}
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 && !slices.Contains(jobs, input.SavedJobID) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can only start and follow its saved jobs.")
 		return
 	}
 	if input.SavedJobID != 0 {

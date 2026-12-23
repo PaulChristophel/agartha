@@ -100,11 +100,14 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	var templates []model.JobTemplate
-	err := h.database.WithContext(c.Request.Context()).
+	query := h.database.WithContext(c.Request.Context()).
 		Preload("User").Preload("EditedBy").
 		Where(teams.Visible(model.SharedJob, user.ID)).
-		Order("lower(name), id").
-		Find(&templates).Error
+		Order("lower(name), id")
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 {
+		query = query.Where("id IN ?", jobs)
+	}
+	err := query.Find(&templates).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
