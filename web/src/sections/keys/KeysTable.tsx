@@ -21,7 +21,6 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import TableContainer from '@mui/material/TableContainer';
 import TableSortLabel from '@mui/material/TableSortLabel';
 import TablePagination from '@mui/material/TablePagination';
-import FilterListIcon from '@mui/icons-material/FilterList';
 import CircularProgress from '@mui/material/CircularProgress';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
@@ -29,7 +28,7 @@ export type KeyState = 'accepted' | 'denied' | 'pending' | 'rejected';
 export type Order = 'asc' | 'desc';
 
 export interface KeyRow {
-  id: number;
+  id: string;
   name: string;
   state: KeyState;
 }
@@ -38,7 +37,9 @@ interface KeysTableProps {
   rows: KeyRow[];
   totalRows: number;
   isLoading: boolean;
-  selected: readonly number[];
+  emptyMessage: string;
+  busy: boolean;
+  selected: readonly string[];
   order: Order;
   orderBy: keyof KeyRow;
   page: number;
@@ -51,7 +52,7 @@ interface KeysTableProps {
   onRejectKeys: () => void;
   onSelectAllClick: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onRequestSort: (event: React.MouseEvent<unknown>, property: keyof KeyRow) => void;
-  onRowClick: (event: React.MouseEvent<unknown>, id: number) => void;
+  onRowClick: (event: React.MouseEvent<unknown>, id: string) => void;
   onPageChange: (event: unknown, page: number) => void;
   onRowsPerPageChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 }
@@ -65,6 +66,8 @@ export default function KeysTable({
   rows,
   totalRows,
   isLoading,
+  emptyMessage,
+  busy,
   selected,
   order,
   orderBy,
@@ -108,35 +111,34 @@ export default function KeysTable({
         {selected.length ? (
           <>
             <Tooltip title="Accept">
-              <IconButton onClick={onAcceptKeys}>
-                <CheckCircleIcon />
-              </IconButton>
+              <span>
+                <IconButton aria-label="Accept" onClick={onAcceptKeys} disabled={busy}>
+                  <CheckCircleIcon />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip title="Reject">
-              <IconButton onClick={onRejectKeys}>
-                <CancelIcon />
-              </IconButton>
+              <span>
+                <IconButton aria-label="Reject" onClick={onRejectKeys} disabled={busy}>
+                  <CancelIcon />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip title="Delete">
-              <IconButton onClick={onDeleteKeys}>
-                <DeleteIcon />
-              </IconButton>
+              <span>
+                <IconButton aria-label="Delete" onClick={onDeleteKeys} disabled={busy}>
+                  <DeleteIcon />
+                </IconButton>
+              </span>
             </Tooltip>
           </>
         ) : (
-          <>
-            <TextField
-              value={filterText}
-              onChange={onFilterTextChange}
-              label="Filter by Minion ID"
-              size="small"
-            />
-            <Tooltip title="Filter list">
-              <IconButton>
-                <FilterListIcon />
-              </IconButton>
-            </Tooltip>
-          </>
+          <TextField
+            value={filterText}
+            onChange={onFilterTextChange}
+            label="Filter by Minion ID"
+            size="small"
+          />
         )}
       </Toolbar>
       <TableContainer>
@@ -177,6 +179,11 @@ export default function KeysTable({
             </TableRow>
           </TableHead>
           <TableBody>
+            {totalRows === 0 && (
+              <TableRow>
+                <TableCell colSpan={3}>{emptyMessage}</TableCell>
+              </TableRow>
+            )}
             {rows.map((row, index) => {
               const isSelected = selected.includes(row.id);
               const labelId = `enhanced-table-checkbox-${index}`;

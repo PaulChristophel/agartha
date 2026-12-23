@@ -10,6 +10,7 @@ import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
 import RedoIcon from '@mui/icons-material/Redo';
+import Typography from '@mui/material/Typography';
 import StartIcon from '@mui/icons-material/Start';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -22,6 +23,8 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { apiClient as axios } from 'src/api/client.ts';
 
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
+
 import CodeView from './CodeView.tsx';
 import DataViewer from './DataViewer.tsx';
 import CommonDetails from './CommonDetails.tsx';
@@ -29,6 +32,7 @@ import NetworkDetails from './NetworkDetails.tsx';
 import HardwareDetails from './HardwareDetails.tsx';
 import AnsibleFactsView from './AnsibleFactsView.tsx';
 import ConformityDetailsView from './ConformityDetailsView.tsx';
+import { type Outcome, highstateOutcome } from './highstateOutcome.ts';
 
 const MinionDetailsView: React.FC = () => {
   const navigate = useNavigate();
@@ -37,6 +41,8 @@ const MinionDetailsView: React.FC = () => {
   const [tabs, setTabs] = useState<{ label: string; key: string; id?: string }[]>([]);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [highstateRunning, setHighstateRunning] = useState<boolean>(false);
+  const [confirmingHighstate, setConfirmingHighstate] = useState<boolean>(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   const oldBankQueryParams = useMemo(
     () => ({
@@ -163,17 +169,20 @@ const MinionDetailsView: React.FC = () => {
   };
 
   const handleHighstate = async () => {
+    setConfirmingHighstate(false);
     setHighstateRunning(true);
+    setOutcome(null);
 
     try {
-      await axios.post(`/api/v1/netapi/`, {
+      const { data } = await axios.post<unknown>(`/api/v1/netapi/`, {
         client: 'local',
         fun: 'state.apply',
         tgt: minionID,
         tgt_type: 'glob',
       });
+      setOutcome(highstateOutcome(data, minionID || ''));
     } catch (err) {
-      console.error(`Failed to run highstate on minion ${minionID}: `, err);
+      setOutcome({ severity: 'error', text: `Couldn’t run the highstate: ${errorMessage(err)}` });
     } finally {
       setHighstateRunning(false);
     }
@@ -181,6 +190,7 @@ const MinionDetailsView: React.FC = () => {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setOutcome(null);
 
     try {
       await axios.post(`/api/v1/netapi/`, [
@@ -198,7 +208,7 @@ const MinionDetailsView: React.FC = () => {
         },
       ]);
     } catch (err) {
-      console.error(`Failed to update cache for minion ${minionID}: `, err);
+      setOutcome({ severity: 'error', text: `Couldn’t refresh the minion: ${errorMessage(err)}` });
     } finally {
       setRefreshing(false);
     }
@@ -206,6 +216,16 @@ const MinionDetailsView: React.FC = () => {
 
   return (
     <Box sx={{ padding: 2 }}>
+      {highstateRunning && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          The highstate is running.
+        </Alert>
+      )}
+      {outcome && (
+        <Alert severity={outcome.severity} sx={{ mb: 2 }} onClose={() => setOutcome(null)}>
+          {outcome.text}
+        </Alert>
+      )}
       <Grid container spacing={2}>
         <Grid
           size={{
@@ -265,7 +285,7 @@ const MinionDetailsView: React.FC = () => {
               style={{ float: 'right' }}
               color="secondary"
               sx={{ marginLeft: 1 }}
-              onClick={handleHighstate}
+              onClick={() => setConfirmingHighstate(true)}
               disabled={refreshing || highstateRunning}
             >
               <Tooltip title="Run highstate on minion" arrow>
@@ -286,6 +306,18 @@ const MinionDetailsView: React.FC = () => {
           </Grid>
         </Grid>
       </Grid>
+      {confirmingHighstate && (
+        <ConfirmDialog
+          title={`Run a highstate on ${minionID}?`}
+          action="Run"
+          onClose={() => setConfirmingHighstate(false)}
+          onConfirm={() => void handleHighstate()}
+        >
+          <Typography>
+            Salt applies all states assigned to this minion, which can change it right away.
+          </Typography>
+        </ConfirmDialog>
+      )}
     </Box>
   );
 };

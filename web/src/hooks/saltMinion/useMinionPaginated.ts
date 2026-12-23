@@ -32,6 +32,7 @@ interface UseMinionPaginated {
   totalPages: number;
   totalCount: number;
   fetchAllData: () => Promise<Minion[]>;
+  refetch: () => void;
 }
 
 interface QueryParams {
@@ -72,6 +73,7 @@ const useMinionPaginated = (
   const [rowsPerPage, setRowsPerPage] = useState(per_page);
   const [totalPages, setTotalPages] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
+  const [reloads, setReloads] = useState(0);
 
   const stableQueryParams = useMemo(() => queryParams, [queryParams]);
 
@@ -146,7 +148,9 @@ const useMinionPaginated = (
 
     void fetchData();
     return () => controller.abort();
-  }, [currentPage, rowsPerPage, stableQueryParams, fetchMinions]);
+  }, [currentPage, rowsPerPage, stableQueryParams, fetchMinions, reloads]);
+
+  const refetch = useCallback(() => setReloads((count) => count + 1), []);
 
   const fetchAllData = async (): Promise<Minion[]> => {
     try {
@@ -186,6 +190,7 @@ const useMinionPaginated = (
     totalPages,
     totalCount,
     fetchAllData,
+    refetch,
   };
 };
 
