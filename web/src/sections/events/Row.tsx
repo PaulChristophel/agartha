@@ -67,7 +67,12 @@ const Row: React.FC<RowProps> = ({ row }) => {
               {isLoading && <CircularProgress color="success" />}
               {error && <Alert severity="error">{errorMessage(error)}</Alert>}
               {!isLoading && !error && eventData && (
-                <SaltOutput maxHeight={350} output={formatPayload(eventData)} data={eventData} />
+                <SaltOutput
+                  name={`event-${row.id}`}
+                  maxHeight={350}
+                  output={formatPayload(eventData)}
+                  data={eventData}
+                />
               )}
             </Box>
           </Collapse>

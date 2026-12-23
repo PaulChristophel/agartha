@@ -50,7 +50,7 @@ export default function ReturnDetailsPage() {
         ['Returned', formatTime(alterTime)],
       ]}
     >
-      <SaltOutput output={formatPayload(fullRet)} data={fullRet} />
+      <SaltOutput name={`${id}-${jid}`} output={formatPayload(fullRet)} data={fullRet} />
     </DetailsPage>
   );
 }
