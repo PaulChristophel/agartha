@@ -66,7 +66,11 @@ func GetSaltReturnJID(c *gin.Context) {
 	}
 
 	// find all saltReturns in the database with the specified jid
-	db.Select(selection).Where("jid = ?", jid).Find(&saltReturns)
+	if err := db.Select(selection).Where("jid = ?", jid).Find(&saltReturns).Error; err != nil {
+		log.Error("Failed to load salt returns", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
+		return
+	}
 
 	// If no saltReturn is present return an error
 	if len(saltReturns) == 0 {

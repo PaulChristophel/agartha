@@ -1,72 +1,41 @@
-import { Link, useParams } from 'react-router-dom';
-
-import Box from '@mui/material/Box';
-import Alert from '@mui/material/Alert';
-import CircularProgress from '@mui/material/CircularProgress';
+import React from 'react';
+import { useParams } from 'react-router-dom';
 
 import useSaltEvent from 'src/hooks/saltEvent/useSaltEvent.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { formatPayload } from 'src/utils/saltOutput.ts';
-import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
+import DetailsPage from 'src/components/DetailsPage.tsx';
 
-const createTagLink = (tag: string) => {
-  const jobRegex = /salt\/job\/(\d+)\/(ret|sub)\/([^/]+)/;
-  const runRegex = /salt\/run\/(\d+)\/(ret|new)|(\d{20})/;
-  let match = tag.match(jobRegex);
-
-  if (match) {
-    const jobId = match[1];
-    const minionId = match[3];
-    return <Link to={`/return/${jobId}/${minionId}/`}>{tag}</Link>;
-  }
-
-  match = tag.match(runRegex);
-  if (match) {
-    const jobId = match[1] || match[3];
-    return <Link to={`/job/${jobId}`}>{tag}</Link>;
-  }
-
-  return tag;
-};
+import { minionOf } from '../events/minionOf.ts';
+import { EventTag, EventMinion } from '../events/tagLinks.tsx';
 
 export default function EventDetailsView() {
-  const { id } = useParams<{ id: string }>();
-  const numericId = id ? parseInt(id, 10) : null;
-  const { alterTime, eventData, masterID, tag, isLoading, error } = useSaltEvent(numericId ?? 0);
-  if (!id || numericId === null) {
-    return <div>Error: ID parameter is missing or invalid</div>;
-  }
-
-  if (isLoading) {
-    return <CircularProgress color="success" />;
-  }
-
-  if (error) {
-    return <Alert severity="error">{errorMessage(error)}</Alert>;
-  }
+  const { id = '' } = useParams();
+  const isValid = /^[1-9]\d*$/.test(id);
+  const { alterTime, eventData, masterID, tag, isLoading, error } = useSaltEvent(
+    isValid ? Number(id) : 0
+  );
 
   return (
-    <Box
-      sx={{
-        p: 2.5,
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 1,
-        bgcolor: 'background.neutral',
-      }}
+    <DetailsPage
+      title="Event details"
+      isLoading={isLoading}
+      error={isValid ? error : new Error(`“${id}” is not an event ID.`)}
+      missing={`Event ${id} is not on record. Old events may have been deleted.`}
+      details={[
+        ['Event ID', id],
+        ['Tag', <EventTag tag={tag} />],
+        ...(minionOf(tag)
+          ? [['Minion', <EventMinion tag={tag} />] as [string, React.ReactNode]]
+          : []),
+        ['Master', masterID],
+        ['Received', formatTime(alterTime)],
+      ]}
     >
-      <h1>Event Details</h1>
-      <p>ID: {id}</p>
-      <p>Tag: {createTagLink(tag || '')}</p>
-      <p>Master ID: {masterID}</p>
-      <p>Start Time: {formatTime(alterTime)}</p>
-      <div style={{ marginTop: '20px' }}>
-        <h2>Data:</h2>
-        <SaltOutput output={formatPayload(eventData)} data={eventData} />
-      </div>
-    </Box>
+      <SaltOutput output={formatPayload(eventData)} data={eventData} />
+    </DetailsPage>
   );
 }

@@ -164,3 +164,17 @@ func serveSaltEventRequest(url string) *httptest.ResponseRecorder {
 	router.ServeHTTP(response, request)
 	return response
 }
+
+func TestGetSaltEventAcceptsLargeIDs(t *testing.T) {
+	const id = "3000000000"
+	_, mock := installMockDatabase(t)
+	mock.ExpectQuery(`FROM "salt_events" WHERE id = `).WithArgs(int64(3000000000)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tag"}).AddRow(int64(3000000000), "salt/auth"))
+	router := gin.New()
+	router.GET("/salt_event/:id", GetSaltEvent)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/salt_event/"+id, nil))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), id)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

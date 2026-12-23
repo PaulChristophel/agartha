@@ -20,10 +20,13 @@ const useHighState = (id: string, loadReturn: boolean, loadFullRet: boolean) => 
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.highStates.detail(id, loadReturn, loadFullRet),
     queryFn: async ({ signal }) => {
-      const response = await apiClient.get<HighStateData>(`/api/v1/high_state/${id}`, {
-        params: { load_return: loadReturn, load_full_ret: loadFullRet },
-        signal,
-      });
+      const response = await apiClient.get<HighStateData>(
+        `/api/v1/high_state/${encodeURIComponent(id)}`,
+        {
+          params: { load_return: loadReturn, load_full_ret: loadFullRet },
+          signal,
+        }
+      );
       return response.data;
     },
     enabled: Boolean(id),
