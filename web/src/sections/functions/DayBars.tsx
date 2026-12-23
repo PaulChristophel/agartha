@@ -28,6 +28,9 @@ const DayDetails = ({ active, payload }: Partial<TooltipContentProps>) => {
         Failed: {day.failed.toLocaleString()} ({failedShare(day.succeeded, day.failed)})
       </Typography>
       <Typography variant="body2">Succeeded: {day.succeeded.toLocaleString()}</Typography>
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        Click to see the returns
+      </Typography>
     </Paper>
   );
 };
@@ -37,10 +40,11 @@ interface DayBarsProps {
   days: FunctionDay[];
   value: (day: FunctionDay) => number;
   color: 'error' | 'primary';
+  onPick: (day: string) => void;
 }
 
 /** Shows one number per day. Failures get their own chart, since they'd hardly show among all runs. */
-const DayBars: React.FC<DayBarsProps> = ({ title, days, value, color }) => {
+const DayBars: React.FC<DayBarsProps> = ({ title, days, value, color, onPick }) => {
   const theme = useTheme();
   const axis = {
     stroke: theme.palette.divider,
@@ -56,7 +60,12 @@ const DayBars: React.FC<DayBarsProps> = ({ title, days, value, color }) => {
         {title}
       </Typography>
       <ResponsiveContainer width="100%" height={160}>
-        <BarChart data={days} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+        <BarChart
+          data={days}
+          margin={{ top: 4, right: 12, bottom: 0, left: 0 }}
+          style={{ cursor: 'pointer' }}
+          onClick={({ activeLabel }) => activeLabel && onPick(String(activeLabel))}
+        >
           <CartesianGrid vertical={false} stroke={theme.palette.divider} />
           <XAxis
             {...axis}
