@@ -338,7 +338,7 @@ func addServerRoutes(router *gin.Engine) {
 	transfer.AddRoutes(saltOperational, db.DB)
 	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
-	upkeepService = &upkeep.Service{Database: db.DB, Options: config.Current, Log: logger.GetLogger()}
+	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)

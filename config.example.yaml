@@ -156,10 +156,22 @@ notifications:
   #  - name: Operations in Slack
   #    type: slack
   #    url: https://hooks.slack.com/services/REPLACE_WITH_SECRET
-  #  # Gets JSON with event (succeeded, failed, missed or test), title, lines and url.
+  #  # Gets JSON with event (succeeded, failed, missed, approval, alert or test), title, lines and url.
   #  - name: Monitoring
   #    type: webhook
   #    url: https://monitoring.example.com/hooks/REPLACE_WITH_SECRET
+
+# Tells about problems with minions, once for each new problem. It is off without a channel.
+alerts:
+  # The name of a channel from notifications.channels.
+  channel: ""
+  # Accepted minions that returned nothing for this many days, up to 90. 0 turns this off.
+  quiet_days: 3
+  # Minions that no longer conform with their highstate. The data is as old as
+  # conformity.refresh_hours allows.
+  conformity: true
+  # Keys that wait to be accepted. This needs Salt to keep its keys in the salt_keys table.
+  new_keys: true
 
 # Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
 # systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.

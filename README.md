@@ -124,6 +124,8 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, and keys that wait to be accepted. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back.
+
 ### Webhooks
 
 A schedule can start its job after a push or a new tag in Git instead of at a time. Choose **After a push or tag in Git** under **Repeat**. After saving, Agartha shows an address and a secret for the Git server. GitHub, GitLab, Gitea and Forgejo work.
@@ -410,7 +412,7 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 
 Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
-The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
 ### Forwarding the audit log
 

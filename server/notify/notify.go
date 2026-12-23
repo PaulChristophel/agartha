@@ -1,4 +1,5 @@
-// Package notify tells people about the results of scheduled jobs by email and through webhooks.
+// Package notify tells people about the results of scheduled jobs, and about problems with minions, by email and through
+// webhooks.
 package notify
 
 import (
@@ -29,7 +30,7 @@ type Channel struct {
 
 // Message is what to tell.
 type Message struct {
-	// Event is for programs: succeeded, failed, missed, approval or test.
+	// Event is for programs: succeeded, failed, missed, approval, alert or test.
 	Event string
 	Title string
 	Lines []string

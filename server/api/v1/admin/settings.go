@@ -19,7 +19,8 @@ import (
 // SettingInput is the new value of a setting.
 type SettingInput struct {
 	// Value is a number for api_tokens.max_days, api_tokens.default_days,
-	// auth.max_failed_sign_ins and conformity.refresh_hours, a list of channels for notifications.channels, and text for the
+	// auth.max_failed_sign_ins, conformity.refresh_hours and alerts.quiet_days, true or false for
+	// alerts.conformity and alerts.new_keys, a list of channels for notifications.channels, and text for the
 	// others. A channel without a url keeps the address of the channel with the same name and type.
 	Value json.RawMessage `json:"value" swaggertype:"object"`
 }
@@ -32,7 +33,9 @@ type ChannelInput struct {
 	To   []string `json:"to"`
 }
 
-var numbers = map[string]bool{"api_tokens.max_days": true, "api_tokens.default_days": true, "auth.max_failed_sign_ins": true, "conformity.refresh_hours": true}
+var numbers = map[string]bool{"api_tokens.max_days": true, "api_tokens.default_days": true, "auth.max_failed_sign_ins": true, "conformity.refresh_hours": true, "alerts.quiet_days": true}
+
+var switches = map[string]bool{"alerts.conformity": true, "alerts.new_keys": true}
 
 // changeSetting stores a value that wins over the default.
 //
@@ -131,6 +134,12 @@ func parseSetting(key string, raw json.RawMessage) (any, error) {
 			return nil, fmt.Errorf("%s must be a whole number of at least 0", key)
 		}
 		return int(number), nil
+	case switches[key]:
+		var on bool
+		if err := json.Unmarshal(raw, &on); err != nil {
+			return nil, fmt.Errorf("%s must be true or false", key)
+		}
+		return on, nil
 	case key == "notifications.channels":
 		var channels []ChannelInput
 		if err := json.Unmarshal(raw, &channels); err != nil {

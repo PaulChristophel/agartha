@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -18,15 +19,19 @@ const interval = 5 * time.Minute
 // The keys of the advisory locks, which keep servers from doing the same at once.
 const (
 	refreshLock = 0x61676172_72656672 // "agarrefr"
+	alertLock   = 0x61676172_616c7274 // "agaralrt"
 )
 
 // Service runs the tasks.
 type Service struct {
 	Database *gorm.DB
+	Tables   config.SaltDBTables
 	Options  func() config.Config
+	Notifier *notify.Notifier
 	Log      *zap.Logger
 
 	refreshTried time.Time
+	quietChecked time.Time
 }
 
 // Run does the tasks until the context ends.
@@ -36,6 +41,7 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		s.report("refresh the conformity data", s.refreshConformity(ctx))
 		s.report("store the conformity of the day", s.storeConformity(ctx))
+		s.report("tell about problems with minions", s.tellProblems(ctx))
 		select {
 		case <-ctx.Done():
 			return
