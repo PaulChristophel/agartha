@@ -61,10 +61,18 @@ describe('RecentJobs', () => {
     expect(screen.getByText(/last 7 days/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Returns page/ })).toHaveAttribute(
       'href',
-      '/returns/?id=web1'
+      '/returns/?minion=web1'
     );
     // The whole ID, so that the jobs of web10 stay out.
     expect(mocks.get.mock.calls[0][1].params).toMatchObject({ id: 'web1', since: undefined });
+  });
+
+  it('names every function of a combined command', async () => {
+    mocks.get.mockResolvedValue(
+      page([{ id: 'web1', jid: '3', fun: '{state.sls,cmd.run}', success: true, alter_time: '' }])
+    );
+    show();
+    expect(await screen.findByRole('link', { name: 'state.sls, cmd.run' })).toBeInTheDocument();
   });
 
   it('says so when there are none', async () => {

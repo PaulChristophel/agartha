@@ -31,6 +31,8 @@ const parseSuccess = (success: string): boolean | undefined => {
 const ReturnsView: React.FC = () => {
   const filters = useListFilters(['jid', 'id', 'args']);
   const { get, set, page, limit, orderBy } = filters;
+  // Links from a minion ask for its whole ID, so that web1 doesn't show web10 too.
+  const minion = get('minion');
   const text = get('return_query');
   // The form drops unapplied changes whenever this object changes.
   const returnFilter = useMemo(() => parseReturnFilter(text || null), [text]);
@@ -38,6 +40,7 @@ const ReturnsView: React.FC = () => {
   const { returns, totalCount, isLoading, isUpdating, error } = useReturnPaginated(
     {
       id: get('id'),
+      minion,
       jid: get('jid'),
       fun: get('fun'),
       args: get('args'),
@@ -61,8 +64,12 @@ const ReturnsView: React.FC = () => {
       </Typography>
       <AccessNote of="jobs" />
       <ReturnsSearch
-        minionID={filters.typed.id}
-        setMinionID={(value) => filters.type('id', value)}
+        minionID={minion || filters.typed.id}
+        isWholeID={Boolean(minion)}
+        setMinionID={(value) =>
+          // Changing the ID searches for the start of one again.
+          minion ? filters.setAll({ minion: '', id: value }) : filters.type('id', value)
+        }
         jidString={filters.typed.jid}
         setJidString={(value) => filters.type('jid', value)}
         fun={get('fun')}

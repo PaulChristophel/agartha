@@ -158,6 +158,18 @@ describe('the job, return and event lists', () => {
     await waitFor(() => expect(lastRequest()).toMatchObject({ fun: 'state.apply*', args: 'gtad' }));
   });
 
+  it('shows only one minion until its ID is changed', async () => {
+    mocks.get.mockResolvedValue(page([]));
+    const router = show('/returns?minion=web1');
+    expect(await screen.findByText('Only this minion')).toBeInTheDocument();
+    expect(screen.getByLabelText('Minion ID')).toHaveValue('web1');
+    expect(lastRequest()).toMatchObject({ id: 'web1' });
+    await userEvent.type(screen.getByLabelText('Minion ID'), '05');
+    await waitFor(() => expect(lastRequest()).toMatchObject({ id: 'web105*' }));
+    expect(router.state.location.search).toBe('?id=web105');
+    expect(screen.queryByText('Only this minion')).not.toBeInTheDocument();
+  });
+
   it('offers to look for an item of a list', async () => {
     mocks.get.mockResolvedValue(page([]));
     const clause = {
