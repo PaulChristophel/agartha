@@ -254,7 +254,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           renderInput={(params) => (
             <TextField
               {...params}
-              label="SELECT Function"
+              label="Function"
               sx={{ width: '100%' }}
               error={Boolean(error) && !hasMore}
               helperText={Boolean(error) && !hasMore ? 'Failed to load function keys' : ''}
@@ -269,17 +269,17 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           }}
         />
       </Tooltip>
-      <Tooltip {...hoverHelpProps} title="Filter by the success column: true, false, or all rows.">
+      <Tooltip {...hoverHelpProps} title="Show only returns that succeeded or failed.">
         <TextField
           select
-          label="Success"
+          label="Result"
           value={success}
           onChange={(event) => setSuccess(event.target.value)}
           sx={{ flex: '1 1 140px' }}
         >
-          <MenuItem value="">all</MenuItem>
-          <MenuItem value="true">true</MenuItem>
-          <MenuItem value="false">false</MenuItem>
+          <MenuItem value="">All</MenuItem>
+          <MenuItem value="true">Succeeded</MenuItem>
+          <MenuItem value="false">Failed</MenuItem>
         </TextField>
       </Tooltip>
       <Tooltip

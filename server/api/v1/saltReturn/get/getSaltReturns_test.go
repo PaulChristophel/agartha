@@ -115,7 +115,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 				`AND jsonb_exists\("return", \$1\)\) AND fun = \$2 AND alter_time >= \$3`,
 			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND jsonb_exists\("return", \$1\)\) ` +
-				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc LIMIT \$4`,
+				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
 		{
 			name:        "root string equals",
@@ -127,7 +127,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 				`AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) AND fun = \$2 AND alter_time >= \$3`,
 			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'string' AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) ` +
-				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc LIMIT \$4`,
+				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
 		{
 			name:        "field below top-level key equals boolean",
@@ -142,7 +142,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 				`AND "return" @> CAST\(\$1 AS jsonb\)\) AND fun = \$2 AND alter_time >= \$3`,
 			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND "return" @> CAST\(\$1 AS jsonb\)\) ` +
-				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc LIMIT \$4`,
+				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
 	}
 
@@ -322,7 +322,7 @@ func TestGetSaltReturnsCombinesAdvancedClausesWithOr(t *testing.T) {
 		`.*CAST\(\$4 AS jsonb\).* AND jid = \$5`
 	selectionQuery := `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
 		`.*CAST\(\$2 AS numeric\).* OR .*CAST\(\$4 AS jsonb\).* AND jid = \$5 ` +
-		`ORDER BY alter_time desc LIMIT \$6`
+		`ORDER BY alter_time desc, jid desc, id LIMIT \$6`
 
 	mock.ExpectQuery(countQuery).
 		WithArgs("duration", "10", "result", "false", "20260828120000000000").

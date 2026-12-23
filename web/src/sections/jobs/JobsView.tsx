@@ -1,84 +1,50 @@
-import { useLocation, useNavigate } from 'react-router-dom';
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo } from 'react';
 
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
-import { usePreferences } from 'src/api/preferences.ts';
+import useListFilters from 'src/hooks/useListFilters.ts';
+import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
 
+import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
-import JobsTable from './JobsTable.tsx';
+import Row from './Row.tsx';
 import JobsSearch from './JobsSearch.tsx';
-import {
-  parseDataFilter,
-  serializeDataFilter,
-  type DataFilterState,
-} from '../events/dataFilter.ts';
+import { parseDataFilter, serializeDataFilter } from '../events/dataFilter.ts';
 
-function useQuery() {
-  return new URLSearchParams(useLocation().search);
-}
+const COLUMNS: Column[] = [
+  { label: 'Job ID', sort: 'jid' },
+  { label: 'Function' },
+  { label: 'Target' },
+  { label: 'User' },
+  { label: 'Job recorded', sort: 'alter_time' },
+];
+
+/** From this many digits on, a job ID is searched for in all jobs, not only those of the last week. */
+const SEARCHES_ALL = 6;
 
 const JobsView: React.FC = () => {
-  const query = useQuery();
-  const navigate = useNavigate();
+  const filters = useListFilters(['filter']);
+  const { get, set, page, limit, orderBy } = filters;
+  const text = get('load_query');
+  // The form drops unapplied changes whenever this object changes.
+  const loadFilter = useMemo(() => parseDataFilter(text || null), [text]);
 
-  const [filterName, setFilterName] = useState(query.get('filter') || '');
-  const [since, setSince] = useState(query.get('since') || '');
-  const [until, setUntil] = useState(query.get('until') || '');
-  const { rows_per_page: preferredRows } = usePreferences();
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 25);
-  const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
-  const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
-  const [loadFilter, setLoadFilter] = useState<DataFilterState>(() =>
-    parseDataFilter(query.get('load_query'))
-  );
-
-  const queryParams = useMemo(
-    () => ({
-      filter: filterName,
-      load_load: false,
-      since,
-      until,
-      limit,
-      page,
+  const { jids, totalCount, isLoading, isUpdating, error } = useJidPaginated(
+    {
+      filter: get('filter'),
+      load_summary: true,
+      since: get('since'),
+      until: get('until'),
       order_by: orderBy,
       load_query: serializeDataFilter(loadFilter),
-    }),
-    [filterName, since, until, limit, page, orderBy, loadFilter]
+    },
+    page,
+    limit,
+    { keepPrevious: true }
   );
-
-  const handleSetLimit = useCallback((newLimit: number) => {
-    setLimit(newLimit);
-  }, []);
-
-  const handleSetPage = useCallback((newPage: number) => {
-    setPage(newPage);
-  }, []);
-
-  const handleSetOrderBy = useCallback((newOrderBy: string) => {
-    setOrderBy(newOrderBy);
-  }, []);
-
-  const handleSetLoadFilter = useCallback((newLoadFilter: DataFilterState) => {
-    setLoadFilter(newLoadFilter);
-    setPage(1);
-  }, []);
-
-  // Update URL when query parameters change
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (filterName) params.set('filter', filterName);
-    if (since) params.set('since', since);
-    if (until) params.set('until', until);
-    if (limit) params.set('limit', limit.toString());
-    if (page) params.set('page', page.toString());
-    if (orderBy) params.set('order_by', orderBy);
-    const serializedLoadFilter = serializeDataFilter(loadFilter);
-    if (serializedLoadFilter) params.set('load_query', serializedLoadFilter);
-    navigate({ search: params.toString() }, { replace: true });
-  }, [filterName, since, until, limit, page, orderBy, loadFilter, navigate]);
 
   return (
     <Box>
@@ -87,21 +53,38 @@ const JobsView: React.FC = () => {
       </Typography>
       <AccessNote of="jobs" />
       <JobsSearch
-        filterName={filterName}
-        setFilterName={setFilterName}
-        since={since}
-        setSince={setSince}
-        until={until}
-        setUntil={setUntil}
+        filterName={filters.typed.filter}
+        setFilterName={(value) => filters.type('filter', value)}
+        since={get('since')}
+        setSince={(value) => set('since', value)}
+        until={get('until')}
+        setUntil={(value) => set('until', value)}
         loadFilter={loadFilter}
-        setLoadFilter={handleSetLoadFilter}
+        setLoadFilter={(value) => set('load_query', serializeDataFilter(value) ?? '')}
       />
-      <JobsTable
-        queryParams={queryParams}
-        setLimit={handleSetLimit}
-        setPage={handleSetPage}
-        setOrderBy={handleSetOrderBy}
+      <ListNote
+        of="jobs"
+        onlyLastWeek={!get('since') && get('filter').length < SEARCHES_ALL}
+        isFiltered={filters.isFiltered}
+        onClear={filters.clear}
       />
+      <PagedTable
+        label="Jobs"
+        columns={COLUMNS}
+        emptyMessage="No jobs match."
+        isLoading={isLoading}
+        isUpdating={isUpdating}
+        error={error}
+        count={totalCount}
+        page={page}
+        limit={limit}
+        orderBy={orderBy || 'alter_time desc'}
+        onChange={set}
+      >
+        {jids.map((row) => (
+          <Row key={row.jid} row={row} />
+        ))}
+      </PagedTable>
     </Box>
   );
 };

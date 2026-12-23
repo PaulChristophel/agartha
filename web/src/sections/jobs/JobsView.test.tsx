@@ -1,0 +1,141 @@
+import userEvent from '@testing-library/user-event';
+import { it, vi, expect, describe, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Link, RouterProvider, createMemoryRouter } from 'react-router-dom';
+
+import JobsView from './JobsView.tsx';
+import { EventsView } from '../events';
+import { ReturnsView } from '../returns';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('src/api/client.ts', () => ({
+  apiClient: { get: mocks.get },
+  isApiError: (error: unknown) => Boolean((error as { status?: number }).status),
+}));
+vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
+vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
+vi.mock('src/hooks/saltReturn/useFetchFunKeys.ts', () => ({
+  default: () => ({ funKeys: NO_KEYS, loading: false, error: null, isEmpty: false, refresh }),
+}));
+const { NO_KEYS, refresh } = vi.hoisted(() => ({ NO_KEYS: [], refresh: vi.fn() }));
+
+const page = (results: object[], count = results.length) => ({
+  data: { results, paging: { num_pages: Math.ceil(count / 25), count } },
+});
+const job = {
+  jid: '20261222000000000001',
+  alter_time: '2026-12-22T12:00:00Z',
+  load: { fun: 'state.apply', user: 'ann', tgt: ['web1', 'web2', 'web3'], tgt_count: 5 },
+};
+
+const show = (path: string) => {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/jobs',
+        element: (
+          <>
+            <Link to="/jobs?filter=777">linked</Link>
+            <JobsView />
+          </>
+        ),
+      },
+      { path: '/returns', element: <ReturnsView /> },
+      { path: '/events', element: <EventsView /> },
+    ],
+    { initialEntries: [path] }
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+  return router;
+};
+const requests = () => mocks.get.mock.calls.map(([, options]) => options.params);
+const lastRequest = () => requests().at(-1);
+
+describe('the job, return and event lists', () => {
+  beforeEach(() => {
+    mocks.get.mockReset().mockResolvedValue(page([job], 100));
+  });
+
+  it('shows what each job ran, where and for whom', async () => {
+    show('/jobs');
+    expect(await screen.findByText('state.apply')).toBeInTheDocument();
+    expect(screen.getByText('web1, web2, web3 and 2 more')).toBeInTheDocument();
+    expect(screen.getByText('ann')).toBeInTheDocument();
+  });
+
+  it('applies a typed search once, on the first page, and keeps the old rows meanwhile', async () => {
+    const router = show('/jobs?page=3');
+    await screen.findByText('state.apply');
+    let answer: (value: unknown) => void = () => {};
+    mocks.get.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await userEvent.type(screen.getByLabelText('JID Search'), '2026');
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    expect(lastRequest()).toMatchObject({ jid: '2026*', page: 1 });
+    expect(router.state.location.search).toBe('?filter=2026');
+    expect(screen.getByText('state.apply')).toBeInTheDocument();
+    answer(page([]));
+    expect(await screen.findByText('No jobs match.')).toBeInTheDocument();
+  });
+
+  it('follows links and the Back button', async () => {
+    const router = show('/jobs?filter=123');
+    await screen.findByText('state.apply');
+    await userEvent.click(screen.getByText('linked'));
+    await waitFor(() => expect(screen.getByLabelText('JID Search')).toHaveValue('777'));
+    await router.navigate(-1);
+    await waitFor(() => expect(screen.getByLabelText('JID Search')).toHaveValue('123'));
+    // Longer than typing waits, so a leftover of it would show.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(router.state.location.search).toBe('?filter=123');
+  });
+
+  it('says that old jobs are left out until the filters include them', async () => {
+    show('/jobs');
+    expect(await screen.findByText(/last 7 days/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('JID Search'), '202612');
+    await waitFor(() => expect(screen.queryByText(/last 7 days/)).not.toBeInTheDocument());
+  });
+
+  it('offers the first page when a page has nothing', async () => {
+    mocks.get.mockRejectedValueOnce({ status: 404 });
+    show('/jobs?page=9');
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to the first page' }));
+    expect(await screen.findByText('state.apply')).toBeInTheDocument();
+    expect(lastRequest()).toMatchObject({ page: 1 });
+  });
+
+  it('keeps old links to returns working and clears filters', async () => {
+    mocks.get.mockResolvedValue(
+      page([{ jid: '1', id: 'web1', fun: 'test.ping', success: false, alter_time: '' }])
+    );
+    const router = show('/returns?jid=1&fun=test.ping&success=false&page=1&limit=50');
+    expect(await screen.findAllByText('Failed')).not.toHaveLength(0);
+    expect(lastRequest()).toMatchObject({
+      jid: '1*',
+      fun: 'test.ping*',
+      success: false,
+      per_page: 50,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?limit=50'));
+    expect(screen.getByLabelText('Job ID')).toHaveValue('');
+  });
+
+  it('returns to the first page when events are sorted', async () => {
+    mocks.get.mockResolvedValue(
+      page([{ id: 7, tag: 'salt/auth', master_id: 'm1', alter_time: '2026-12-22T12:00:00Z' }], 100)
+    );
+    show('/events?tag=salt&page=2');
+    await userEvent.click(await screen.findByRole('button', { name: 'Tag' }));
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ tag: 'salt*', order_by: 'tag asc', page: 1 })
+    );
+  });
+});

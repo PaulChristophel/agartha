@@ -55,7 +55,7 @@ func TestGetSaltEventsBuildsFilteredPaginatedQuery(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "salt_events" WHERE tag LIKE $1 AND master_id LIKE $2 AND alter_time >= $3 AND alter_time <= $4`)).
 		WithArgs("salt/%", `master\_%`, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
-	mock.ExpectQuery(`SELECT .* FROM "salt_events" WHERE tag LIKE \$1 AND master_id LIKE \$2 AND alter_time >= \$3 AND alter_time <= \$4 ORDER BY master_id desc LIMIT \$5 OFFSET \$6`).
+	mock.ExpectQuery(`SELECT .* FROM "salt_events" WHERE tag LIKE \$1 AND master_id LIKE \$2 AND alter_time >= \$3 AND alter_time <= \$4 ORDER BY master_id desc, id desc LIMIT \$5 OFFSET \$6`).
 		WithArgs("salt/%", `master\_%`, sqlmock.AnyArg(), sqlmock.AnyArg(), 2, 2).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tag", "alter_time", "master_id"}).
 			AddRow(3, "salt/job/3", alterTime, "master_1"))

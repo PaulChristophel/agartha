@@ -1,102 +1,57 @@
-import { useLocation, useNavigate } from 'react-router-dom';
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo } from 'react';
 
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
-import { usePreferences } from 'src/api/preferences.ts';
+import useListFilters from 'src/hooks/useListFilters.ts';
+import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
+import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
-import ReturnsTable from './ReturnsTable.tsx';
+import Row from './Row.tsx';
 import ReturnsSearch from './ReturnsSearch.tsx';
-import {
-  parseReturnFilter,
-  serializeReturnFilter,
-  type ReturnFilterState,
-} from './returnFilter.ts';
+import { parseReturnFilter, serializeReturnFilter } from './returnFilter.ts';
 
-function useQuery() {
-  return new URLSearchParams(useLocation().search);
-}
+const COLUMNS: Column[] = [
+  { label: 'Job ID', sort: 'jid' },
+  { label: 'Minion ID', sort: 'id' },
+  { label: 'Function', sort: 'fun' },
+  { label: 'Result', sort: 'success' },
+  { label: 'Received Time', sort: 'alter_time' },
+];
 
-const parseSuccess = (success: string | null): boolean | undefined => {
+const parseSuccess = (success: string): boolean | undefined => {
   if (success === 'true') return true;
   if (success === 'false') return false;
   return undefined;
 };
 
 const ReturnsView: React.FC = () => {
-  const query = useQuery();
-  const navigate = useNavigate();
+  const filters = useListFilters(['jid', 'id']);
+  const { get, set, page, limit, orderBy } = filters;
+  const text = get('return_query');
+  // The form drops unapplied changes whenever this object changes.
+  const returnFilter = useMemo(() => parseReturnFilter(text || null), [text]);
 
-  const [jid, setJid] = useState(query.get('jid') || '');
-  const [minionID, setMinionID] = useState(query.get('id') || '');
-  const [fun, setFun] = useState(query.get('fun') || '');
-  const [success, setSuccess] = useState(query.get('success') || '');
-  const [since, setSince] = useState(query.get('since') || '');
-  const [until, setUntil] = useState(query.get('until') || '');
-  const { rows_per_page: preferredRows } = usePreferences();
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 25);
-  const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
-  const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
-  const [returnFilter, setReturnFilter] = useState<ReturnFilterState>(() =>
-    parseReturnFilter(query.get('return_query'))
-  );
-
-  const parsedSuccess = useMemo(() => parseSuccess(success), [success]);
-
-  const queryParams = useMemo(
-    () => ({
-      id: minionID,
-      jid,
-      fun,
-      success: parsedSuccess,
+  const { returns, totalCount, isLoading, isUpdating, error } = useReturnPaginated(
+    {
+      id: get('id'),
+      jid: get('jid'),
+      fun: get('fun'),
+      success: parseSuccess(get('success')),
       load_return: false,
       load_full_ret: false,
-      since,
-      until,
-      limit,
-      page,
+      since: get('since'),
+      until: get('until'),
       order_by: orderBy,
       return_query: serializeReturnFilter(returnFilter),
-    }),
-    [minionID, jid, fun, parsedSuccess, since, until, limit, page, orderBy, returnFilter]
+    },
+    page,
+    limit,
+    { keepPrevious: true }
   );
-
-  const handleSetLimit = useCallback((newLimit: number) => {
-    setLimit(newLimit);
-  }, []);
-
-  const handleSetPage = useCallback((newPage: number) => {
-    setPage(newPage);
-  }, []);
-
-  const handleSetOrderBy = useCallback((newOrderBy: string) => {
-    setOrderBy(newOrderBy);
-  }, []);
-
-  const handleSetReturnFilter = useCallback((newReturnFilter: ReturnFilterState) => {
-    setReturnFilter(newReturnFilter);
-    setPage(1);
-  }, []);
-
-  // Update URL when query parameters change
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (jid) params.set('jid', jid);
-    if (minionID) params.set('id', minionID);
-    if (fun) params.set('fun', fun);
-    if (success) params.set('success', success);
-    if (since) params.set('since', since);
-    if (until) params.set('until', until);
-    if (limit) params.set('limit', limit.toString());
-    if (page) params.set('page', page.toString());
-    if (orderBy) params.set('order_by', orderBy);
-    const serializedReturnFilter = serializeReturnFilter(returnFilter);
-    if (serializedReturnFilter) params.set('return_query', serializedReturnFilter);
-    navigate({ search: params.toString() }, { replace: true });
-  }, [minionID, jid, fun, success, since, until, limit, page, orderBy, returnFilter, navigate]);
 
   return (
     <Box>
@@ -105,27 +60,44 @@ const ReturnsView: React.FC = () => {
       </Typography>
       <AccessNote of="jobs" />
       <ReturnsSearch
-        minionID={minionID}
-        setMinionID={setMinionID}
-        jidString={jid}
-        setJidString={setJid}
-        fun={fun}
-        setFun={setFun}
-        success={success}
-        setSuccess={setSuccess}
-        since={since}
-        setSince={setSince}
-        until={until}
-        setUntil={setUntil}
+        minionID={filters.typed.id}
+        setMinionID={(value) => filters.type('id', value)}
+        jidString={filters.typed.jid}
+        setJidString={(value) => filters.type('jid', value)}
+        fun={get('fun')}
+        setFun={(value) => set('fun', value)}
+        success={get('success')}
+        setSuccess={(value) => set('success', value)}
+        since={get('since')}
+        setSince={(value) => set('since', value)}
+        until={get('until')}
+        setUntil={(value) => set('until', value)}
         returnFilter={returnFilter}
-        setReturnFilter={handleSetReturnFilter}
+        setReturnFilter={(value) => set('return_query', serializeReturnFilter(value) ?? '')}
       />
-      <ReturnsTable
-        queryParams={queryParams}
-        setLimit={handleSetLimit}
-        setPage={handleSetPage}
-        setOrderBy={handleSetOrderBy}
+      <ListNote
+        of="returns"
+        onlyLastWeek={!get('since') && !get('jid')}
+        isFiltered={filters.isFiltered}
+        onClear={filters.clear}
       />
+      <PagedTable
+        label="Returns"
+        columns={COLUMNS}
+        emptyMessage="No returns match."
+        isLoading={isLoading}
+        isUpdating={isUpdating}
+        error={error}
+        count={totalCount}
+        page={page}
+        limit={limit}
+        orderBy={orderBy || 'alter_time desc'}
+        onChange={set}
+      >
+        {returns.map((row) => (
+          <Row key={`${row.jid}/${row.id}`} row={row} />
+        ))}
+      </PagedTable>
     </Box>
   );
 };

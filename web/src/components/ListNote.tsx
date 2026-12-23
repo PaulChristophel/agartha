@@ -1,0 +1,32 @@
+import React from 'react';
+
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+
+interface ListNoteProps {
+  /** What the list shows, such as "jobs". */
+  of: string;
+  /** The API leaves out rows older than a week unless the filters say otherwise. */
+  onlyLastWeek: boolean;
+  isFiltered: boolean;
+  onClear: () => void;
+}
+
+/** Says which rows a list leaves out, and offers to clear its filters. */
+const ListNote: React.FC<ListNoteProps> = ({ of, onlyLastWeek, isFiltered, onClear }) => (
+  <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, minHeight: 32 }}>
+    {onlyLastWeek && (
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        Showing the last 7 days. Set “From” to see older {of}.
+      </Typography>
+    )}
+    {isFiltered && (
+      <Button size="small" onClick={onClear}>
+        Clear filters
+      </Button>
+    )}
+  </Stack>
+);
+
+export default ListNote;

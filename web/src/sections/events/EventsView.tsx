@@ -1,104 +1,88 @@
-import { useLocation, useNavigate } from 'react-router-dom';
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo } from 'react';
 
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
-import { usePreferences } from 'src/api/preferences.ts';
+import useListFilters from 'src/hooks/useListFilters.ts';
+import useEventPaginated from 'src/hooks/saltEvent/useEventPaginated.ts';
 
-import EventsTable from './EventsTable.tsx';
+import ListNote from 'src/components/ListNote.tsx';
+import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
+
+import Row from './Row.tsx';
 import EventsSearch from './EventsSearch.tsx';
-import { parseDataFilter, serializeDataFilter, type DataFilterState } from './dataFilter.ts';
+import { parseDataFilter, serializeDataFilter } from './dataFilter.ts';
 
-function useQuery() {
-  return new URLSearchParams(useLocation().search);
-}
+const COLUMNS: Column[] = [
+  { label: 'ID', sort: 'id' },
+  { label: 'Tag', sort: 'tag' },
+  { label: 'Minion ID' },
+  { label: 'Master ID', sort: 'master_id' },
+  { label: 'Received Time', sort: 'alter_time' },
+];
 
 const EventsView: React.FC = () => {
-  const query = useQuery();
-  const navigate = useNavigate();
+  const filters = useListFilters(['tag', 'master_id']);
+  const { get, set, page, limit, orderBy } = filters;
+  const text = get('data_query');
+  // The form drops unapplied changes whenever this object changes.
+  const dataFilter = useMemo(() => parseDataFilter(text || null), [text]);
 
-  const [masterID, setMasterID] = useState(query.get('master_id') || '');
-  const [tag, setTag] = useState(query.get('tag') || '');
-  const [since, setSince] = useState(query.get('since') || '');
-  const [until, setUntil] = useState(query.get('until') || '');
-  const { rows_per_page: preferredRows } = usePreferences();
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 25);
-  const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
-  const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
-  const [dataFilter, setDataFilter] = useState<DataFilterState>(() =>
-    parseDataFilter(query.get('data_query'))
-  );
-
-  const queryParams = useMemo(
-    () => ({
-      tag,
-      master_id: masterID,
-      since,
-      until,
-      limit,
-      page,
+  const { events, totalCount, isLoading, isUpdating, error } = useEventPaginated(
+    {
+      tag: get('tag'),
+      master_id: get('master_id'),
+      since: get('since'),
+      until: get('until'),
       order_by: orderBy,
       data_query: serializeDataFilter(dataFilter),
-    }),
-    [tag, masterID, since, until, limit, page, orderBy, dataFilter]
+    },
+    page,
+    limit,
+    { keepPrevious: true }
   );
-
-  const handleSetLimit = useCallback((newLimit: number) => {
-    setLimit(newLimit);
-  }, []);
-
-  const handleSetPage = useCallback((newPage: number) => {
-    setPage(newPage);
-  }, []);
-
-  const handleSetOrderBy = useCallback((newOrderBy: string) => {
-    setOrderBy(newOrderBy);
-  }, []);
-
-  const handleSetDataFilter = useCallback((newDataFilter: DataFilterState) => {
-    setDataFilter(newDataFilter);
-    setPage(1);
-  }, []);
-
-  // Update URL when query parameters change
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (masterID) params.set('master_id', masterID);
-    if (tag) params.set('tag', tag);
-    if (since) params.set('since', since);
-    if (until) params.set('until', until);
-    if (limit) params.set('limit', limit.toString());
-    if (page) params.set('page', page.toString());
-    if (orderBy) params.set('order_by', orderBy);
-    const serializedDataFilter = serializeDataFilter(dataFilter);
-    if (serializedDataFilter) params.set('data_query', serializedDataFilter);
-    navigate({ search: params.toString() }, { replace: true });
-  }, [masterID, tag, since, until, limit, page, orderBy, dataFilter, navigate]);
 
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
         Events
       </Typography>
+
       <EventsSearch
-        masterID={masterID}
-        setMasterID={setMasterID}
-        tag={tag}
-        setTag={setTag}
-        since={since}
-        setSince={setSince}
-        until={until}
-        setUntil={setUntil}
+        masterID={filters.typed.master_id}
+        setMasterID={(value) => filters.type('master_id', value)}
+        tag={filters.typed.tag}
+        setTag={(value) => filters.type('tag', value)}
+        since={get('since')}
+        setSince={(value) => set('since', value)}
+        until={get('until')}
+        setUntil={(value) => set('until', value)}
         dataFilter={dataFilter}
-        setDataFilter={handleSetDataFilter}
+        setDataFilter={(value) => set('data_query', serializeDataFilter(value) ?? '')}
       />
-      <EventsTable
-        queryParams={queryParams}
-        setLimit={handleSetLimit}
-        setPage={handleSetPage}
-        setOrderBy={handleSetOrderBy}
+      <ListNote
+        of="events"
+        onlyLastWeek={!get('since')}
+        isFiltered={filters.isFiltered}
+        onClear={filters.clear}
       />
+      <PagedTable
+        label="Events"
+        columns={COLUMNS}
+        emptyMessage="No events match."
+        isLoading={isLoading}
+        isUpdating={isUpdating}
+        error={error}
+        count={totalCount}
+        page={page}
+        limit={limit}
+        orderBy={orderBy || 'id desc'}
+        onChange={set}
+      >
+        {events.map((row) => (
+          <Row key={row.id} row={row} />
+        ))}
+      </PagedTable>
     </Box>
   );
 };

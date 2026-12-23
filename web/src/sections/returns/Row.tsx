@@ -58,8 +58,8 @@ const Row: React.FC<RowProps> = ({ row }) => {
         <TableCell>
           <Chip
             variant="outlined"
-            label={row.success?.toString() || 'N/A'}
-            color={row.success ? 'success' : 'error'}
+            label={row.success === undefined ? 'Unknown' : row.success ? 'Succeeded' : 'Failed'}
+            color={row.success === undefined ? 'default' : row.success ? 'success' : 'error'}
           />
         </TableCell>
         <TableCell>{formatTime(row.alter_time)}</TableCell>

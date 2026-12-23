@@ -5,13 +5,29 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { Collapse, TableRow, TableCell, IconButton } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 
+import type { Job, JobSummary } from 'src/hooks/jid/useJidPaginated.ts';
+
 import formatTime from 'src/utils/formatTime.ts';
 
 import JobDetailsPanel from './JobDetailsPanel.tsx';
 
 interface RowProps {
-  row: { jid: string; alter_time: string; load: Record<string, unknown> };
+  row: Job;
 }
+
+/** Salt stores whatever a job was started with, so nothing about its values is certain. */
+const text = (value: unknown) =>
+  value === null || value === undefined
+    ? ''
+    : typeof value === 'object'
+      ? JSON.stringify(value)
+      : String(value);
+
+const describeTarget = (load: JobSummary | null) => {
+  if (!Array.isArray(load?.tgt)) return text(load?.tgt);
+  const more = (load.tgt_count ?? load.tgt.length) - load.tgt.length;
+  return `${load.tgt.map(text).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+};
 
 export default function Row({ row }: RowProps) {
   const [open, setOpen] = useState(false);
@@ -31,10 +47,15 @@ export default function Row({ row }: RowProps) {
         <TableCell component="th" scope="row">
           <Link to={`/job/${encodeURIComponent(row.jid)}`}>{row.jid}</Link>
         </TableCell>
+        <TableCell sx={{ overflowWrap: 'anywhere' }}>{text(row.load?.fun)}</TableCell>
+        <TableCell sx={{ overflowWrap: 'anywhere', maxWidth: 320 }}>
+          {describeTarget(row.load)}
+        </TableCell>
+        <TableCell>{text(row.load?.user)}</TableCell>
         <TableCell>{formatTime(row.alter_time)}</TableCell>
       </TableRow>
       <TableRow>
-        <TableCell sx={{ py: 0 }} colSpan={3}>
+        <TableCell sx={{ py: 0 }} colSpan={6}>
           <Collapse in={open} timeout="auto" unmountOnExit>
             {open && <JobDetailsPanel jid={row.jid} />}
           </Collapse>

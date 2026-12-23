@@ -32,6 +32,7 @@ export const queryKeys = {
   },
   jids: {
     all: () => ['jids'] as const,
+    list: (params: object) => ['jids', 'list', params] as const,
     detail: (id: string) => ['jids', id] as const,
   },
   jobs: {
@@ -99,10 +100,12 @@ export const queryKeys = {
   },
   saltEvents: {
     all: () => ['salt-events'] as const,
+    list: (params: object) => ['salt-events', 'list', params] as const,
     detail: (id: number) => ['salt-events', id] as const,
   },
   saltReturns: {
     all: () => ['salt-returns'] as const,
+    list: (params: object) => ['salt-returns', 'list', params] as const,
     detail: (jid: string, id: string, loadReturn: boolean, loadFullRet: boolean) =>
       ['salt-returns', jid, id, loadReturn, loadFullRet] as const,
   },
