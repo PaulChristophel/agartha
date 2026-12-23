@@ -9,6 +9,7 @@ import MinionDetailsView from './MinionDetailsView.tsx';
 const mocks = vi.hoisted(() => ({
   post: vi.fn().mockResolvedValue({ data: {} }),
   caches: [] as { bank: string; psql_key: string; id: string }[],
+  cacheError: null as Error | null,
   grains: {},
   pillar: {},
   facts: null as null | { run_name: string; facts: Record<string, unknown>; facts_at: string },
@@ -22,14 +23,17 @@ vi.mock('src/hooks/saltCache/useCachePaginated.ts', () => ({
   default: function useMockCache({ bank, key }: { bank?: string; key?: string }) {
     const caches = useMemo(
       () =>
-        mocks.caches.filter((cache) =>
-          bank
-            ? cache.bank.startsWith(bank)
-            : cache.psql_key.startsWith((key || '').replace(/\*$/, ''))
+        mocks.caches.filter(
+          (cache) =>
+            (!bank || cache.bank === bank) &&
+            (!key ||
+              (key.endsWith('*')
+                ? cache.psql_key.startsWith(key.slice(0, -1))
+                : cache.psql_key === key))
         ),
       [bank, key]
     );
-    return { caches, isLoading: false };
+    return { caches, isLoading: false, error: mocks.cacheError };
   },
 }));
 vi.mock('src/hooks/saltMinion/useSaltMinionID.ts', () => ({
@@ -51,6 +55,7 @@ vi.mock('./ConformityDetailsView.tsx', () => ({ default: () => <div>conformity</
 describe('MinionDetailsView', () => {
   beforeEach(() => {
     mocks.caches = [];
+    mocks.cacheError = null;
     mocks.facts = null;
     mocks.post.mockReset().mockResolvedValue({ data: {} });
   });
@@ -117,6 +122,12 @@ describe('MinionDetailsView', () => {
     expect(screen.queryByRole('tab', { name: 'neighbor' })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('tab', { name: 'gted_sssd' }));
     expect(screen.getByText('cache row: migrated')).toBeInTheDocument();
+  });
+
+  it('says so when the cached data did not load', async () => {
+    mocks.cacheError = new Error('Database error');
+    renderView();
+    expect(await screen.findByText(/Some tabs may be missing.*Database error/)).toBeInTheDocument();
   });
 
   it('labels bare-minion keys by bank and keeps distinct custom tabs', async () => {

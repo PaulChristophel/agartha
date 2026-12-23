@@ -85,11 +85,19 @@ func ListSaltReturnFuns(c *gin.Context) {
 
 	// First, get the total count for pagination metadata
 	var totalCount int64
-	filterQuery.Count(&totalCount)
+	if err := filterQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count salt return functions", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count salt return functions.")
+		return
+	}
 
 	// Apply pagination to the query for fetching results
 	resultsQuery := filterQuery.Offset((page - 1) * limit).Limit(limit)
-	resultsQuery.Find(&saltReturns)
+	if err := resultsQuery.Find(&saltReturns).Error; err != nil {
+		log.Error("Failed to retrieve salt return functions", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve salt return functions.")
+		return
+	}
 
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltReturns)))
 

@@ -119,8 +119,16 @@ func GetSaltKeys(c *gin.Context) {
 	}
 
 	var totalCount int64
-	baseQuery.Count(&totalCount)
-	baseQuery.Offset((page - 1) * perPage).Limit(perPage).Find(&saltKeys)
+	if err := baseQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count salt keys", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count salt keys.")
+		return
+	}
+	if err := baseQuery.Offset((page - 1) * perPage).Limit(perPage).Find(&saltKeys).Error; err != nil {
+		log.Error("Failed to retrieve salt keys", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve salt keys.")
+		return
+	}
 
 	if len(saltKeys) == 0 {
 		log.Debug("No salt_keys items present", zap.String("bank", bank), zap.String("key", key))

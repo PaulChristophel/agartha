@@ -94,7 +94,11 @@ func ListSaltMinionPillarKeys(c *gin.Context) {
 
 	// Get the total count for pagination
 	var totalCount int64
-	query.Count(&totalCount)
+	if err := query.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count salt minions pillar keys", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count salt minions pillar keys.")
+		return
+	}
 
 	// Get the raw SQL query and log it
 	sql := query.Statement.SQL.String()

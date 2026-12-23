@@ -34,6 +34,9 @@ import AnsibleFactsView from './AnsibleFactsView.tsx';
 import ConformityDetailsView from './ConformityDetailsView.tsx';
 import { type Outcome, highstateOutcome } from './highstateOutcome.ts';
 
+/** The most cached items that become tabs. */
+const MAX_CACHES = 100;
+
 const MinionDetailsView: React.FC = () => {
   const navigate = useNavigate();
   const { id: minionID } = useParams<{ id: string }>();
@@ -44,30 +47,12 @@ const MinionDetailsView: React.FC = () => {
   const [confirmingHighstate, setConfirmingHighstate] = useState<boolean>(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  const oldBankQueryParams = useMemo(
-    () => ({
-      bank: minionID ? `minions/${minionID}` : '',
-    }),
-    [minionID]
-  );
-  const newCacheQueryParams = useMemo(
-    () => ({
-      key: minionID ? `${minionID}*` : '',
-    }),
-    [minionID]
-  );
-
-  const migratedCacheQueryParams = useMemo(
-    () => ({ key: minionID ? `minions/${minionID}` : '' }),
-    [minionID]
-  );
-
-  const { caches: migratedCaches, isLoading: isLoadingMigratedCaches } =
-    useCachePaginated(migratedCacheQueryParams);
-  const { caches: oldBankCaches, isLoading: isLoadingOldBankCaches } =
-    useCachePaginated(oldBankQueryParams);
-  const { caches: newCacheCaches, isLoading: isLoadingNewCacheCaches } =
-    useCachePaginated(newCacheQueryParams);
+  // Asks for whole IDs, because a page of "web1*" could be full of rows of web10.
+  const migrated = useCachePaginated({ key: `minions/${minionID}` }, 1, MAX_CACHES);
+  const oldBank = useCachePaginated({ bank: `minions/${minionID}` }, 1, MAX_CACHES);
+  const newCache = useCachePaginated({ key: minionID }, 1, MAX_CACHES);
+  const pillarEnvs = useCachePaginated({ bank: 'pillar', key: `${minionID}:*` }, 1, MAX_CACHES);
+  const cacheError = migrated.error ?? oldBank.error ?? newCache.error ?? pillarEnvs.error;
   const {
     grains,
     pillar,
@@ -102,19 +87,24 @@ const MinionDetailsView: React.FC = () => {
     };
 
     // Process migrated rows last so they replace legacy rows for the same tab.
-    for (const cache of [...oldBankCaches, ...newCacheCaches, ...migratedCaches]) {
-      const migrated = cache.psql_key === `minions/${minionID}`;
+    for (const cache of [
+      ...oldBank.caches,
+      ...newCache.caches,
+      ...pillarEnvs.caches,
+      ...migrated.caches,
+    ]) {
+      const isMigrated = cache.psql_key === `minions/${minionID}`;
       const legacy = cache.bank === `minions/${minionID}`;
       const salt3008 =
         cache.psql_key === minionID ||
         (cache.bank === 'pillar' && cache.psql_key.startsWith(`${minionID}:`));
       if (
-        (!migrated && !legacy && !salt3008) ||
-        (migrated ? builtInKeys.has(cache.bank) : isBuiltInCache(cache))
+        (!isMigrated && !legacy && !salt3008) ||
+        (isMigrated ? builtInKeys.has(cache.bank) : isBuiltInCache(cache))
       ) {
         continue;
       }
-      const label = migrated ? cache.bank : tabLabel(cache);
+      const label = isMigrated ? cache.bank : tabLabel(cache);
       otherTabsByKey.set(label, {
         label,
         key: label,
@@ -138,12 +128,20 @@ const MinionDetailsView: React.FC = () => {
     ];
 
     setTabs(newTabs);
-  }, [minionID, migratedCaches, newCacheCaches, oldBankCaches, hasAnsibleFacts]);
+  }, [
+    minionID,
+    migrated.caches,
+    newCache.caches,
+    oldBank.caches,
+    pillarEnvs.caches,
+    hasAnsibleFacts,
+  ]);
 
   if (
-    isLoadingMigratedCaches ||
-    isLoadingOldBankCaches ||
-    isLoadingNewCacheCaches ||
+    migrated.isLoading ||
+    oldBank.isLoading ||
+    newCache.isLoading ||
+    pillarEnvs.isLoading ||
     isLoadingMinionData ||
     isLoadingAnsibleFacts
   ) {
@@ -224,6 +222,11 @@ const MinionDetailsView: React.FC = () => {
       {outcome && (
         <Alert severity={outcome.severity} sx={{ mb: 2 }} onClose={() => setOutcome(null)}>
           {outcome.text}
+        </Alert>
+      )}
+      {cacheError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Some tabs may be missing, because the cached data didn’t load: {errorMessage(cacheError)}
         </Alert>
       )}
       <Grid container spacing={2}>

@@ -9,6 +9,8 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 import { formatPayload } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { isApiError } from 'src/api/client.ts';
+
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
 interface ConformityDetailsPageParams extends Record<string, string | undefined> {
@@ -26,6 +28,10 @@ const ConformityDetailsPage: React.FC = () => {
 
   if (isLoading) {
     return <CircularProgress color="success" />;
+  }
+
+  if (isApiError(error) && error.status === 404) {
+    return <Alert severity="info">This minion has no highstate on record.</Alert>;
   }
 
   if (error) {

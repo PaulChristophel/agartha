@@ -143,11 +143,19 @@ func GetHighStates(c *gin.Context) {
 
 	// First, get the total count for pagination metadata
 	var totalCount int64
-	filterQuery.Count(&totalCount)
+	if err := filterQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count high states", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count high states.")
+		return
+	}
 
 	// Apply pagination to the query for fetching results
 	resultsQuery := filterQuery.Offset((page - 1) * limit).Limit(limit)
-	resultsQuery.Find(&highStates)
+	if err := resultsQuery.Find(&highStates).Error; err != nil {
+		log.Error("Failed to retrieve high states", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve high states.")
+		return
+	}
 
 	// Construct pagination URLs
 	scheme := "http"
