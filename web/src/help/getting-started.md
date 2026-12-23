@@ -39,6 +39,7 @@ Scheduled jobs run with your permissions. That's why you can only schedule jobs 
 The **Dashboard**, the first page after you sign in, shows what needs you:
 
 - **Waiting for you**: rollout steps that wait for your approval, and when they fail without it.
+- **Open problems**: minions that don't conform or returned nothing for some days, keys that wait to be accepted, and functions that fail far more often than usual.
 - **Recent failures**: your runs that failed in the last day, and the failed Salt returns then.
 - **Coming up**: the next scheduled runs.
 - **Quiet minions**: accepted minions that returned nothing for 3 days. They may be off or broken.

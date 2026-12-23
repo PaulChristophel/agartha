@@ -11,6 +11,7 @@ import WaitingCard from './WaitingCard.tsx';
 import DevicesCard from './DevicesCard.tsx';
 import ActivityCard from './ActivityCard.tsx';
 import FailuresCard from './FailuresCard.tsx';
+import ProblemsCard from './ProblemsCard.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
 import { runPage, waitingSteps } from './cards.ts';
 import QuietMinionsCard from './QuietMinionsCard.tsx';
@@ -359,4 +360,30 @@ describe('cards', () => {
     expect(container).toBeEmptyDOMElement();
     expect(mocks.get).not.toHaveBeenCalled();
   });
+});
+
+it('sums up what is wrong, without what the user may not see', async () => {
+  mocks.get.mockResolvedValue({
+    data: {
+      counts: { conformity: 5, quiet: 1, failures: 0 },
+      quiet_days: 3,
+      alerts: [
+        { kind: 'quiet', subject: 'db1', since: null },
+        ...['a', 'b', 'c', 'd', 'e'].map((subject) => ({
+          kind: 'conformity',
+          subject,
+          since: null,
+        })),
+      ],
+    },
+  });
+  show(<ProblemsCard />);
+  expect(await screen.findByText('5 minions don’t conform with the highstate')).toHaveAttribute(
+    'href',
+    '/conformity'
+  );
+  expect(screen.getByText('a, b, c, …')).toBeInTheDocument();
+  expect(screen.getByText('1 minion returned nothing for 3 days')).toBeInTheDocument();
+  expect(screen.queryByText(/function/)).toBeNull();
+  expect(screen.queryByText(/key/)).toBeNull();
 });

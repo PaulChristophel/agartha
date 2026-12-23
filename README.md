@@ -124,7 +124,7 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
-Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, keys that wait to be accepted, and functions that fail far more often than in the two weeks before. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back.
+Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, keys that wait to be accepted, and functions that fail far more often than in the two weeks before. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back. `GET /api/v1/alerts` lists all of these problems as they are now, for monitoring systems, even without a channel.
 
 The tables with Salt's jobs, returns and events grow all the time, unless Salt deletes old rows itself (`keep_jobs_seconds`). The Administration page shows their sizes under **Status**. Agartha can delete what is older than some days, with the settings in the `cleanup` section or on the same page. It is off by default. The latest highstate of each minion always stays, because conformity is about that one. The database user of Agartha needs the right to delete from these tables.
 
@@ -302,7 +302,7 @@ With `wait`, the answer comes once the run ended, or after that many seconds (60
 To repeat a request safely after a timeout, send a header such as `Idempotency-Key: deploy-4711` with the POST. The same request with the same key returns the run that it started before instead of starting another.
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
-- A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, jobs, runs, saved jobs and schedules, as far as its owner may see them.
+- A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them.
 - Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.

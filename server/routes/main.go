@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/admin"
+	"github.com/PaulChristophel/agartha/server/api/v1/alerts"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
@@ -341,6 +342,7 @@ func addServerRoutes(router *gin.Engine) {
 	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
+	alerts.AddRoutes(saltOperational, db.DB, upkeepService)
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
