@@ -20,3 +20,16 @@ export const useFailingStates = (enabled: boolean) =>
       (await apiClient.get<FailingState[]>('/api/v1/conformity/failing_states', { signal })).data,
     staleTime: 5 * 60_000,
   });
+
+/** All minions on which a state fails. */
+export const useFailingStateMinions = ({ state, state_id, sls }: FailingState) =>
+  useQuery({
+    queryKey: queryKeys.conformity.failingStateMinions({ state, state_id, sls }),
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<string[]>('/api/v1/conformity/failing_states/minions', {
+          params: { state, state_id, sls },
+          signal,
+        })
+      ).data,
+  });

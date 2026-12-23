@@ -15,9 +15,11 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import { useFailingStates } from 'src/hooks/conformity/useFailingStates.ts';
+import { useFailingStates, type FailingState } from 'src/hooks/conformity/useFailingStates.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import FailingStateDialog from './FailingStateDialog.tsx';
 
 /**
  * Shows which states fail on the most minions. It is loaded on demand, because the database reads
@@ -25,6 +27,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
  */
 const FailingStates: React.FC = () => {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<FailingState | null>(null);
   const { data, error, isPending } = useFailingStates(open);
   return (
     <Box sx={{ mb: 2 }}>
@@ -55,7 +58,15 @@ const FailingStates: React.FC = () => {
                     <TableCell>{row.state}</TableCell>
                     <TableCell sx={{ overflowWrap: 'anywhere' }}>{row.state_id}</TableCell>
                     <TableCell>{row.sls}</TableCell>
-                    <TableCell align="right">{row.minions.toLocaleString()}</TableCell>
+                    <TableCell align="right">
+                      <Button
+                        size="small"
+                        aria-label={`Show the ${row.minions} minions where ${row.state_id} fails`}
+                        onClick={() => setShown(row)}
+                      >
+                        {row.minions.toLocaleString()}
+                      </Button>
+                    </TableCell>
                     <TableCell>
                       {row.examples.map((id, index) => (
                         <React.Fragment key={id}>
@@ -81,6 +92,7 @@ const FailingStates: React.FC = () => {
           </Typography>
         </Paper>
       )}
+      {shown && <FailingStateDialog state={shown} onClose={() => setShown(null)} />}
     </Box>
   );
 };

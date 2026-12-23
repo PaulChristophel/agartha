@@ -24,5 +24,6 @@ func AddRoutes(rg *gin.RouterGroup) {
 	grp.GET("/summary", get.GetSummary)
 	grp.GET("/history", get.GetHistory)
 	grp.GET("/failing_states", get.GetFailingStates)
+	grp.GET("/failing_states/minions", get.GetFailingStateMinions)
 	grp.GET("/:id", get.GetConformity)
 }
