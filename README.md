@@ -70,6 +70,12 @@ pnpm --dir web build
 podman build --file glibc.podmanfile --target debian --build-arg ENV=debug --tag agartha:test .
 ```
 
+## Nightly dependency release
+
+Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result. If it passes, the update goes to `master` and is released as the next patch version. The release pull request is left open if `master` also has other unreleased commits.
+
+Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
+
 ## Database migrations
 
 Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `make migrate` (or starting the server) automatically applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature.

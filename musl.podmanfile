@@ -1,5 +1,6 @@
 # Tools for building. The compose files use this stage as well. Keep the versions the same in both
-# podmanfiles, and close to those in .github/workflows/quality.yaml.
+# podmanfiles. .github/workflows/quality.yaml reads them from glibc.podmanfile, and the nightly
+# workflow updates them.
 ARG GO_VERSION=1.27.5
 ARG NODE_VERSION=26.15.1
 ARG GOLANGCI_LINT_VERSION=2.16.0

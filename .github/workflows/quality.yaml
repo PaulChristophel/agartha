@@ -26,14 +26,17 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.toolchain.outputs.GO }}
           cache-dependency-path: go.sum
       - uses: pnpm/setup@v3
         with:
-          version: 12.30.1
-          runtime: node@26
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
           cache: true
           cache-dependency-path: web/pnpm-lock.yaml
           install: false
@@ -47,7 +50,7 @@ jobs:
         run: pnpm --dir web build
       - name: Generate API docs
         run: >-
-          go run github.com/swaggo/swag/cmd/swag@v1.16.6 init
+          go run github.com/swaggo/swag/cmd/swag@v${{ steps.toolchain.outputs.SWAG }} init
           -p snakecase --generatedTime --pd --pdl 3
           --exclude bin,web,.pnpm-store,node_modules,.github,docker-compose,.git,.vscode,.cache,extras
           --output server/docs/v1
@@ -58,7 +61,7 @@ jobs:
       - name: Run Go lint
         uses: golangci/golangci-lint-action@v10.0.0
         with:
-          version: v2.16.0
+          version: v${{ steps.toolchain.outputs.GOLANGCI_LINT }}
           args: --build-tags=integration
       - name: Verify migration contracts
         env:
