@@ -112,6 +112,10 @@ const MinionsView: React.FC = () => {
       </ListNote>
       <MinionsTable
         minions={minions}
+        // Their IDs are enough.
+        loadAll={() =>
+          fetchAllMinions({ ...query, jsonpath_grains: '', jsonpath_pillar: '', order_by: '' })
+        }
         listID={JSON.stringify([query, page, limit])}
         isLoading={isLoading}
         isUpdating={isUpdating}

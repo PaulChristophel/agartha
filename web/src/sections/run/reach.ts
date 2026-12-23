@@ -71,6 +71,10 @@ export async function reachToConfirm(command: RunCommand): Promise<Reach | null>
   return matched > MANY_MINIONS || (matched > 1 && matched === total) ? reach : null;
 }
 
+/** The Minions page can hand over a list of hundreds of minions. */
+export const shorten = (target: string) =>
+  target.length > 200 ? `${target.slice(0, 200)}…` : target;
+
 /** Such as "all 340 minions" or "about 48 of 340 minions". */
 export function describeReach({ matched, total }: Reach): string {
   if (matched === null) {
