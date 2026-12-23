@@ -122,13 +122,14 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 // list retrieves the latest runs.
 //
 //	@Summary		List runs.
-//	@Description	Returns the latest 50 jobs that Agartha started for the caller. With a saved job, it returns the runs of everyone if the caller owns the job or has it through a team. Superusers see the runs of any schedule or job. The names of minions that the caller can't read are left out of the runs of others.
+//	@Description	Returns the latest 50 jobs that Agartha started for the caller, or with before, the 50 before that run. With a saved job, it returns the runs of everyone if the caller owns the job or has it through a team. Superusers see the runs of any schedule or job. The names of minions that the caller can't read are left out of the runs of others.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
 //	@Param			saved_job_id	query		int		false	"Only the runs of this saved job"
 //	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give, with the state of their steps"
 //	@Param			jid				query		string	false	"Only the run of this Salt job"
+//	@Param			before			query		int		false	"Only runs with a lower ID. The ID of the last run in a list gets the next older ones"
 //	@Success		200				{array}		Run
 //	@Failure		400				{object}	httputil.HTTPError400
 //	@Failure		401				{object}	httputil.HTTPError401
@@ -159,6 +160,14 @@ func (h handler) list(c *gin.Context) {
 			return
 		}
 		query = query.Where("saved_job_id = ?", id)
+	}
+	if before := c.Query("before"); before != "" {
+		id, err := strconv.ParseUint(before, 10, 63)
+		if err != nil {
+			httputil.NewError(c, http.StatusBadRequest, "The run to list older ones of is not valid.")
+			return
+		}
+		query = query.Where("id < ?", id)
 	}
 	jid := c.Query("jid")
 	if jid != "" {

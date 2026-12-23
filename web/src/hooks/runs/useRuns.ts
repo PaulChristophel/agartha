@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
@@ -263,19 +263,27 @@ export const useMyRuns = () =>
     refetchInterval: 60_000,
   });
 
-/** The latest runs of a saved job, of everyone who shares it. */
-export const useSavedJobRuns = (job: number) =>
-  useQuery({
-    queryKey: queryKeys.runs.ofJob(job),
-    queryFn: async ({ signal }) =>
-      (await apiClient.get<Run[]>(URL, { params: { saved_job_id: job }, signal })).data,
-    refetchInterval: 10_000,
+// How many runs the server lists at once.
+const LISTED = 50;
+
+/** Lists the latest runs, and older ones when asked. */
+const useRunHistory = (queryKey: readonly unknown[], filter: Record<string, number>) =>
+  useInfiniteQuery({
+    queryKey,
+    queryFn: async ({ signal, pageParam: before }) =>
+      (await apiClient.get<Run[]>(URL, { params: { ...filter, before }, signal })).data,
+    initialPageParam: undefined as number | undefined,
+    // The ID rather than a page number, so that new runs don't move the older ones.
+    getNextPageParam: (last) => (last.length < LISTED ? undefined : last[last.length - 1].id),
+    // Each refresh loads everything that is shown.
+    refetchInterval: ({ state }) => 10_000 * Math.max(1, state.data?.pages.length ?? 1),
   });
 
+export type RunHistory = ReturnType<typeof useRunHistory>;
+
+/** The runs of a saved job, of everyone who shares it. */
+export const useSavedJobRuns = (job: number) =>
+  useRunHistory(queryKeys.runs.ofJob(job), { saved_job_id: job });
+
 export const useScheduleRuns = (schedule: number) =>
-  useQuery({
-    queryKey: queryKeys.schedules.runs(schedule),
-    queryFn: async ({ signal }) =>
-      (await apiClient.get<Run[]>(URL, { params: { schedule_id: schedule }, signal })).data,
-    refetchInterval: 10_000,
-  });
+  useRunHistory(queryKeys.schedules.runs(schedule), { schedule_id: schedule });

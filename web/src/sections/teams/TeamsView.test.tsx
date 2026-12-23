@@ -67,6 +67,16 @@ describe('teams', () => {
     });
   });
 
+  it('finds teams by their members', async () => {
+    const user = userEvent.setup();
+    wrapped(<TeamsView />);
+    await screen.findByText('Web team');
+    await user.type(screen.getByLabelText('Search'), 'bob');
+    expect(screen.getByText('Web team')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Search'), 'by');
+    expect(screen.getByText('No teams match.')).toBeInTheDocument();
+  });
+
   it('keeps others from changing teams', async () => {
     session.superuser = false;
     mocks.get.mockResolvedValue({ data: [{ ...team, editable: false }] });

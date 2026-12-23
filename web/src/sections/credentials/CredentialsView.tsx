@@ -10,6 +10,7 @@ import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -41,6 +42,17 @@ const CredentialsView: React.FC = () => {
   const [editing, setEditing] = useState<Credential | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Credential | null>(null);
   const remove = useDeleteCredential();
+  const [search, setSearch] = useState('');
+  const wanted = search.trim().toLowerCase();
+  const rows = credentials.filter((credential) =>
+    [
+      credential.name,
+      credential.description,
+      credential.owner,
+      credentialKind(credential),
+      ...credential.variables,
+    ].some((text) => text?.toLowerCase().includes(wanted))
+  );
 
   return (
     <Stack spacing={2}>
@@ -71,11 +83,22 @@ const CredentialsView: React.FC = () => {
           label="Show the credentials of all users"
         />
       )}
+      <TextField
+        size="small"
+        label="Search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
       {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+      {!isPending && !error && rows.length === 0 && (
+        <Typography sx={{ color: 'text.secondary' }}>
+          {credentials.length > 0 ? 'No credentials match.' : 'No credentials yet.'}
+        </Typography>
+      )}
       {isPending ? (
         <CircularProgress />
       ) : (
-        credentials.length > 0 && (
+        rows.length > 0 && (
           <TableContainer component={Paper} variant="outlined">
             <Table size="small" aria-label="Credentials">
               <TableHead>
@@ -89,7 +112,7 @@ const CredentialsView: React.FC = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {credentials.map((credential) => (
+                {rows.map((credential) => (
                   <TableRow key={credential.id}>
                     <TableCell>
                       <Typography variant="body2">{credential.name}</Typography>

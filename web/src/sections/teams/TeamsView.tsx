@@ -10,6 +10,7 @@ import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -31,11 +32,21 @@ const TeamsView: React.FC = () => {
   const [everyone, setEveryone] = useState(true);
   const { data: teams = [], error, isPending } = useTeams(superuser && everyone);
   const remove = useDeleteTeam();
+  const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Team | 'new' | null>(null);
   const [members, setMembers] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Team | null>(null);
   // The list changes while the dialog is open.
   const open = teams.find(({ id }) => id === members);
+  const wanted = search.trim().toLowerCase();
+  const rows = teams.filter((team) =>
+    [
+      team.name,
+      team.description,
+      ...team.groups,
+      ...team.members.flatMap(({ username, name }) => [username, name]),
+    ].some((text) => text?.toLowerCase().includes(wanted))
+  );
 
   return (
     <Stack spacing={2}>
@@ -59,14 +70,24 @@ const TeamsView: React.FC = () => {
           label="Show teams that you aren’t in"
         />
       )}
+      <TextField
+        size="small"
+        label="Search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
       {error && <Alert severity="error">{errorMessage(error)}</Alert>}
       {isPending && <CircularProgress color="success" />}
-      {!isPending && !error && teams.length === 0 && (
+      {!isPending && !error && rows.length === 0 && (
         <Typography sx={{ color: 'text.secondary' }}>
-          {superuser ? 'No teams yet.' : 'You aren’t in a team. Superusers create them.'}
+          {teams.length > 0
+            ? 'No teams match.'
+            : superuser
+              ? 'No teams yet.'
+              : 'You aren’t in a team. Superusers create them.'}
         </Typography>
       )}
-      {teams.length > 0 && (
+      {rows.length > 0 && (
         <TableContainer component={Paper}>
           <Table size="small" aria-label="Teams">
             <TableHead>
@@ -78,7 +99,7 @@ const TeamsView: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {teams.map((team) => (
+              {rows.map((team) => (
                 <TableRow key={team.id}>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
                     {team.name}

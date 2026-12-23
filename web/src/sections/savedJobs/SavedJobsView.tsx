@@ -88,12 +88,11 @@ function describeJob(
 const isRollout = ({ steps }: SavedJob) => Boolean(steps?.length);
 
 const JobHistory: React.FC<{ job: SavedJob; onClose: () => void }> = ({ job, onClose }) => {
-  const { data, error } = useSavedJobRuns(job.id);
+  const history = useSavedJobRuns(job.id);
   return (
     <HistoryDialog
       name={job.name}
-      runs={data}
-      error={error}
+      history={history}
       onClose={onClose}
       note={
         job.playbook || isRollout(job)
