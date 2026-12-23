@@ -80,6 +80,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	h := handler{database: database}
 	rg.GET("/teams", h.list)
 	rg.POST("/teams", middleware.AdministrationRequired(), h.create)
+	rg.GET("/teams/:id", h.get)
 	rg.PUT("/teams/:id", h.update)
 	rg.DELETE("/teams/:id", middleware.AdministrationRequired(), h.remove)
 	rg.GET("/teams/users", h.users)
@@ -129,6 +130,26 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, teams)
+}
+
+// get retrieves one team.
+//
+//	@Summary		Get a team.
+//	@Description	Returns a team of the caller with its members. Superusers can get all teams.
+//	@Tags			Teams
+//	@Produce		json
+//	@Param			id	path		int	true	"Team ID"
+//	@Success		200	{object}	Team
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/teams/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	if user, team, _, ok := h.find(c); ok {
+		h.answer(c, user, team, http.StatusOK)
+	}
 }
 
 // create adds a team.

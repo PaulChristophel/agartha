@@ -105,6 +105,7 @@ type handler struct {
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service, notifier *notify.Notifier, key []byte) {
 	h := handler{key: key, database: database, service: service, notifier: notifier}
 	rg.GET("/schedules", h.list)
+	rg.GET("/schedules/:id", h.get)
 	rg.POST("/schedules", h.create)
 	rg.PUT("/schedules/:id", h.update)
 	rg.PUT("/schedules/:id/enabled", h.enable)
@@ -166,6 +167,39 @@ func (h handler) list(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, schedules)
+}
+
+// get retrieves one schedule.
+//
+//	@Summary		Get a schedule.
+//	@Description	Returns one of the caller's schedules with its latest run. Superusers can get those of all users.
+//	@Tags			Schedules
+//	@Produce		json
+//	@Param			id	path		int	true	"Schedule ID"
+//	@Success		200	{object}	Schedule
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/schedules/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	user, schedule, ok := h.find(c)
+	if !ok {
+		return
+	}
+	var runs []model.JobRun
+	err := h.database.WithContext(c.Request.Context()).Where("schedule_id = ?", schedule.ID).Order("id DESC").Limit(1).Find(&runs).Error
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	shown := toSchedule(schedule, user)
+	if len(runs) > 0 {
+		last := runsapi.ToRun(runs[0])
+		shown.LastRun = &last
+	}
+	c.JSON(http.StatusOK, shown)
 }
 
 // create adds a schedule.

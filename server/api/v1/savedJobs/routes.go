@@ -10,6 +10,7 @@ import (
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	h := handler{database: database}
 	rg.GET("/saved_jobs", h.list)
+	rg.GET("/saved_jobs/:id", h.get)
 	rg.POST("/saved_jobs", h.create)
 	rg.PUT("/saved_jobs/:id", h.update)
 	rg.DELETE("/saved_jobs/:id", h.remove)
