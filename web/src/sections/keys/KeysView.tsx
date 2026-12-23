@@ -1,13 +1,20 @@
 import React from 'react';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Typography from '@mui/material/Typography';
 
 import useKeys from 'src/hooks/netapi/wheel/useKeys.ts';
 import useAcceptKeyDict from 'src/hooks/netapi/wheel/useAcceptKeyDict.ts';
 import useDeleteKeyDict from 'src/hooks/netapi/wheel/useDeleteKeyDict.ts';
 import useRejectKeyDict from 'src/hooks/netapi/wheel/useRejectKeyDict.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 import { usePreferences } from 'src/api/preferences.ts';
+
+import NameList from 'src/components/NameList.tsx';
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import KeysTable, { Order, KeyRow, KeyState } from './KeysTable.tsx';
 
@@ -32,8 +39,9 @@ const saltKeyBucketByState: Record<KeyState, keyof SaltKeyMatch> = {
   rejected: 'minions_rejected',
 };
 
-function createRow(id: number, name: string, state: KeyState): KeyRow {
-  return { id, name, state };
+function createRow(name: string, state: KeyState): KeyRow {
+  // A minion can have a denied key next to another one, so the name alone isn't unique.
+  return { id: `${state}/${name}`, name, state };
 }
 
 function descendingComparator(a: KeyRow, b: KeyRow, orderBy: keyof KeyRow) {
@@ -58,103 +66,148 @@ function stableSort(rows: readonly KeyRow[], comparator: (a: KeyRow, b: KeyRow) 
     .map(({ row }) => row);
 }
 
-interface KeysViewProps {
-  reload?: () => void;
+type KeyAction = 'accept' | 'reject' | 'delete';
+
+const actionLabels: Record<KeyAction, string> = {
+  accept: 'Accept',
+  reject: 'Reject',
+  delete: 'Delete',
+};
+
+const actionEffects: Record<KeyAction, string> = {
+  accept: 'Some of these keys were denied or rejected. Accepting them lets these minions connect.',
+  reject: 'Rejected minions can’t connect to Salt until their keys are accepted again.',
+  delete: 'Deleted keys can’t be restored. A minion that still runs has to be accepted again.',
+};
+
+const countKeys = (count: number) => (count === 1 ? '1 key' : `${count} keys`);
+
+function groupByState(rows: readonly KeyRow[]) {
+  return rows.reduce<SaltKeyMatch>((match, row) => {
+    const bucket = saltKeyBucketByState[row.state];
+    match[bucket] = [...(match[bucket] ?? []), row.name];
+    return match;
+  }, {});
 }
 
-export default function KeysView({ reload = () => window.location.reload() }: KeysViewProps = {}) {
+export default function KeysView() {
   const [order, setOrder] = React.useState<Order>('asc');
   const [orderBy, setOrderBy] = React.useState<keyof KeyRow>('state');
-  const [selected, setSelected] = React.useState<readonly number[]>([]);
+  const [selected, setSelected] = React.useState<readonly string[]>([]);
   const [page, setPage] = React.useState(0);
   const [rowsPerPage, setRowsPerPage] = React.useState(usePreferences().rows_per_page || 50);
   const [filterText, setFilterText] = React.useState('');
-  const { minions, minionsDenied, minionsPre, minionsRejected, isLoading } = useKeys();
+  // Holds the rows themselves, so that exactly the keys that were confirmed are changed.
+  const [confirming, setConfirming] = React.useState<{ action: KeyAction; rows: KeyRow[] } | null>(
+    null
+  );
+  const [busy, setBusy] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
+  const { minions, minionsDenied, minionsPre, minionsRejected, isLoading, error } = useKeys();
   const { acceptKeys } = useAcceptKeyDict();
   const { deleteKeys } = useDeleteKeyDict();
   const { rejectKeys } = useRejectKeyDict();
 
   const rows = React.useMemo(() => {
-    const combinedRows = [
-      ...minions.map((name, index) => createRow(index, name, 'accepted')),
-      ...minionsDenied.map((name, index) => createRow(index + minions.length, name, 'denied')),
-      ...minionsPre.map((name, index) =>
-        createRow(index + minions.length + minionsDenied.length, name, 'pending')
-      ),
-      ...minionsRejected.map((name, index) =>
-        createRow(
-          index + minions.length + minionsDenied.length + minionsPre.length,
-          name,
-          'rejected'
-        )
-      ),
-    ];
     const normalizedFilter = filterText.toLowerCase();
-    return combinedRows.filter((row) => row.name.toLowerCase().includes(normalizedFilter));
+    return [
+      ...minions.map((name) => createRow(name, 'accepted')),
+      ...minionsDenied.map((name) => createRow(name, 'denied')),
+      ...minionsPre.map((name) => createRow(name, 'pending')),
+      ...minionsRejected.map((name) => createRow(name, 'rejected')),
+    ].filter((row) => row.name.toLowerCase().includes(normalizedFilter));
   }, [filterText, minions, minionsDenied, minionsPre, minionsRejected]);
 
-  const selectedRows = () =>
-    selected
-      .map((id) => rows.find((row) => row.id === id))
-      .filter((row): row is KeyRow => Boolean(row));
+  // Keys that are gone, or changed state, since they were selected no longer count.
+  const selectedRows = React.useMemo(() => {
+    const ids = new Set(selected);
+    return rows.filter((row) => ids.has(row.id));
+  }, [rows, selected]);
 
-  const selectedKeyMatch = () =>
-    selectedRows().reduce<SaltKeyMatch>((match, row) => {
-      const bucket = saltKeyBucketByState[row.state];
-      match[bucket] = [...(match[bucket] ?? []), row.name];
-      return match;
-    }, {});
-
-  const handleAcceptKeys = async () => {
-    await acceptKeys({
-      match: { minions: selectedRows().map((row) => row.name) },
-      include_rejected: true,
-      include_denied: true,
-    });
-    reload();
+  const runAction = async (action: KeyAction, targets: KeyRow[]) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      if (action === 'accept') {
+        await acceptKeys({
+          match: { minions: targets.map((row) => row.name) },
+          include_rejected: true,
+          include_denied: true,
+        });
+      } else if (action === 'reject') {
+        await rejectKeys({
+          match: groupByState(targets),
+          include_accepted: true,
+          include_denied: true,
+        });
+      } else {
+        await deleteKeys({ match: groupByState(targets) });
+      }
+      setSelected([]);
+    } catch (err) {
+      setFailure(`Couldn’t ${action} ${countKeys(targets.length)}: ${errorMessage(err)}`);
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
   };
 
-  const handleDeleteKeys = async () => {
-    await deleteKeys({ match: selectedKeyMatch() });
-    reload();
+  const handleAccept = () => {
+    // Accepting pending keys is routine. Letting in minions that were kept out is not.
+    if (selectedRows.some((row) => row.state === 'denied' || row.state === 'rejected')) {
+      setConfirming({ action: 'accept', rows: selectedRows });
+    } else {
+      void runAction('accept', selectedRows);
+    }
   };
 
-  const handleRejectKeys = async () => {
-    await rejectKeys({
-      match: selectedKeyMatch(),
-      include_accepted: true,
-      include_denied: true,
-    });
-    reload();
-  };
-
+  // The list can get shorter than the page that is open.
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1));
   const visibleRows = React.useMemo(
     () =>
       stableSort(rows, getComparator(order, orderBy)).slice(
-        page * rowsPerPage,
-        page * rowsPerPage + rowsPerPage
+        currentPage * rowsPerPage,
+        currentPage * rowsPerPage + rowsPerPage
       ),
-    [order, orderBy, page, rows, rowsPerPage]
+    [order, orderBy, currentPage, rows, rowsPerPage]
   );
-  const emptyRows = page > 0 ? Math.max(0, (page + 1) * rowsPerPage - rows.length) : 0;
+  const emptyRows =
+    currentPage > 0 ? Math.max(0, (currentPage + 1) * rowsPerPage - rows.length) : 0;
 
   return (
     <Box sx={{ width: '100%' }}>
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Couldn’t load the keys: {errorMessage(error)}
+        </Alert>
+      )}
+      {failure && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setFailure(null)}>
+          {failure}
+        </Alert>
+      )}
       <KeysTable
         rows={visibleRows}
         totalRows={rows.length}
         isLoading={isLoading}
-        selected={selected}
+        emptyMessage={
+          error ? 'The keys couldn’t be loaded.' : filterText ? 'No keys match.' : 'No keys yet.'
+        }
+        busy={busy}
+        selected={selectedRows.map((row) => row.id)}
         order={order}
         orderBy={orderBy}
-        page={page}
+        page={currentPage}
         rowsPerPage={rowsPerPage}
         emptyRows={emptyRows}
         filterText={filterText}
-        onFilterTextChange={(event) => setFilterText(event.target.value)}
-        onAcceptKeys={handleAcceptKeys}
-        onDeleteKeys={handleDeleteKeys}
-        onRejectKeys={handleRejectKeys}
+        onFilterTextChange={(event) => {
+          setFilterText(event.target.value);
+          setPage(0);
+        }}
+        onAcceptKeys={handleAccept}
+        onDeleteKeys={() => setConfirming({ action: 'delete', rows: selectedRows })}
+        onRejectKeys={() => setConfirming({ action: 'reject', rows: selectedRows })}
         onSelectAllClick={(event) =>
           setSelected(event.target.checked ? rows.map(({ id }) => id) : [])
         }
@@ -175,6 +228,19 @@ export default function KeysView({ reload = () => window.location.reload() }: Ke
           setPage(0);
         }}
       />
+      {confirming && (
+        <ConfirmDialog
+          title={`${actionLabels[confirming.action]} ${countKeys(confirming.rows.length)}?`}
+          action={actionLabels[confirming.action]}
+          color={confirming.action === 'accept' ? 'primary' : 'error'}
+          disabled={busy}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => void runAction(confirming.action, confirming.rows)}
+        >
+          <Typography gutterBottom>{actionEffects[confirming.action]}</Typography>
+          <NameList names={confirming.rows.map((row) => `${row.name} (${row.state})`)} />
+        </ConfirmDialog>
+      )}
     </Box>
   );
 }
