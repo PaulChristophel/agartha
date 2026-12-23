@@ -13,6 +13,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import useDebounce from 'src/hooks/useDebounce.ts';
 import useFetchFunKeys from 'src/hooks/saltReturn/useFetchFunKeys.ts';
 
+import { functionLabel, splitFunctions } from 'src/utils/saltFunctions.ts';
+
 import FilterTypeaheadSelect, {
   type FilterTypeaheadOption,
 } from 'src/components/FilterTypeaheadSelect.tsx';
@@ -237,7 +239,8 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           freeSolo
           options={allFunKeys}
           loading={loading}
-          value={fun ? fun.split(',') : []}
+          value={splitFunctions(fun)}
+          getOptionLabel={functionLabel}
           inputValue={inputValue}
           sx={{ flex: '2 1 320px' }}
           onInputChange={(_event, newInputValue) => {
@@ -248,7 +251,12 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           onChange={handleFunChange}
           renderValue={(value: string[], getItemProps) =>
             value.map((option: string, index: number) => (
-              <Chip variant="outlined" label={option} {...getItemProps({ index })} key={option} />
+              <Chip
+                variant="outlined"
+                label={functionLabel(option)}
+                {...getItemProps({ index })}
+                key={option}
+              />
             ))
           }
           renderInput={(params) => (

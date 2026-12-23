@@ -23,6 +23,9 @@ const text = (value: unknown) =>
       ? JSON.stringify(value)
       : String(value);
 
+/** A command can run several functions at once. */
+const functions = (fun: unknown) => (Array.isArray(fun) ? fun.map(text).join(', ') : text(fun));
+
 const describeTarget = (load: JobSummary | null) => {
   if (!Array.isArray(load?.tgt)) return text(load?.tgt);
   const more = (load.tgt_count ?? load.tgt.length) - load.tgt.length;
@@ -47,7 +50,7 @@ export default function Row({ row }: RowProps) {
         <TableCell component="th" scope="row">
           <Link to={`/job/${encodeURIComponent(row.jid)}`}>{row.jid}</Link>
         </TableCell>
-        <TableCell sx={{ overflowWrap: 'anywhere' }}>{text(row.load?.fun)}</TableCell>
+        <TableCell sx={{ overflowWrap: 'anywhere' }}>{functions(row.load?.fun)}</TableCell>
         <TableCell sx={{ overflowWrap: 'anywhere', maxWidth: 320 }}>
           {describeTarget(row.load)}
         </TableCell>

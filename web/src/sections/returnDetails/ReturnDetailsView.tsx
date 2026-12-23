@@ -6,6 +6,7 @@ import useSaltReturn from 'src/hooks/saltReturn/useSaltReturn.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { formatPayload } from 'src/utils/saltOutput.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 import DetailsPage from 'src/components/DetailsPage.tsx';
@@ -34,7 +35,10 @@ export default function ReturnDetailsPage() {
       details={[
         ['Minion', minion],
         ['Job ID', job],
-        ['Function', <Link to={`/returns/?fun=${encodeURIComponent(fun)}`}>{fun}</Link>],
+        [
+          'Function',
+          <Link to={`/returns/?fun=${encodeURIComponent(fun)}`}>{functionLabel(fun)}</Link>,
+        ],
         [
           'Status',
           <Chip

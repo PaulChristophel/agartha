@@ -16,6 +16,7 @@ import useSaltReturn from 'src/hooks/saltReturn/useSaltReturn.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 import { formatMinion, isStateFunction } from 'src/utils/saltOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
@@ -54,7 +55,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
         <TableCell component="th" scope="row">
           <Link to={`/minion/${row.id}/`}>{row.id}</Link>
         </TableCell>
-        <TableCell>{row.fun}</TableCell>
+        <TableCell>{functionLabel(row.fun ?? '')}</TableCell>
         <TableCell>
           <Chip
             variant="outlined"

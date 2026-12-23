@@ -128,6 +128,18 @@ describe('the job, return and event lists', () => {
     expect(screen.getByLabelText('Job ID')).toHaveValue('');
   });
 
+  it('keeps functions that ran in one command together', async () => {
+    mocks.get.mockResolvedValue(
+      page([{ jid: '1', id: 'web1', fun: '{state.sls,cmd.run}', success: true, alter_time: '' }])
+    );
+    show('/returns?fun=test.ping,{state.sls,cmd.run}');
+    expect(await screen.findByRole('cell', { name: 'state.sls, cmd.run' })).toBeInTheDocument();
+    // The row and the filter.
+    expect(screen.getAllByText('state.sls, cmd.run')).toHaveLength(2);
+    expect(screen.getAllByText('test.ping')).toHaveLength(1);
+    expect(lastRequest()).toMatchObject({ fun: 'test.ping,{state.sls,cmd.run}*' });
+  });
+
   it('returns to the first page when events are sorted', async () => {
     mocks.get.mockResolvedValue(
       page([{ id: 7, tag: 'salt/auth', master_id: 'm1', alter_time: '2026-12-22T12:00:00Z' }], 100)
