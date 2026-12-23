@@ -8,6 +8,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Tooltip from '@mui/material/Tooltip';
 import { visuallyHidden } from '@mui/utils';
 import { alpha } from '@mui/material/styles';
+import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import Checkbox from '@mui/material/Checkbox';
 import TableBody from '@mui/material/TableBody';
@@ -24,7 +25,8 @@ import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
-export type KeyState = 'accepted' | 'denied' | 'pending' | 'rejected';
+import { KEY_STATES, type KeyState } from './keyStates.ts';
+
 export type Order = 'asc' | 'desc';
 
 export interface KeyRow {
@@ -47,6 +49,9 @@ interface KeysTableProps {
   emptyRows: number;
   filterText: string;
   onFilterTextChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  /** Shows only the keys in this state, or all without one. */
+  state: KeyState | '';
+  onStateChange: (state: KeyState | '') => void;
   onAcceptKeys: () => void;
   onDeleteKeys: () => void;
   onRejectKeys: () => void;
@@ -76,6 +81,8 @@ export default function KeysTable({
   emptyRows,
   filterText,
   onFilterTextChange,
+  state,
+  onStateChange,
   onAcceptKeys,
   onDeleteKeys,
   onRejectKeys,
@@ -133,12 +140,30 @@ export default function KeysTable({
             </Tooltip>
           </>
         ) : (
-          <TextField
-            value={filterText}
-            onChange={onFilterTextChange}
-            label="Filter by Minion ID"
-            size="small"
-          />
+          <>
+            <TextField
+              select
+              label="State"
+              size="small"
+              value={state}
+              onChange={(event) => onStateChange(event.target.value as KeyState | '')}
+              sx={{ minWidth: 130, mr: 1 }}
+            >
+              <MenuItem value="">All</MenuItem>
+              {KEY_STATES.map((name) => (
+                <MenuItem key={name} value={name}>
+                  {name}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              value={filterText}
+              onChange={onFilterTextChange}
+              label="Filter by Minion ID"
+              size="small"
+              sx={{ minWidth: 160 }}
+            />
+          </>
         )}
       </Toolbar>
       <TableContainer>

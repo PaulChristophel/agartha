@@ -1,7 +1,9 @@
 import React from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Link from '@mui/material/Link';
 import Table from '@mui/material/Table';
 import Paper from '@mui/material/Paper';
 import TableRow from '@mui/material/TableRow';
@@ -25,6 +27,12 @@ interface KeysWidgetProps {
 
 const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
   const { minions, minionsDenied, minionsPre, minionsRejected, isLoading, error } = useKeys();
+  const states = [
+    { state: 'accepted', label: 'Accepted', icon: <CheckIcon />, keys: minions },
+    { state: 'rejected', label: 'Rejected', icon: <DoDisturbIcon />, keys: minionsRejected },
+    { state: 'denied', label: 'Denied', icon: <ThumbDownOffAltIcon />, keys: minionsDenied },
+    { state: 'pending', label: 'Unaccepted', icon: <PendingActionsIcon />, keys: minionsPre },
+  ];
 
   return (
     <Card
@@ -50,104 +58,21 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
                   </TableCell>
                 </TableRow>
               ) : (
-                <>
-                  <TableRow>
+                states.map(({ state, label, icon, keys }) => (
+                  <TableRow key={state}>
                     <TableCell align="left">
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <CheckIcon />
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            ml: 1,
-                          }}
-                        >
-                          Accepted
-                        </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        {icon}
+                        <Link component={RouterLink} to={`/keys?state=${state}`} variant="body2">
+                          {label}
+                        </Link>
                       </Box>
                     </TableCell>
                     <TableCell align="right">
-                      {isLoading ? <CircularProgress size={20} /> : minions.length}
+                      {isLoading ? <CircularProgress size={20} /> : keys.length}
                     </TableCell>
                   </TableRow>
-                  <TableRow>
-                    <TableCell align="left">
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <DoDisturbIcon />
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            ml: 1,
-                          }}
-                        >
-                          Rejected
-                        </Typography>
-                      </Box>
-                    </TableCell>
-                    <TableCell align="right">
-                      {isLoading ? <CircularProgress size={20} /> : minionsRejected.length}
-                    </TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell align="left">
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <ThumbDownOffAltIcon />
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            ml: 1,
-                          }}
-                        >
-                          Denied
-                        </Typography>
-                      </Box>
-                    </TableCell>
-                    <TableCell align="right">
-                      {isLoading ? <CircularProgress size={20} /> : minionsDenied.length}
-                    </TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell align="left">
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <PendingActionsIcon />
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            ml: 1,
-                          }}
-                        >
-                          Unaccepted
-                        </Typography>
-                      </Box>
-                    </TableCell>
-                    <TableCell align="right">
-                      {isLoading ? <CircularProgress size={20} /> : minionsPre.length}
-                    </TableCell>
-                  </TableRow>
-                </>
+                ))
               )}
             </TableBody>
           </Table>
