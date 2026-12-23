@@ -106,7 +106,7 @@ func GetSaltMinion(c *gin.Context) {
 		perPage = 1000
 		log.Debug("PerPage exceeds maximum, setting to 1000")
 	}
-	if boolPillarValue || boolGrainsValue && perPage > 10 {
+	if (boolPillarValue || boolGrainsValue) && perPage > 10 {
 		perPage = 10
 		log.Debug("PerPage exceeds maximum for detailed data, setting to 10")
 	}

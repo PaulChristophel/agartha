@@ -8,31 +8,12 @@ import Typography from '@mui/material/Typography';
 
 import { ANSI_COLORS } from 'src/utils/saltOutput.ts';
 
-import { apiClient } from 'src/api/client.ts';
-
 import { handleRun } from './handleRun.ts';
 import { isBackgroundBatch } from './command.ts';
+import { fetchCompletions } from './completions.ts';
 import { completeWord, parseCommandLine } from './cli.ts';
 
 const PROMPT = '$ ';
-
-async function fetchCompletions() {
-  const [minions, functions] = await Promise.allSettled([
-    apiClient.get<{ results: { minion_id: string }[] }>('/api/v1/salt_minion', {
-      params: { page: 1, per_page: 1000, load_grains: false, load_pillar: false },
-    }),
-    apiClient.get<{ results: string[] }>('/api/v1/salt_return/fun', {
-      params: { page: 1, per_page: 1000 },
-    }),
-  ]);
-  return {
-    minions:
-      minions.status === 'fulfilled'
-        ? minions.value.data.results.map((minion) => minion.minion_id)
-        : [],
-    functions: functions.status === 'fulfilled' ? functions.value.data.results : [],
-  };
-}
 
 const commonPrefix = (words: string[]) =>
   words.reduce((prefix, word) => {
