@@ -2,12 +2,7 @@ import SvgColor from 'src/components/svg-color';
 
 // ----------------------------------------------------------------------
 
-interface NavDivider {
-  type: 'divider';
-}
-
 export interface NavLink {
-  type?: undefined;
   title: string;
   path: string;
   icon: React.ReactNode;
@@ -18,107 +13,55 @@ export interface NavLink {
   fullAccess?: boolean;
 }
 
+export interface NavGroup {
+  title?: string;
+  links: NavLink[];
+}
+
 const icon = (name: string) => (
   <SvgColor src={`/assets/icons/navbar/${name}.svg`} sx={{ width: 1, height: 1 }} />
 );
 
-const navConfig: (NavLink | NavDivider)[] = [
+const navConfig: NavGroup[] = [
   {
-    title: 'dashboard',
-    path: '/',
-    icon: icon('ic_analytics'),
+    links: [{ title: 'dashboard', path: '/', icon: icon('ic_analytics') }],
   },
   {
-    title: 'conformity',
-    path: '/conformity',
-    icon: icon('ic_lock'),
+    title: 'Salt',
+    links: [
+      { title: 'minions', path: '/minions', icon: icon('ic_minion') },
+      { title: 'conformity', path: '/conformity', icon: icon('ic_lock') },
+      { title: 'keys', path: '/keys', icon: icon('ic_key') },
+      { title: 'run', path: '/run', icon: icon('ic_run') },
+      { title: 'saved jobs', path: '/saved-jobs', icon: icon('ic_saved') },
+      { title: 'jobs', path: '/jobs', icon: icon('ic_jobs') },
+      { title: 'returns', path: '/returns', icon: icon('ic_return') },
+      { title: 'events', path: '/events', icon: icon('ic_events'), fullAccess: true },
+    ],
   },
   {
-    title: 'events',
-    path: '/events',
-    icon: icon('ic_events'),
-    fullAccess: true,
+    title: 'Automation',
+    links: [
+      { title: 'playbooks', path: '/playbooks', icon: icon('ic_playbook') },
+      { title: 'inventories', path: '/inventories', icon: icon('ic_inventory') },
+      { title: 'schedules', path: '/schedules', icon: icon('ic_schedule') },
+      { title: 'credentials', path: '/credentials', icon: icon('ic_credential') },
+    ],
   },
   {
-    title: 'jobs',
-    path: '/jobs',
-    icon: icon('ic_jobs'),
+    title: 'Administration',
+    links: [
+      { title: 'teams', path: '/teams', icon: icon('ic_team') },
+      { title: 'administration', path: '/admin', icon: icon('ic_lock'), superuser: true },
+      { title: 'audit log', path: '/audit-log', icon: icon('ic_audit'), superuser: true },
+    ],
   },
   {
-    title: 'keys',
-    path: '/keys',
-    icon: icon('ic_key'),
-  },
-  {
-    title: 'minions',
-    path: '/minions',
-    icon: icon('ic_minion'),
-  },
-  {
-    title: 'playbooks',
-    path: '/playbooks',
-    icon: icon('ic_playbook'),
-  },
-  {
-    title: 'returns',
-    path: '/returns',
-    icon: icon('ic_return'),
-  },
-  {
-    title: 'run',
-    path: '/run',
-    icon: icon('ic_run'),
-  },
-  {
-    title: 'saved jobs',
-    path: '/saved-jobs',
-    icon: icon('ic_saved'),
-  },
-  {
-    title: 'inventories',
-    path: '/inventories',
-    icon: icon('ic_inventory'),
-  },
-  {
-    title: 'schedules',
-    path: '/schedules',
-    icon: icon('ic_schedule'),
-  },
-  {
-    title: 'credentials',
-    path: '/credentials',
-    icon: icon('ic_credential'),
-  },
-  {
-    title: 'teams',
-    path: '/teams',
-    icon: icon('ic_team'),
-  },
-  {
-    type: 'divider', // Custom type to represent the horizontal line
-  },
-  {
-    title: 'administration',
-    path: '/admin',
-    icon: icon('ic_lock'),
-    superuser: true,
-  },
-  {
-    title: 'audit log',
-    path: '/audit-log',
-    icon: icon('ic_audit'),
-    superuser: true,
-  },
-  {
-    title: 'help',
-    path: '/help',
-    icon: icon('ic_help'),
-  },
-  {
-    title: 'API docs',
-    external: true,
-    path: '/docs',
-    icon: icon('ic_docs'),
+    title: 'Help',
+    links: [
+      { title: 'help', path: '/help', icon: icon('ic_help') },
+      { title: 'API docs', external: true, path: '/docs', icon: icon('ic_docs') },
+    ],
   },
 ];
 
