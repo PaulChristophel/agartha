@@ -44,6 +44,7 @@ const settings = [
     source: 'file',
     locked: 'file',
   }),
+  setting('cleanup.jobs_days', { value: '0', editable: true }),
   setting('notifications.channels', {
     editable: true,
     secret: true,
@@ -110,6 +111,46 @@ describe('AdminView', () => {
       expect(mocks.put).toHaveBeenCalledWith('/api/v1/admin/settings/api_tokens.max_days', {
         value: 90,
       })
+    );
+  });
+
+  it('warns before it lets old jobs be deleted', async () => {
+    const actor = userEvent.setup();
+    show();
+    await actor.click(await screen.findByRole('tab', { name: 'Settings' }));
+    await actor.click(await screen.findByRole('button', { name: 'Change cleanup.jobs_days' }));
+    expect(screen.queryByText(/can’t be restored/)).toBeNull();
+    const value = screen.getByLabelText('Value');
+    await actor.clear(value);
+    await actor.type(value, '90');
+    expect(screen.getByText(/can’t be restored/)).toBeInTheDocument();
+    mocks.put.mockResolvedValue({ data: settings });
+    await actor.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mocks.put).toHaveBeenCalledWith('/api/v1/admin/settings/cleanup.jobs_days', {
+      value: 90,
+    });
+  });
+
+  it('shows how much Salt stored', async () => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/storage')
+        ? [{ name: 'salt_returns', bytes: 3 * 1024 ** 3, rows: null, oldest: null, keep_days: 90 }]
+        : url.endsWith('/status')
+          ? {
+              migration: 6,
+              dirty: false,
+              salt: '',
+              salt_url: '',
+              users: 1,
+              active: 1,
+              superusers: 1,
+            }
+          : [],
+    }));
+    show();
+    await userEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(await screen.findByRole('row', { name: /salt_returns/ })).toHaveTextContent(
+      'salt_returns3 GBUnknownNoneAfter 90 days'
     );
   });
 

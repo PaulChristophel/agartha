@@ -310,7 +310,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, func() config.APITokenOptions { return config.Current().APITokens })
 	teams.AddRoutes(grpV1, db.DB)
-	admin.AddRoutes(grpV1, db.DB, saltOptions)
+	admin.AddRoutes(grpV1, db.DB, saltOptions, saltDBTables)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions.URL, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/PaulChristophel/agartha/server/config"
@@ -77,7 +78,7 @@ func serveNow(t *testing.T, me model.AuthUser, method, path, body string, expect
 		expect(mock)
 	}
 	router := gin.New()
-	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", me) }), database, config.SaltOptions{})
+	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", me) }), database, config.SaltOptions{}, config.SaltDBTables{JIDs: "jids", SaltReturns: "salt_returns", SaltEvents: "salt_events"})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
@@ -98,9 +99,30 @@ func TestStatus(t *testing.T) {
 	mock.ExpectQuery(`FROM auth_user`).WillReturnRows(sqlmock.NewRows([]string{"users", "active", "superusers"}).AddRow(5, 4, 2))
 	router := gin.New()
 	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", model.AuthUser{ID: 1, IsSuperuser: true}) }),
-		database, config.SaltOptions{URL: salt.URL})
+		database, config.SaltOptions{URL: salt.URL}, config.SaltDBTables{})
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/status", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.JSONEq(t, `{"migration":4,"dirty":false,"salt":"","salt_url":"`+salt.URL+`","users":5,"active":4,"superusers":2}`, recorder.Body.String())
+}
+
+func TestStorage(t *testing.T) {
+	expect := func(mock sqlmock.Sqlmock) {
+		for i, table := range []string{"jids", "salt_returns", "salt_events"} {
+			var rows, oldest any
+			if i == 0 {
+				rows, oldest = 1200, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			}
+			mock.ExpectQuery("pg_total_relation_size").WithArgs(table).WillReturnRows(sqlmock.NewRows([]string{"bytes", "rows"}).AddRow(8192, rows))
+			mock.ExpectQuery(`SELECT MIN\(alter_time\) FROM "` + table + `"`).WillReturnRows(sqlmock.NewRows([]string{"min"}).AddRow(oldest))
+		}
+	}
+	recorder, mock := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodGet, "/admin/storage", "", expect)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), `{"name":"jids","bytes":8192,"rows":1200,"oldest":"2026-12-01T00:00:00Z","keep_days":0}`)
+	require.Contains(t, recorder.Body.String(), `{"name":"salt_events","bytes":8192,"rows":null,"oldest":null,"keep_days":0}`)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	recorder, _ = serveNow(t, model.AuthUser{ID: 2}, http.MethodGet, "/admin/storage", "", nil)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
 }

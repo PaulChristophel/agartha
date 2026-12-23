@@ -37,6 +37,7 @@ type Config struct {
 	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
 	Conformity    ConformityOptions   `mapstructure:"conformity" yaml:"conformity"`
 	Alerts        AlertOptions        `mapstructure:"alerts" yaml:"alerts"`
+	Cleanup       CleanupOptions      `mapstructure:"cleanup" yaml:"cleanup"`
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
 }
@@ -197,6 +198,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.Alerts.validate(c.Notifications.Channels); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Cleanup.validate(c.Alerts); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.Conformity.validate(); err != nil {
