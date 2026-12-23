@@ -70,6 +70,9 @@ func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier
 	}
 }
 
+// Stopping is closed when Agartha stops, so that nobody goes on waiting for a run.
+func (s *Service) Stopping() <-chan struct{} { return s.work.Done() }
+
 func (s *Service) galaxyServer() string {
 	if s.GalaxyServer == nil {
 		return ""

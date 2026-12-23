@@ -294,8 +294,10 @@ curl -X POST https://agartha.example.com/api/v1/runs \
   -H "Authorization: Bearer $AGARTHA_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"saved_job_id": 12, "answers": {"version": "1.4.2"}}'
-curl https://agartha.example.com/api/v1/runs/<id> -H "Authorization: Bearer $AGARTHA_TOKEN"
+curl "https://agartha.example.com/api/v1/runs/<id>?wait=50" -H "Authorization: Bearer $AGARTHA_TOKEN"
 ```
+
+With `wait`, the answer comes once the run ended, or after that many seconds (60 at most). Ask again while `finished_at` is null.
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
 - A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, jobs, runs, saved jobs and schedules, as far as its owner may see them.

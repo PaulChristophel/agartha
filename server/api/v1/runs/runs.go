@@ -29,7 +29,13 @@ import (
 const (
 	maxBodySize = 1 << 20
 	maxListed   = 50
+	// maxWait is how many seconds a request may wait for the end of a run. Proxies often give up
+	// after 60.
+	maxWait = 60
 )
+
+// lookAgain is how often a request that waits looks whether the run ended.
+var lookAgain = time.Second
 
 // Run is a job that Agartha started.
 type Run struct {
@@ -292,11 +298,13 @@ func (r *Run) hideMinions(scope saltaccess.Scope) {
 // detail retrieves a run.
 //
 //	@Summary		Get a run.
-//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead. Besides whoever started it, the owner of its saved job and the teams that the job is shared with can see it.
+//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead. Besides whoever started it, the owner of its saved job and the teams that the job is shared with can see it. With wait, it answers once the run ended or the time is up, whichever comes first; finished_at is null if the run goes on.
 //	@Tags			Runs
 //	@Produce		json
-//	@Param			id	path		int	true	"Run ID"
-//	@Success		200	{object}	Run
+//	@Param			id		path		int	true	"Run ID"
+//	@Param			wait	query		int	false	"Seconds to wait for the end of the run, up to 60"
+//	@Success		200		{object}	Run
+//	@Failure		400		{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
@@ -304,9 +312,31 @@ func (r *Run) hideMinions(scope saltaccess.Scope) {
 //	@Router			/api/v1/runs/{id} [get]
 //	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
+	wait := 0
+	if value := c.Query("wait"); value != "" {
+		var err error
+		if wait, err = strconv.Atoi(value); err != nil || wait < 0 || wait > maxWait {
+			httputil.NewError(c, http.StatusBadRequest, "The time to wait is between 0 and 60 seconds.")
+			return
+		}
+	}
 	user, run, ok := h.find(c, model.RoleUse, model.RoleEdit)
 	if !ok {
 		return
+	}
+	if wait > 0 && run.FinishedAt == nil {
+		err := h.waitForEnd(c, run.ID, time.Duration(wait)*time.Second)
+		if err != nil {
+			fail(c, "load", err)
+			return
+		}
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		// Even without an end, more may be known about the run now.
+		if user, run, ok = h.find(c, model.RoleUse, model.RoleEdit); !ok {
+			return
+		}
 	}
 	found, err := h.show(c, user, []model.JobRun{run})
 	if err != nil {
@@ -334,6 +364,35 @@ func (h handler) detail(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, shown)
+}
+
+// waitForEnd returns once the run ended, the time is up, the client went away or Agartha stops.
+func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) error {
+	httputil.KeepOpen(c, wait+30*time.Second)
+	ctx := c.Request.Context()
+	timeUp := time.NewTimer(wait)
+	defer timeUp.Stop()
+	again := time.NewTicker(lookAgain)
+	defer again.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-h.service.Stopping():
+			return nil
+		case <-timeUp.C:
+			return nil
+		case <-again.C:
+		}
+		var going int64
+		err := h.database.WithContext(ctx).Model(&model.JobRun{}).Where("id = ? AND finished_at IS NULL", id).Count(&going).Error
+		if ctx.Err() != nil || (err == nil && going == 0) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // stopRollout ends a rollout before its next step.
