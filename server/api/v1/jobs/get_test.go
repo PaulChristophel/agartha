@@ -44,9 +44,9 @@ func TestJobDetail(t *testing.T) {
 				status = 404
 			default:
 				query.WillReturnRows(sqlmock.NewRows([]string{"jid", "load", "alter_time"}).AddRow("20260904120000000000", load, start))
-				columns := `\*`
+				columns := `"fun","jid","id",.+ AS success,"alter_time","return","full_ret"`
 				if scenario == "without output" {
-					columns = `"fun","jid","id","success","alter_time"`
+					columns = `"fun","jid","id",.+ AS success,"alter_time"`
 				}
 				returnsQuery := mock.ExpectQuery(`SELECT ` + columns + ` FROM "custom_returns" WHERE jid = \$1 ORDER BY id ASC`).WithArgs("20260904120000000000")
 				rows := sqlmock.NewRows([]string{"jid", "id", "fun", "return", "full_ret", "success", "alter_time"})

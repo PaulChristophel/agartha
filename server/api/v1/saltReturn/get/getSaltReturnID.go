@@ -62,7 +62,7 @@ func GetSaltReturnID(c *gin.Context) {
 	}
 
 	// Define selection fields
-	selection := []string{"fun", "jid", "id", "success", "alter_time"}
+	selection := []string{"fun", "jid", "id", model.SuccessColumn, "alter_time"}
 	if boolLoadReturn {
 		selection = append(selection, "return")
 	}

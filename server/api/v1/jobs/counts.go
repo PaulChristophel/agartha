@@ -100,7 +100,7 @@ func (h handler) countReturns(database *gorm.DB, scope saltaccess.Scope, ids []s
 		Returned   int
 	}
 	if err := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id")).
-		Select("jid, COUNT(*) FILTER (WHERE success = 'true') AS successful, COUNT(*) AS returned").
+		Select("jid, COUNT(*) FILTER (WHERE "+model.Succeeded+") AS successful, COUNT(*) AS returned").
 		Where("jid IN ?", ids).Group("jid").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
