@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
-import { Route, Routes, MemoryRouter } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, within, waitFor } from '@testing-library/react';
 
 import MinionDetailsView from './MinionDetailsView.tsx';
 
@@ -47,6 +48,7 @@ vi.mock('./CodeView.tsx', () => ({
   default: ({ cacheID }: { cacheID: string }) => <div>cache row: {cacheID}</div>,
 }));
 vi.mock('./CommonDetails.tsx', () => ({ default: () => <div>common details</div> }));
+vi.mock('./RecentJobs.tsx', () => ({ default: () => <div>recent jobs</div> }));
 vi.mock('./NetworkDetails.tsx', () => ({ default: () => <div>network details</div> }));
 vi.mock('./HardwareDetails.tsx', () => ({ default: () => <div>hardware details</div> }));
 vi.mock('./DataViewer.tsx', () => ({ default: () => <div>data viewer</div> }));
@@ -60,14 +62,17 @@ describe('MinionDetailsView', () => {
     mocks.post.mockReset().mockResolvedValue({ data: {} });
   });
 
-  const renderView = () =>
+  const renderView = (path = '/minion/minion-1') => {
+    const router = createMemoryRouter([{ path: '/minion/:id', element: <MinionDetailsView /> }], {
+      initialEntries: [path],
+    });
     render(
-      <MemoryRouter initialEntries={['/minion/minion-1']}>
-        <Routes>
-          <Route path="/minion/:id" element={<MinionDetailsView />} />
-        </Routes>
-      </MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
     );
+    return router;
+  };
 
   it('shows Ansible facts right after grains and pillar when a playbook gathered some', async () => {
     mocks.caches = [{ bank: 'other_cache', psql_key: 'minions/minion-1', id: 'other' }];
@@ -107,13 +112,7 @@ describe('MinionDetailsView', () => {
       { bank: 'pillar', psql_key: 'minion-1:dev', id: 'pillar-dev' },
       { bank: 'minions/minion-1', psql_key: 'legacy_only', id: 'legacy-only' },
     ];
-    render(
-      <MemoryRouter initialEntries={['/minion/minion-1']}>
-        <Routes>
-          <Route path="/minion/:id" element={<MinionDetailsView />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderView();
 
     expect(await screen.findAllByRole('tab', { name: 'gted_sssd' })).toHaveLength(1);
     expect(screen.getByRole('tab', { name: 'other_cache' })).toBeInTheDocument();
@@ -137,13 +136,7 @@ describe('MinionDetailsView', () => {
       { bank: 'other_cache', psql_key: 'minion-1', id: 'other' },
       { bank: 'conformity', psql_key: 'minion-1', id: 'conformity' },
     ];
-    render(
-      <MemoryRouter initialEntries={['/minion/minion-1']}>
-        <Routes>
-          <Route path="/minion/:id" element={<MinionDetailsView />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderView();
 
     expect(await screen.findAllByRole('tab', { name: 'gted_sssd' })).toHaveLength(1);
     expect(screen.getByRole('tab', { name: 'other_cache' })).toBeInTheDocument();
@@ -157,13 +150,7 @@ describe('MinionDetailsView', () => {
 
   it('submits highstate for the routed minion through the API client', async () => {
     const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={['/minion/minion-1']}>
-        <Routes>
-          <Route path="/minion/:id" element={<MinionDetailsView />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderView();
 
     await user.click(screen.getByRole('button', { name: 'Run highstate on minion' }));
     expect(mocks.post).not.toHaveBeenCalled();
@@ -206,5 +193,103 @@ describe('MinionDetailsView', () => {
     mocks.post.mockRejectedValue(new Error('Salt is down'));
     await runHighstate();
     expect(await screen.findByText(/Couldn’t run the highstate: Salt is down/)).toBeInTheDocument();
+  });
+
+  const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+
+  it('keeps the open tab in the address, and goes back to the last one', async () => {
+    mocks.caches = [{ bank: 'other_cache', psql_key: 'minions/minion-1', id: 'other' }];
+    const router = renderView();
+    const user = userEvent.setup();
+    expect(selected()).toBe('Grains');
+
+    await user.click(screen.getByRole('tab', { name: 'other_cache' }));
+    expect(router.state.location.search).toBe('?tab=cache%3Aother_cache');
+    await user.click(screen.getByRole('tab', { name: 'HighState' }));
+    expect(router.state.location.search).toBe('?tab=highstate');
+    await act(() => router.navigate(-1));
+    expect(selected()).toBe('other_cache');
+    await user.click(screen.getByRole('tab', { name: 'Grains' }));
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('opens the tab of a link, whatever tabs come before it', () => {
+    mocks.caches = [
+      { bank: 'a_cache', psql_key: 'minions/minion-1', id: 'a' },
+      { bank: 'pillar', psql_key: 'minions/minion-1', id: 'pillar' },
+      { bank: 'highstate', psql_key: 'minions/minion-1', id: 'same-name' },
+    ];
+    renderView('/minion/minion-1?tab=highstate');
+    expect(selected()).toBe('HighState');
+    expect(screen.getByText('conformity')).toBeInTheDocument();
+  });
+
+  it('opens the first tab when the minion lacks the tab of a link', () => {
+    renderView('/minion/minion-1?tab=cache%3Agone');
+    expect(selected()).toBe('Grains');
+  });
+
+  it('forgets the filter of the states when another tab opens', async () => {
+    const router = renderView('/minion/minion-1?tab=highstate&filter=failed');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Pillar' }));
+    expect(router.state.location.search).toBe('?tab=pillar');
+  });
+
+  const preview = async (answer: unknown) => {
+    mocks.post.mockResolvedValue({ data: { return: [{ 'minion-1': answer }] } });
+    const user = userEvent.setup();
+    const router = renderView();
+    await user.click(screen.getByRole('button', { name: 'Preview highstate on minion' }));
+    return { user, router };
+  };
+  const PENDING = {
+    [state('a')]: { result: null, changes: { diff: 'New file' }, __run_num__: 0 },
+    [state('b')]: { result: true, changes: {}, __run_num__: 1 },
+  };
+
+  it('previews a highstate with test=True and shows what would change', async () => {
+    const { user } = await preview(PENDING);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/netapi/', {
+      client: 'local',
+      fun: 'state.apply',
+      tgt: 'minion-1',
+      tgt_type: 'glob',
+      kwarg: { test: true },
+    });
+    expect(dialog.getByText(/^1 state would change\./)).toBeInTheDocument();
+    expect(dialog.getByText('a', { selector: 'p' })).toBeInTheDocument();
+    expect(dialog.queryByText('b', { selector: 'p' })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'All: 2' }));
+    expect(dialog.getByText('b', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('asks again before it runs a previewed highstate', async () => {
+    const { user } = await preview(PENDING);
+    await user.click(await screen.findByRole('button', { name: 'Run highstate…' }));
+    await user.click(await screen.findByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledTimes(2);
+    expect(mocks.post.mock.calls[1][1]).not.toHaveProperty('kwarg');
+  });
+
+  it.each([
+    ['no changes', { [state('b')]: PENDING[state('b')] }, /^Nothing would change\./],
+    [
+      'failed states',
+      { ...PENDING, [state('c')]: { result: false, changes: {} } },
+      /^1 state would change, but 1 state failed in the preview/,
+    ],
+    ['a preview that could not start', ['Pillar failed'], /preview didn’t run: Pillar failed/],
+    ['a preview without an answer', undefined, /didn’t answer in time. The preview may/],
+  ])('reports %s', async (_name, answer, message) => {
+    await preview(answer);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('drops the preview of one minion when another one opens', async () => {
+    const { router } = await preview(PENDING);
+    await screen.findByRole('dialog');
+    await act(() => router.navigate('/minion/minion-2'));
+    expect(screen.queryByText(/Highstate preview for/)).not.toBeInTheDocument();
   });
 });
