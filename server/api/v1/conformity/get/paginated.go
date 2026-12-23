@@ -116,16 +116,15 @@ func GetConformities(c *gin.Context) {
 		"unchanged_count",
 	}
 	orderBy := c.Query("order_by")
-	validatedOrderBy, err := validate.OrderBy(orderBy, validColumns, "", []string{})
+	// Ties are sorted by ID, so that pages neither repeat nor skip minions.
+	validatedOrderBy, err := validate.OrderBy(orderBy+",id", validColumns, "", []string{})
 	if err != nil {
 		log.Error("invalid order_by parameter", zap.String("order_by", orderBy), zap.Error(err))
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	if validatedOrderBy != "" {
-		filterQuery = filterQuery.Order(validatedOrderBy)
-	}
+	filterQuery = filterQuery.Order(validatedOrderBy)
 
 	// First, get the total count for pagination metadata
 	var totalCount int64

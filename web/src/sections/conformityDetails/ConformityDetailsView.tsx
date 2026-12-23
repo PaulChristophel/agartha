@@ -66,10 +66,12 @@ const ConformityDetailsPage: React.FC = () => {
           Object.entries(returnData).filter(([, value]) => (value as ReturnData).result === false)
         ) as Record<string, ReturnData>;
         break;
+      // Like the counts, these two leave out states that failed.
       case 'changed':
         filteredData = Object.fromEntries(
           Object.entries(returnData).filter(
             ([, value]) =>
+              (value as ReturnData).result === true &&
               (value as ReturnData).changes &&
               Object.keys((value as ReturnData).changes!).length > 0
           )
@@ -79,8 +81,9 @@ const ConformityDetailsPage: React.FC = () => {
         filteredData = Object.fromEntries(
           Object.entries(returnData).filter(
             ([, value]) =>
-              !(value as ReturnData).changes ||
-              Object.keys((value as ReturnData).changes!).length === 0
+              (value as ReturnData).result === true &&
+              (!(value as ReturnData).changes ||
+                Object.keys((value as ReturnData).changes!).length === 0)
           )
         ) as Record<string, ReturnData>;
         break;

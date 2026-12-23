@@ -2,7 +2,7 @@ package conformity
 
 import (
 	"net/http"
-	"sync"
+	"sync/atomic"
 
 	_ "github.com/PaulChristophel/agartha/server/httputil"
 
@@ -14,8 +14,7 @@ import (
 )
 
 var (
-	refreshMu    sync.Mutex
-	isRefreshing *bool
+	isRefreshing *atomic.Bool
 )
 
 type RefreshStatus struct {
@@ -44,7 +43,8 @@ func (r RefreshStatus) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 func Refresh(c *gin.Context) {
 	log := logger.GetLogger()
 	sugar := log.Sugar()
-	if *isRefreshing {
+	// Set before responding, so that a client that asks for the status next sees this refresh.
+	if !isRefreshing.CompareAndSwap(false, true) {
 		status := RefreshStatus{
 			Status:  "pending",
 			Message: "Materialized view refresh is already in progress",
@@ -53,15 +53,8 @@ func Refresh(c *gin.Context) {
 		c.JSON(http.StatusOK, status)
 		return
 	}
-	log.Debug("Locking the table to block futher goroutines")
-	refreshMu.Lock()
 	go func() {
-		*isRefreshing = true
-		defer func() {
-			*isRefreshing = false
-			log.Debug("Unlocking the table and allowing goroutines")
-			refreshMu.Unlock()
-		}()
+		defer isRefreshing.Store(false)
 
 		result := db.DB.Exec("REFRESH MATERIALIZED VIEW CONCURRENTLY mat_conformity;")
 		if result.Error != nil {
@@ -80,6 +73,6 @@ func Refresh(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
-func SetOptions(refreshing *bool) {
+func SetOptions(refreshing *atomic.Bool) {
 	isRefreshing = refreshing
 }

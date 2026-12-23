@@ -114,5 +114,8 @@ export const queryKeys = {
   conformity: {
     all: () => ['conformity'] as const,
     detail: (id: string) => ['conformity', id] as const,
+    lists: () => ['conformity', 'list'] as const,
+    list: (params: object) => ['conformity', 'list', params] as const,
+    refresh: () => ['conformity', 'refresh', 'status'] as const,
   },
 } satisfies Record<string, Record<string, (...args: never[]) => QueryKey>>;

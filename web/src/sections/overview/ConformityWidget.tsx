@@ -16,7 +16,7 @@ import {
   CircularProgress,
 } from '@mui/material';
 
-import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.ts';
+import { useConformities } from 'src/hooks/conformity/useConformities.ts';
 
 interface ConformityWidgetProps {
   sx?: SxProps<Theme>;
@@ -26,35 +26,10 @@ interface ConformityWidgetProps {
 const COLORS = ['#0088FE', '#FF8042'];
 
 const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => {
-  const trueQueryParams = React.useMemo(
-    () => ({
-      success: true,
-      limit: 1,
-      page: 1,
-    }),
-    []
-  );
-
-  const falseQueryParams = React.useMemo(
-    () => ({
-      success: false,
-      limit: 1,
-      page: 1,
-    }),
-    []
-  );
-
-  const {
-    isLoading: isLoadingTrue,
-    totalCount: totalTrueCount,
-    error: trueError,
-  } = useConformityPaginated(trueQueryParams, 1, 1);
-
-  const {
-    isLoading: isLoadingFalse,
-    totalCount: totalFalseCount,
-    error: falseError,
-  } = useConformityPaginated(falseQueryParams, 1, 1);
+  const conforming = useConformities({ success: true, limit: 1, page: 1 });
+  const nonConforming = useConformities({ success: false, limit: 1, page: 1 });
+  const totalTrueCount = conforming.data?.paging.count ?? 0;
+  const totalFalseCount = nonConforming.data?.paging.count ?? 0;
 
   const total = totalTrueCount + totalFalseCount;
   const data = [
@@ -91,7 +66,7 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
       <TableContainer component={Paper}>
         <Table size="small">
           <TableBody>
-            {trueError || falseError ? (
+            {conforming.error || nonConforming.error ? (
               <TableRow>
                 <TableCell colSpan={2} align="center">
                   <Typography color="error">Failed to load conformity data</Typography>
@@ -102,13 +77,13 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
                 <TableRow>
                   <TableCell align="left">Conforming</TableCell>
                   <TableCell align="right">
-                    {isLoadingTrue ? <CircularProgress size={20} /> : totalTrueCount}
+                    {conforming.isPending ? <CircularProgress size={20} /> : totalTrueCount}
                   </TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell align="left">Non-Conforming</TableCell>
                   <TableCell align="right">
-                    {isLoadingFalse ? <CircularProgress size={20} /> : totalFalseCount}
+                    {nonConforming.isPending ? <CircularProgress size={20} /> : totalFalseCount}
                   </TableCell>
                 </TableRow>
               </>

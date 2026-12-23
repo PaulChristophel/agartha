@@ -1,9 +1,9 @@
-import React, { useEffect, useCallback } from 'react';
+import React from 'react';
 
 import Box from '@mui/material/Box';
-import Alert from '@mui/material/Alert';
-import Table from '@mui/material/Table';
 import Paper from '@mui/material/Paper';
+import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -11,185 +11,95 @@ import TableHead from '@mui/material/TableHead';
 import TableContainer from '@mui/material/TableContainer';
 import TableSortLabel from '@mui/material/TableSortLabel';
 import TablePagination from '@mui/material/TablePagination';
-import CircularProgress from '@mui/material/CircularProgress';
 
-import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.ts';
-
-import { errorMessage } from 'src/utils/errorMessage.ts';
+import type { Conformity } from 'src/hooks/conformity/useConformities.ts';
 
 import Row from './Row.tsx';
 
+type Direction = 'asc' | 'desc';
+
+/** Each column with the direction that its first click sorts in. */
+const COLUMNS: [name: string, label: string, first: Direction][] = [
+  ['id', 'Minion ID', 'asc'],
+  ['true_count', 'Successes', 'desc'],
+  ['false_count', 'Failures', 'desc'],
+  ['changed_count', 'Changed', 'desc'],
+  ['unchanged_count', 'Unchanged', 'desc'],
+  ['success', 'Status', 'asc'],
+  ['alter_time', 'Check-in Time', 'desc'],
+];
+
 interface ConformityTableProps {
-  queryParams: {
-    id?: string;
-    jid?: string;
-    fun?: string;
-    success?: boolean;
-    since?: string;
-    until?: string;
-    limit?: number;
-    page?: number;
-    order_by?: string;
-  };
-  setLimit: (newLimit: number) => void;
-  setPage: (newPage: number) => void;
+  rows: Conformity[];
+  count: number;
+  page: number;
+  limit: number;
+  orderBy: string;
+  setPage: (page: number) => void;
+  setLimit: (limit: number) => void;
   setOrderBy: (orderBy: string) => void;
 }
 
 const ConformityTable: React.FC<ConformityTableProps> = ({
-  queryParams,
-  setLimit,
+  rows,
+  count,
+  page,
+  limit,
+  orderBy,
   setPage,
+  setLimit,
   setOrderBy,
 }) => {
-  const {
-    returns,
-    isLoading,
-    error,
-    currentPage,
-    rowsPerPage,
-    setCurrentPage,
-    setRowsPerPage,
-    totalCount,
-  } = useConformityPaginated(queryParams, queryParams.page || 1, queryParams.limit || 50);
-
-  useEffect(() => {
-    if (queryParams.limit && queryParams.limit !== rowsPerPage) {
-      setRowsPerPage(queryParams.limit);
-    }
-    if (queryParams.page && queryParams.page !== currentPage) {
-      setCurrentPage(queryParams.page);
-    }
-  }, [
-    queryParams.limit,
-    queryParams.page,
-    rowsPerPage,
-    currentPage,
-    setRowsPerPage,
-    setCurrentPage,
-  ]);
-
-  const handleChangePage = useCallback(
-    (_event: React.MouseEvent<HTMLButtonElement, MouseEvent> | null, newPage: number) => {
-      if (newPage + 1 !== currentPage) {
-        setCurrentPage(newPage + 1);
-        setPage(newPage + 1);
-      }
-    },
-    [currentPage, setCurrentPage, setPage]
-  );
-
-  const handleChangeRowsPerPage = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const newLimit = parseInt(event.target.value, 10);
-      if (newLimit !== rowsPerPage) {
-        setRowsPerPage(newLimit);
-        setLimit(newLimit);
-        setCurrentPage(1);
-        setPage(1);
-      }
-    },
-    [rowsPerPage, setRowsPerPage, setLimit, setCurrentPage, setPage]
-  );
-
-  const handleRequestSort = useCallback(
-    (property: string) => {
-      const isAsc = queryParams.order_by === `${property} asc`;
-      setOrderBy(`${property} ${isAsc ? 'desc' : 'asc'}`);
-    },
-    [queryParams.order_by, setOrderBy]
-  );
-
-  if (isLoading) return <CircularProgress color="success" />;
-  if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
+  const [sorted, sortedDirection] = orderBy.split(' ');
+  const direction: Direction = sortedDirection === 'desc' ? 'desc' : 'asc';
 
   return (
     <Box>
       <TableContainer component={Paper}>
-        <Table size="small" aria-label="collapsible table">
+        <Table size="small" aria-label="Conformity">
           <TableHead>
             <TableRow>
               <TableCell />
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('id')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('id')}
-                >
-                  Minion ID
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('true_count')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('true_count')}
-                >
-                  Successes
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('false_count')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('false_count')}
-                >
-                  Failures
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('changed_count')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('changed_count')}
-                >
-                  Changed
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('unchanged_count')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('unchanged_count')}
-                >
-                  Unchanged
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('success')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('success')}
-                >
-                  Conforming
-                </TableSortLabel>
-              </TableCell>
-              <TableCell>
-                <TableSortLabel
-                  active={queryParams.order_by?.startsWith('alter_time')}
-                  direction={queryParams.order_by?.endsWith('desc') ? 'desc' : 'asc'}
-                  onClick={() => handleRequestSort('alter_time')}
-                >
-                  Check-in Time
-                </TableSortLabel>
-              </TableCell>
+              {COLUMNS.map(([name, label, first]) => {
+                const active = sorted === name;
+                const opposite = direction === 'asc' ? 'desc' : 'asc';
+                return (
+                  <TableCell key={name} sortDirection={active ? direction : false}>
+                    <TableSortLabel
+                      active={active}
+                      direction={active ? direction : first}
+                      onClick={() => setOrderBy(`${name} ${active ? opposite : first}`)}
+                    >
+                      {label}
+                    </TableSortLabel>
+                  </TableCell>
+                );
+              })}
             </TableRow>
           </TableHead>
           <TableBody>
-            {returns.map((row) => (
-              <Row key={`${row.id}`} row={row} />
+            {rows.map((row) => (
+              <Row key={row.id} row={row} />
             ))}
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={COLUMNS.length + 1}>
+                  {page > 1 ? 'There are no minions on this page.' : 'No minions match.'}
+                  {page > 1 && <Button onClick={() => setPage(1)}>Go to the first page</Button>}
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>
       <TablePagination
         rowsPerPageOptions={[5, 10, 25, 50, 100, 200]}
         component="div"
-        count={totalCount}
-        rowsPerPage={rowsPerPage}
-        page={currentPage - 1}
-        onPageChange={handleChangePage}
-        onRowsPerPageChange={handleChangeRowsPerPage}
+        count={count}
+        rowsPerPage={limit}
+        page={Math.min(page - 1, Math.max(0, Math.ceil(count / limit) - 1))}
+        onPageChange={(_event, next) => setPage(next + 1)}
+        onRowsPerPageChange={(event) => setLimit(Number(event.target.value))}
       />
     </Box>
   );
