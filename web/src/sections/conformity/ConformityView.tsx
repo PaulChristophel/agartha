@@ -26,6 +26,7 @@ import SavedFilters from 'src/components/savedFilters/SavedFilters.tsx';
 
 import DataAge from './DataAge.tsx';
 import SummaryBar from './SummaryBar.tsx';
+import FailingStates from './FailingStates.tsx';
 import ConformityTable from './ConformityTable.tsx';
 import ConformityTrend from './ConformityTrend.tsx';
 import { STATUSES, STATUS_NAMES } from './status.ts';
@@ -211,6 +212,7 @@ const ConformityView: React.FC = () => {
         />
       )}
       <ConformityTrend />
+      {summary && summary.non_conforming > 0 && <FailingStates />}
       <ConformitySearch
         minionID={search}
         setMinionID={setSearch}

@@ -133,6 +133,7 @@ export const queryKeys = {
     // Below lists, so that a refresh reloads it too.
     summary: () => ['conformity', 'list', 'summary'] as const,
     history: () => ['conformity', 'list', 'history'] as const,
+    failingStates: () => ['conformity', 'list', 'failing-states'] as const,
     refresh: () => ['conformity', 'refresh', 'status'] as const,
   },
 } satisfies Record<string, Record<string, (...args: never[]) => QueryKey>>;
