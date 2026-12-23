@@ -22,6 +22,7 @@ import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { formPath, readForm, writeForm, type FormState } from './form.ts';
+import { findReach, type Reach, describeReach, reachToConfirm } from './reach.ts';
 import {
   hasTarget,
   parsePillar,
@@ -58,6 +59,17 @@ const previewPillar = (value: string): { text: string; error: boolean } => {
   }
 };
 
+interface Confirmation {
+  verb: string;
+  fun: string;
+  target: string;
+  /** Missing for orchestrations, which run on the master. */
+  reach?: Reach;
+  /** Whether it applies states. */
+  changes: boolean;
+  run: () => void;
+}
+
 const FormattedView: React.FC<{
   /** The path fills in the form with the command again. It is left out if it can't, as for schedules. */
   onRun: (command: RunCommand, path?: string) => void;
@@ -73,7 +85,9 @@ const FormattedView: React.FC<{
     cron: '0 * * * *',
   });
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // Holds the command itself, so that exactly what was asked about runs.
+  const [confirming, setConfirming] = useState<Confirmation | null>(null);
+  const [counting, setCounting] = useState(false);
   const { data: inventories = [] } = useInventories();
 
   // Browsers limit how often the history may be rewritten, so wait for a pause in typing.
@@ -121,21 +135,47 @@ const FormattedView: React.FC<{
     };
   };
 
-  const submit = (action: 'run' | 'save') => {
-    setConfirming(false);
+  const verb = scheduling ? 'Schedule' : 'Run';
+
+  const attempt = async (action: () => void | Promise<void>) => {
+    setError(null);
     try {
-      const command = readCommand();
-      setError(null);
-      if (action === 'save') onSave(command);
-      else if (scheduling) onRun(scheduleCommand(command, schedule));
-      else onRun(command, formPath(form));
+      await action();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }
   };
 
-  const verb = scheduling ? 'Schedule' : 'Run';
-  const shownTarget = withInventoryName(form, inventories).tgt.trim();
+  const submit = () =>
+    attempt(async () => {
+      const command = readCommand();
+      const sent = scheduling ? scheduleCommand(command, schedule) : command;
+      const path = scheduling ? undefined : formPath(form);
+      const start = () => {
+        setConfirming(null);
+        onRun(sent, path);
+      };
+      const changes = testable && !testing;
+      setCounting(true);
+      try {
+        const reach =
+          changes && targeted ? await findReach(command) : await reachToConfirm(command);
+        if (!changes && !reach) {
+          start();
+          return;
+        }
+        setConfirming({
+          verb,
+          fun: command.fun,
+          target: `${form.tgtType} “${withInventoryName(form, inventories).tgt.trim()}”`,
+          reach: reach ?? undefined,
+          changes,
+          run: start,
+        });
+      } finally {
+        setCounting(false);
+      }
+    });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -328,15 +368,18 @@ const FormattedView: React.FC<{
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
         {!scheduling && (
-          <Button disabled={!ready || pillar?.error} onClick={() => submit('save')}>
+          <Button
+            disabled={!ready || pillar?.error}
+            onClick={() => void attempt(() => onSave(readCommand()))}
+          >
             {testing ? 'Save test as job' : 'Save job'}
           </Button>
         )}
         <Button
           variant="contained"
           color={testing ? 'warning' : 'primary'}
-          disabled={!ready || pillar?.error}
-          onClick={() => (testable && !testing ? setConfirming(true) : submit('run'))}
+          disabled={!ready || pillar?.error || counting}
+          onClick={() => void submit()}
         >
           {testing ? (scheduling ? 'Schedule test' : 'Test') : verb}
         </Button>
@@ -344,14 +387,14 @@ const FormattedView: React.FC<{
 
       {confirming && (
         <ConfirmDialog
-          title={`${verb} ${form.fun.trim()}?`}
-          action={verb}
-          onClose={() => setConfirming(false)}
-          onConfirm={() => submit('run')}
+          title={`${confirming.verb} ${confirming.fun}?`}
+          action={confirming.verb}
+          onClose={() => setConfirming(null)}
+          onConfirm={confirming.run}
         >
           <Typography sx={{ overflowWrap: 'anywhere' }}>
-            {targeted
-              ? `This changes the minions that match ${form.tgtType} “${shownTarget}”.`
+            {confirming.reach
+              ? `This ${confirming.changes ? 'changes' : 'runs on'} ${describeReach(confirming.reach)}, matching ${confirming.target}.`
               : 'This runs on the Salt master and changes the minions that the orchestration names.'}
           </Typography>
         </ConfirmDialog>

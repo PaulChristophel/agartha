@@ -86,8 +86,8 @@ describe('RunView', () => {
     await user.click(screen.getByRole('checkbox', { name: /Test only/ }));
     await user.click(screen.getByRole('button', { name: 'Run' }));
     expect(mocks.post).toHaveBeenCalledTimes(1);
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByText('This changes the minions that match glob “alpha”.')).toBeVisible();
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('This changes 1 minion, matching glob “alpha”.')).toBeVisible();
     await user.click(dialog.getByRole('button', { name: 'Run' }));
     expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(mocks.post.mock.calls[1][1][0].kwarg).toBeUndefined();
@@ -103,7 +103,9 @@ describe('RunView', () => {
     expect(screen.getByRole('checkbox', { name: /Test only/ })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: button }));
     if (button === 'Run') {
-      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Run' })
+      );
     }
     expect(sentPayload().kwarg).toEqual({ test: value === 'True' });
   });
@@ -128,9 +130,12 @@ describe('RunView', () => {
     await user.type(field, 'user.add');
     await user.type(screen.getByLabelText('Keyword Arguments'), 'password=abc');
     await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Run' })
+    );
     expect(mocks.post).toHaveBeenCalledTimes(2);
 
-    await user.click(screen.getByRole('button', { name: 'Recent commands' }));
+    await user.click(await screen.findByRole('button', { name: 'Recent commands' }));
     expect(screen.queryByRole('menuitem', { name: /password/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: /state.apply gtad/ }));
     expect(screen.getByLabelText('Function')).toHaveValue('state.apply');
@@ -148,6 +153,34 @@ describe('RunView', () => {
     await user.click(screen.getByRole('menuitem', { name: /test=/ }));
     expect(screen.getByLabelText('Keyword Arguments')).toHaveValue('');
     expect(screen.getByRole('checkbox', { name: /Test only/ })).toBeChecked();
+  });
+
+  it.each([
+    ['all minions', '*', { matched: 3, total: 3 }, 'all 3 minions'],
+    ['many', 'web*', { matched: 51, total: 340 }, 'about 51 of 340 minions'],
+    ['an unknown number', 'x*', { matched: null, total: 340 }, 'an unknown number of the 340'],
+  ])('asks before running on %s', async (_name, tgt, count, text) => {
+    const user = userEvent.setup();
+    mocks.get.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.endsWith('/targets/count') ? count : [] })
+    );
+    await renderAt(`?tgt=${tgt}&fun=cmd.run&args=reboot`);
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(new RegExp(`This runs on ${text}`))).toBeVisible();
+    expect(mocks.post).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Run' }));
+    expect(sentPayload()).toMatchObject({ fun: 'cmd.run', tgt });
+  });
+
+  it('runs on a few minions right away', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.endsWith('/targets/count') ? { matched: 4, total: 340 } : [] })
+    );
+    await renderAt('?tgt=web*&fun=cmd.run&args=uptime');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
   });
 
   it('shows documentation for the function', async () => {
