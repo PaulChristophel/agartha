@@ -16,10 +16,10 @@ import (
 
 // The kinds of alerts.
 const (
-	alertQuiet      = "quiet"
-	alertConformity = "conformity"
-	alertKey        = "key"
-	alertFailures   = "failures"
+	AlertQuiet      = "quiet"
+	AlertConformity = "conformity"
+	AlertKey        = "key"
+	AlertFailures   = "failures"
 )
 
 const (
@@ -42,10 +42,9 @@ func (s *Service) tellProblems(ctx context.Context) error {
 	}
 	return s.alone(ctx, alertLock, func(tx *gorm.DB) error {
 		if options.Conformity {
-			var minions []string
-			err := tx.Table("mat_conformity").Where("status IN ?", []string{"non_conforming", "failed_to_run"}).Pluck("id", &minions).Error
+			minions, err := notConforming(tx)
 			if err == nil {
-				err = s.tell(ctx, tx, options, alertConformity, minions)
+				err = s.tell(ctx, tx, options, AlertConformity, minions)
 			}
 			if err != nil {
 				return fmt.Errorf("conformity: %w", err)
@@ -53,10 +52,9 @@ func (s *Service) tellProblems(ctx context.Context) error {
 		}
 		hasKeys := tx.Migrator().HasTable(s.Tables.SaltKeys)
 		if options.NewKeys && hasKeys {
-			var minions []string
-			err := tx.Table(s.Tables.SaltKeys).Where("bank = ? AND "+keyState, keysBank, "pending").Pluck("psql_key", &minions).Error
+			minions, err := s.waitingKeys(tx)
 			if err == nil {
-				err = s.tell(ctx, tx, options, alertKey, minions)
+				err = s.tell(ctx, tx, options, AlertKey, minions)
 			}
 			if err != nil {
 				return fmt.Errorf("waiting keys: %w", err)
@@ -65,7 +63,7 @@ func (s *Service) tellProblems(ctx context.Context) error {
 		if options.Failures {
 			functions, err := failing(tx, time.Now())
 			if err == nil {
-				err = s.tell(ctx, tx, options, alertFailures, functions)
+				err = s.tell(ctx, tx, options, AlertFailures, functions)
 			}
 			if err != nil {
 				return fmt.Errorf("failures: %w", err)
@@ -74,7 +72,7 @@ func (s *Service) tellProblems(ctx context.Context) error {
 		if options.QuietDays > 0 && time.Since(s.quietChecked) >= quietEvery {
 			minions, err := s.quiet(tx, options.QuietDays, hasKeys)
 			if err == nil {
-				err = s.tell(ctx, tx, options, alertQuiet, minions)
+				err = s.tell(ctx, tx, options, AlertQuiet, minions)
 			}
 			if err != nil {
 				return fmt.Errorf("quiet minions: %w", err)
@@ -83,6 +81,18 @@ func (s *Service) tellProblems(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+func notConforming(tx *gorm.DB) ([]string, error) {
+	var minions []string
+	err := tx.Table("mat_conformity").Where("status IN ?", []string{"non_conforming", "failed_to_run"}).Pluck("id", &minions).Error
+	return minions, err
+}
+
+func (s *Service) waitingKeys(tx *gorm.DB) ([]string, error) {
+	var minions []string
+	err := tx.Table(s.Tables.SaltKeys).Where("bank = ? AND "+keyState, keysBank, "pending").Pluck("psql_key", &minions).Error
+	return minions, err
 }
 
 // quiet finds the accepted minions that returned nothing for some days. Those that were only
@@ -156,7 +166,7 @@ func difference(a, b []string) []string {
 
 func describe(kind string, fresh []string, total, quietDays int) notify.Message {
 	things := "minions"
-	if kind == alertFailures {
+	if kind == AlertFailures {
 		things = "functions"
 	}
 	count, one := fmt.Sprintf("%d %s", len(fresh), things), len(fresh) == 1
@@ -171,19 +181,19 @@ func describe(kind string, fresh []string, total, quietDays int) notify.Message 
 	}
 	message := notify.Message{Event: "alert", Lines: []string{}}
 	switch kind {
-	case alertQuiet:
+	case AlertQuiet:
 		message.Title = fmt.Sprintf("%s returned nothing for %d days", count, quietDays)
 		if quietDays == 1 {
 			message.Title = count + " returned nothing for a day"
 		}
 		message.Path = "/"
-	case alertConformity:
+	case AlertConformity:
 		message.Title = count + choose(" doesn't conform", " don't conform") + " with the highstate"
 		message.Path = "/conformity"
-	case alertKey:
+	case AlertKey:
 		message.Title = choose("The key of "+count+" waits", "The keys of "+count+" wait") + " to be accepted"
 		message.Path = "/keys"
-	case alertFailures:
+	case AlertFailures:
 		message.Title = count + choose(" fails", " fail") + " far more often than usual"
 		message.Path = "/functions"
 		if one {

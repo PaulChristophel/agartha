@@ -131,6 +131,22 @@ func SaltWheelPermissionRequired(database *gorm.DB, function string) gin.Handler
 	}
 }
 
+// HasWheelPermission tells whether the user may use a wheel function, for handlers that leave
+// something out otherwise. If it can't find out, it answers the request and returns false for ok.
+func HasWheelPermission(c *gin.Context, database *gorm.DB, function string) (allowed, ok bool) {
+	user, ok := AuthenticatedUser(c)
+	if !ok {
+		httputil.NewError(c, http.StatusUnauthorized, "User authorization context is missing.")
+		c.Abort()
+		return false, false
+	}
+	if user.IsSuperuser || user.IsStaff {
+		return true, true
+	}
+	permissions, ok := loadSaltPermissions(c, database, user.ID)
+	return ok && hasWheelPermission(permissions, function), ok
+}
+
 // SaltWheelAdministrationRequired protects raw salt_keys access, including
 // master-key material. Scoped wheel grants are insufficient for this boundary.
 func SaltWheelAdministrationRequired(database *gorm.DB) gin.HandlerFunc {
