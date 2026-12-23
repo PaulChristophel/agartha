@@ -59,7 +59,7 @@ Each card shows only what you may see. **Arrange** hides cards and changes their
 
 ## Act on many minions
 
-On [Minions](/minions), tick the box in the heading to select the page, then **Select all … that match** to select the minions of the other pages too. **Run Job** opens the Run page with all of them as the target. To delete minions, tick them one by one.
+On [Minions](/minions), tick the box in the heading to select the page, then **Select all … that match** to select the minions of the other pages too. **Run Job** opens the Run page with all of them as the target. To delete them, choose the bin and type how many there are.
 
 ## Compare two minions
 
