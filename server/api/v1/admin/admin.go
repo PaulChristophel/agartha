@@ -58,16 +58,17 @@ type Status struct {
 type handler struct {
 	database *gorm.DB
 	salt     config.SaltOptions
+	tables   config.SaltDBTables
 	client   *http.Client
 }
 
 // AddRoutes registers the administration, for superusers only.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions) {
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions, tables config.SaltDBTables) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if salt.Insecure {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- the operator chose salt.insecure
 	}
-	h := handler{database: database, salt: salt, client: &http.Client{Transport: transport, Timeout: 5 * time.Second}}
+	h := handler{database: database, salt: salt, tables: tables, client: &http.Client{Transport: transport, Timeout: 5 * time.Second}}
 	group := rg.Group("/admin", middleware.AdministrationRequired())
 	group.GET("/users", h.users)
 	group.PUT("/users/:id", h.update)
@@ -75,6 +76,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions) 
 	group.PUT("/settings/:key", h.changeSetting)
 	group.DELETE("/settings/:key", h.resetSetting)
 	group.GET("/status", h.status)
+	group.GET("/storage", h.storage)
 }
 
 // users lists every account.

@@ -82,6 +82,24 @@ export const useSettings = () =>
       (await apiClient.get<Setting[]>(`${URL}/settings`, { signal })).data,
   });
 
+/** A table of Salt that grows all the time. */
+export interface StoredTable {
+  name: string;
+  bytes: number;
+  /** An estimate, or null if the database has none yet. */
+  rows: number | null;
+  oldest: string | null;
+  /** After how many days Agartha deletes rows, or 0 if it doesn’t. */
+  keep_days: number;
+}
+
+export const useStorage = () =>
+  useQuery({
+    queryKey: ['admin', 'storage'],
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<StoredTable[]>(`${URL}/storage`, { signal })).data,
+  });
+
 export const useAdminStatus = () =>
   useQuery({
     queryKey: ['admin', 'status'],
@@ -94,6 +112,7 @@ const useSettingSaved = () => {
   const queryClient = useQueryClient();
   return (settings: Setting[]) => {
     queryClient.setQueryData(['admin', 'settings'], settings);
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'storage'] });
     void queryClient.invalidateQueries({ queryKey: queryKeys.tokens.limits() });
     void queryClient.invalidateQueries({ queryKey: queryKeys.schedules.channels() });
   };

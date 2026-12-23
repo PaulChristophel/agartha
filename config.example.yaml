@@ -173,6 +173,15 @@ alerts:
   # Keys that wait to be accepted. This needs Salt to keep its keys in the salt_keys table.
   new_keys: true
 
+# Deletes what Salt stored in the database once it is this many days old: 0, which deletes nothing,
+# or 7 to 3650. Salt can do the same with keep_jobs_seconds. What is deleted can't be restored.
+cleanup:
+  # Jobs and their returns. The latest highstate of each minion stays. It must be more than
+  # alerts.quiet_days.
+  jobs_days: 0
+  # Events of the Salt master.
+  events_days: 0
+
 # Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
 # systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.
 # Results leave out the output of jobs, which can hold secrets. Leave everything empty to turn it off.

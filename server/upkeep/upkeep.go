@@ -20,6 +20,7 @@ const interval = 5 * time.Minute
 const (
 	refreshLock = 0x61676172_72656672 // "agarrefr"
 	alertLock   = 0x61676172_616c7274 // "agaralrt"
+	cleanupLock = 0x61676172_636c6561 // "agarclea"
 )
 
 // Service runs the tasks.
@@ -30,8 +31,9 @@ type Service struct {
 	Notifier *notify.Notifier
 	Log      *zap.Logger
 
-	refreshTried time.Time
-	quietChecked time.Time
+	refreshTried  time.Time
+	quietChecked  time.Time
+	cleanupFailed time.Time
 }
 
 // Run does the tasks until the context ends.
@@ -42,6 +44,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.report("refresh the conformity data", s.refreshConformity(ctx))
 		s.report("store the conformity of the day", s.storeConformity(ctx))
 		s.report("tell about problems with minions", s.tellProblems(ctx))
+		s.report("delete old data", s.cleanup(ctx))
 		select {
 		case <-ctx.Done():
 			return

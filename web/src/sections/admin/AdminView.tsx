@@ -36,6 +36,7 @@ import { useSession } from 'src/api/session.ts';
 
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import Storage from './Storage.tsx';
 import SettingDialog from './SettingDialog.tsx';
 import CredentialTypes from './CredentialTypes.tsx';
 
@@ -291,6 +292,7 @@ const Status: React.FC = () => {
           active superusers
         </Typography>
       </Paper>
+      <Storage />
     </Stack>
   );
 };

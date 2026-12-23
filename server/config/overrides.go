@@ -26,6 +26,8 @@ var editable = []string{
 	"api_tokens.default_days",
 	"api_tokens.max_days",
 	"auth.max_failed_sign_ins",
+	"cleanup.events_days",
+	"cleanup.jobs_days",
 	"conformity.refresh_hours",
 	"notifications.channels",
 	"notifications.email.from",
@@ -109,7 +111,7 @@ func (c Config) validateEditable() error {
 	if c.Auth.MaxFailedSignIns < 0 {
 		errs = append(errs, errors.New("auth.max_failed_sign_ins must be 0, which turns the limit off, or more"))
 	}
-	errs = append(errs, c.Notifications.validate(), c.Alerts.validate(c.Notifications.Channels), c.APITokens.validate(), c.Conformity.validate(), c.Playbooks.validateMirrors())
+	errs = append(errs, c.Notifications.validate(), c.Alerts.validate(c.Notifications.Channels), c.Cleanup.validate(c.Alerts), c.APITokens.validate(), c.Conformity.validate(), c.Playbooks.validateMirrors())
 	return errors.Join(errs...)
 }
 
