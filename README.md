@@ -128,6 +128,8 @@ Agartha can also tell a channel about problems with minions: those that returned
 
 The tables with Salt's jobs, returns and events grow all the time, unless Salt deletes old rows itself (`keep_jobs_seconds`). The Administration page shows their sizes under **Status**. Agartha can delete what is older than some days, with the settings in the `cleanup` section or on the same page. It is off by default. The latest highstate of each minion always stays, because conformity is about that one. The database user of Agartha needs the right to delete from these tables.
 
+The **Functions** page shows how often functions ran and failed per day. Agartha counts the returns every 15 minutes and keeps the counts for two years, so they outlast the returns. The first count covers all returns that are still there.
+
 ### Webhooks
 
 A schedule can start its job after a push or a new tag in Git instead of at a time. Choose **After a push or tag in Git** under **Repeat**. After saving, Agartha shows an address and a secret for the Git server. GitHub, GitLab, Gitea and Forgejo work.

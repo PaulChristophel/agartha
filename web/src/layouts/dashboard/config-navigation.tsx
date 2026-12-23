@@ -37,6 +37,7 @@ const navConfig: NavGroup[] = [
       { title: 'jobs', path: '/jobs', icon: icon('ic_jobs') },
       { title: 'returns', path: '/returns', icon: icon('ic_return') },
       { title: 'events', path: '/events', icon: icon('ic_events'), fullAccess: true },
+      { title: 'functions', path: '/functions', icon: icon('ic_analytics'), fullAccess: true },
     ],
   },
   {

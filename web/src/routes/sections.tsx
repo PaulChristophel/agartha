@@ -15,6 +15,7 @@ export const LoginPage = lazy(() => import('src/pages/login'));
 export const ReturnDetailsPage = lazy(() => import('src/pages/returnDetails'));
 export const ConformityDetailsPage = lazy(() => import('src/pages/conformityDetails'));
 export const ReturnsPage = lazy(() => import('src/pages/returns'));
+export const FunctionsPage = lazy(() => import('src/pages/functions'));
 export const ConformityPage = lazy(() => import('src/pages/conformity'));
 export const DocsPage = lazy(() => import('src/pages/docs.tsx'));
 export const RunPage = lazy(() => import('src/pages/run'));
@@ -59,6 +60,7 @@ export default function Router() {
         { path: 'event/:id', element: <EventDetailsPage /> },
         { path: 'returns', element: <ReturnsPage /> },
         { path: 'return/:jid/:id', element: <ReturnDetailsPage /> },
+        { path: 'functions', element: <FunctionsPage /> },
         { path: 'docs', element: <DocsPage /> },
         { path: 'help', element: <HelpPage /> },
         { path: 'help/:guide', element: <HelpPage /> },

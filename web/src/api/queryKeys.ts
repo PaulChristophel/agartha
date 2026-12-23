@@ -114,6 +114,8 @@ export const queryKeys = {
   },
   saltReturns: {
     all: () => ['salt-returns'] as const,
+    history: (days: number, functions: string[]) =>
+      ['salt-returns', 'history', days, functions] as const,
     list: (params: object) => ['salt-returns', 'list', params] as const,
     detail: (jid: string, id: string, loadReturn: boolean, loadFullRet: boolean) =>
       ['salt-returns', jid, id, loadReturn, loadFullRet] as const,
