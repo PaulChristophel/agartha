@@ -5,20 +5,22 @@ import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 
+import { STATUSES, STATUS_NAMES } from './status.ts';
+
 interface ConformitySearchProps {
   minionID: string;
   setMinionID: (value: string) => void;
-  success: string;
+  status: string;
   since: string;
   until: string;
-  setFilter: (name: 'success' | 'since' | 'until', value: string) => void;
+  setFilter: (name: 'status' | 'since' | 'until', value: string) => void;
   onClear: () => void;
 }
 
 const ConformitySearch: React.FC<ConformitySearchProps> = ({
   minionID,
   setMinionID,
-  success,
+  status,
   since,
   until,
   setFilter,
@@ -46,14 +48,17 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
     <TextField
       select
       label="Status"
-      value={success}
-      onChange={(event) => setFilter('success', event.target.value)}
+      value={status}
+      onChange={(event) => setFilter('status', event.target.value)}
       slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
       sx={{ flex: '1 1 160px' }}
     >
       <MenuItem value="">All</MenuItem>
-      <MenuItem value="true">Conforming</MenuItem>
-      <MenuItem value="false">Non-conforming</MenuItem>
+      {STATUS_NAMES.map((name) => (
+        <MenuItem key={name} value={name}>
+          {STATUSES[name].label}
+        </MenuItem>
+      ))}
     </TextField>
     <TextField
       label="Checked in after"
@@ -71,7 +76,7 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
       slotProps={{ inputLabel: { shrink: true } }}
       sx={{ flex: '1 1 220px' }}
     />
-    <Button onClick={onClear} disabled={!minionID && !success && !since && !until}>
+    <Button onClick={onClear} disabled={!minionID && !status && !since && !until}>
       Clear filters
     </Button>
   </Box>

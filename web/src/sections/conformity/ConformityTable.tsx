@@ -25,7 +25,7 @@ const COLUMNS: [name: string, label: string, first: Direction][] = [
   ['false_count', 'Failures', 'desc'],
   ['changed_count', 'Changed', 'desc'],
   ['unchanged_count', 'Unchanged', 'desc'],
-  ['success', 'Status', 'asc'],
+  ['status', 'Status', 'asc'],
   ['alter_time', 'Check-in Time', 'desc'],
 ];
 
@@ -50,7 +50,7 @@ const ConformityTable: React.FC<ConformityTableProps> = ({
   setLimit,
   setOrderBy,
 }) => {
-  const [sorted, sortedDirection] = orderBy.split(' ');
+  const [sorted, sortedDirection] = orderBy.split(',')[0].split(' ');
   const direction: Direction = sortedDirection === 'desc' ? 'desc' : 'asc';
 
   return (

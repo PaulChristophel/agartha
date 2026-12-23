@@ -15,8 +15,8 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 import useConformity from 'src/hooks/conformity/useConformity.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
-import { formatState } from 'src/utils/saltOutput.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+import { isDict, formatState, formatMinion } from 'src/utils/saltOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
@@ -128,6 +128,9 @@ const ConformityDetailsPage: React.FC = () => {
     return <Alert severity="error">{errorMessage(error)}</Alert>;
   }
 
+  // A highstate that fails to compile returns a list of errors.
+  const hasStates = isDict(returnData) && Object.keys(returnData).length > 0;
+
   // add helper (place near the component, above return)
   const titleFromReturnKey = (key: string): string => {
     // key format example:
@@ -168,49 +171,61 @@ const ConformityDetailsPage: React.FC = () => {
           color={success?.toString() === 'true' ? 'success' : 'error'}
         />
       </div>
-      <div style={{ marginBottom: '10px' }}>
-        Succeeded:
-        <Chip
-          variant={currentFilter === 'succeeded' ? 'filled' : 'outlined'}
-          label={trueCount?.toString() || 'N/A'}
-          color={trueCount > 0 ? 'success' : 'error'}
-          onClick={() => handleFilter('succeeded')}
-        />
-      </div>
-      <div style={{ marginBottom: '10px' }}>
-        Failed:
-        <Chip
-          variant={currentFilter === 'failed' ? 'filled' : 'outlined'}
-          label={falseCount?.toString() || 'N/A'}
-          color={falseCount === 0 ? 'success' : 'error'}
-          onClick={() => handleFilter('failed')}
-        />
-      </div>
-      <div style={{ marginBottom: '10px' }}>
-        Changed:
-        <Chip
-          variant={currentFilter === 'changed' ? 'filled' : 'outlined'}
-          label={changedCount?.toString() || 'N/A'}
-          color={changedCount === 0 ? 'info' : 'warning'}
-          onClick={() => handleFilter('changed')}
-        />
-      </div>
-      <div style={{ marginBottom: '10px' }}>
-        Unchanged:
-        <Chip
-          variant={currentFilter === 'unchanged' ? 'filled' : 'outlined'}
-          label={unchangedCount?.toString() || 'N/A'}
-          color={unchangedCount === 0 ? 'warning' : 'info'}
-          onClick={() => handleFilter('unchanged')}
-        />
-      </div>
+      {hasStates && (
+        <>
+          <div style={{ marginBottom: '10px' }}>
+            Succeeded:
+            <Chip
+              variant={currentFilter === 'succeeded' ? 'filled' : 'outlined'}
+              label={trueCount?.toString() || 'N/A'}
+              color={trueCount > 0 ? 'success' : 'error'}
+              onClick={() => handleFilter('succeeded')}
+            />
+          </div>
+          <div style={{ marginBottom: '10px' }}>
+            Failed:
+            <Chip
+              variant={currentFilter === 'failed' ? 'filled' : 'outlined'}
+              label={falseCount?.toString() || 'N/A'}
+              color={falseCount === 0 ? 'success' : 'error'}
+              onClick={() => handleFilter('failed')}
+            />
+          </div>
+          <div style={{ marginBottom: '10px' }}>
+            Changed:
+            <Chip
+              variant={currentFilter === 'changed' ? 'filled' : 'outlined'}
+              label={changedCount?.toString() || 'N/A'}
+              color={changedCount === 0 ? 'info' : 'warning'}
+              onClick={() => handleFilter('changed')}
+            />
+          </div>
+          <div style={{ marginBottom: '10px' }}>
+            Unchanged:
+            <Chip
+              variant={currentFilter === 'unchanged' ? 'filled' : 'outlined'}
+              label={unchangedCount?.toString() || 'N/A'}
+              color={unchangedCount === 0 ? 'warning' : 'info'}
+              onClick={() => handleFilter('unchanged')}
+            />
+          </div>
+        </>
+      )}
       <div style={{ marginBottom: '10px' }}>Start Time: {formatTime(alterTime)}</div>
       <div style={{ marginTop: '20px' }}>
         <div style={{ marginTop: '20px' }}>
           <h2>Returns:</h2>
 
+          {!hasStates && (
+            <>
+              <Alert severity="error" sx={{ mb: 2 }}>
+                The highstate failed to run, so it returned no states.
+              </Alert>
+              <SaltOutput output={formatMinion(returnId, returnData, true)} data={returnData} />
+            </>
+          )}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            {returnEntries.map(({ key, data }) => {
+            {(hasStates ? returnEntries : []).map(({ key, data }) => {
               const runNum = typeof data.__run_num__ === 'number' ? data.__run_num__ : undefined;
 
               return (

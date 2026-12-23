@@ -18,24 +18,32 @@ import {
 
 import { useConformities } from 'src/hooks/conformity/useConformities.ts';
 
+import { STATUSES } from '../conformity/status.ts';
+
 interface ConformityWidgetProps {
   sx?: SxProps<Theme>;
   [key: string]: unknown; // To allow other props
 }
 
-const COLORS = ['#0088FE', '#FF8042'];
+const COLORS = ['#0088FE', '#FF8042', '#D32F2F', '#9E9E9E'];
 
 const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => {
-  const conforming = useConformities({ success: true, limit: 1, page: 1 });
-  const nonConforming = useConformities({ success: false, limit: 1, page: 1 });
-  const totalTrueCount = conforming.data?.paging.count ?? 0;
-  const totalFalseCount = nonConforming.data?.paging.count ?? 0;
-
-  const total = totalTrueCount + totalFalseCount;
+  const conforming = useConformities({ status: 'conforming', limit: 1, page: 1 });
+  const nonConforming = useConformities({ status: 'non_conforming', limit: 1, page: 1 });
+  const failedToRun = useConformities({ status: 'failed_to_run', limit: 1, page: 1 });
+  const noHighstate = useConformities({ status: 'no_highstate', limit: 1, page: 1 });
   const data = [
-    { name: 'Conforming', value: totalTrueCount },
-    { name: 'Non-Conforming', value: totalFalseCount },
-  ];
+    { status: 'conforming' as const, query: conforming },
+    { status: 'non_conforming' as const, query: nonConforming },
+    { status: 'failed_to_run' as const, query: failedToRun },
+    { status: 'no_highstate' as const, query: noHighstate },
+  ].map(({ status, query }) => ({
+    name: STATUSES[status].label,
+    value: query.data?.paging.count ?? 0,
+    isPending: query.isPending,
+    error: query.error,
+  }));
+  const total = data.reduce((sum, { value }) => sum + value, 0);
 
   type TooltipFormatter = NonNullable<TooltipProps<ValueType, NameType>['formatter']>;
 
@@ -66,27 +74,21 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
       <TableContainer component={Paper}>
         <Table size="small">
           <TableBody>
-            {conforming.error || nonConforming.error ? (
+            {data.some(({ error }) => error) ? (
               <TableRow>
                 <TableCell colSpan={2} align="center">
                   <Typography color="error">Failed to load conformity data</Typography>
                 </TableCell>
               </TableRow>
             ) : (
-              <>
-                <TableRow>
-                  <TableCell align="left">Conforming</TableCell>
+              data.map(({ name, value, isPending }) => (
+                <TableRow key={name}>
+                  <TableCell align="left">{name}</TableCell>
                   <TableCell align="right">
-                    {conforming.isPending ? <CircularProgress size={20} /> : totalTrueCount}
+                    {isPending ? <CircularProgress size={20} /> : value}
                   </TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell align="left">Non-Conforming</TableCell>
-                  <TableCell align="right">
-                    {nonConforming.isPending ? <CircularProgress size={20} /> : totalFalseCount}
-                  </TableCell>
-                </TableRow>
-              </>
+              ))
             )}
           </TableBody>
         </Table>
@@ -94,7 +96,7 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
       <ResponsiveContainer width="100%" height={200}>
         <PieChart>
           <Pie
-            data={data}
+            data={data.map(({ name, value }) => ({ name, value }))}
             cx="50%"
             cy="50%"
             labelLine={false}

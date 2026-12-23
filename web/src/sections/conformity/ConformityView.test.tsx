@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useLocation, useNavigate, MemoryRouter } from 'react-router-dom';
 
@@ -26,6 +26,7 @@ const row = {
   changed_count: 0,
   unchanged_count: 12,
   success: false,
+  status: 'non_conforming',
 };
 
 let refreshStatus: string;
@@ -83,7 +84,7 @@ describe('ConformityView', () => {
 
   it('shows the most failures first and links counts to the filtered details', async () => {
     await open();
-    expect(lastRequest()).toMatchObject({ order_by: 'false_count desc', page: 1 });
+    expect(lastRequest()).toMatchObject({ order_by: 'status asc,false_count desc', page: 1 });
     expect(screen.getByRole('link', { name: '3 failed on web1' })).toHaveAttribute(
       'href',
       '/conformity/web1?filter=failed'
@@ -103,7 +104,7 @@ describe('ConformityView', () => {
     await open('?page=3&limit=50');
     expect(lastRequest()).toMatchObject({ page: 3 });
     await choose('Non-conforming');
-    await waitFor(() => expect(lastRequest()).toMatchObject({ page: 1, success: false }));
+    await waitFor(() => expect(lastRequest()).toMatchObject({ page: 1, status: 'non_conforming' }));
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('?page=3&limit=50'));
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('All');
@@ -135,6 +136,40 @@ describe('ConformityView', () => {
     });
     expect(input).toHaveValue('web');
     expect(screen.getByRole('status')).toHaveTextContent('?id=web');
+  });
+
+  it('explains minions without states', async () => {
+    const empty = { true_count: 0, false_count: 0, changed_count: 0, unchanged_count: 0 };
+    respond = () =>
+      Promise.resolve({
+        data: {
+          results: [
+            { ...row, ...empty, id: 'broken', status: 'failed_to_run' },
+            { ...row, ...empty, id: 'new', status: 'no_highstate', alter_time: null },
+          ],
+          paging: { num_pages: 1, count: 2 },
+        },
+      });
+    await open();
+    const broken = screen.getByRole('row', { name: /broken/ });
+    expect(broken).toHaveTextContent('Failed to run');
+    expect(within(broken).getByRole('button', { name: 'expand row' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'broken' })).toHaveAttribute(
+      'href',
+      '/conformity/broken'
+    );
+    const unseen = screen.getByRole('row', { name: /new/ });
+    expect(unseen).toHaveTextContent('Never');
+    expect(within(unseen).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'new' })).toHaveAttribute('href', '/minion/new');
+  });
+
+  it('replaces the status of older links', async () => {
+    await open('?success=false');
+    expect(lastRequest()).toMatchObject({ status: 'non_conforming' });
+    await choose('All');
+    await waitFor(() => expect(lastRequest()?.status).toBeUndefined());
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('says when nothing matches', async () => {
