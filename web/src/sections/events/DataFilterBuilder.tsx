@@ -45,6 +45,7 @@ const operatorOptions: FilterTypeaheadOption<DataFilterOperator>[] = [
   { value: 'contains', label: 'contains' },
   { value: 'icontains', label: 'contains (ignore case)' },
   { value: 'regex', label: 'regular expression' },
+  { value: 'includes', label: 'list includes' },
   { value: 'exists', label: 'exists' },
   { value: 'not_exists', label: 'does not exist' },
 ];
@@ -271,7 +272,7 @@ const DataFilterBuilder: React.FC<DataFilterBuilderProps> = ({
           </Tooltip>
           <Tooltip
             {...hoverHelpProps}
-            title="Choose how the selected JSON value is compared. Numeric and string comparisons enforce compatible value types."
+            title="Choose how the selected JSON value is compared. For a list, “list includes” finds a whole item, and “contains” and regular expressions look at the text of its items."
           >
             <FilterTypeaheadSelect
               label="Comparison"

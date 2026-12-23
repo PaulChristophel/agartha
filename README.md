@@ -9,7 +9,7 @@ Agartha is a web interface for [Salt](https://github.com/saltstack/salt). It sho
 
 **Salt**
 
-- **Jobs, returns and events:** search and filter them, read their output and retry a job on the minions where it failed.
+- **Jobs, returns and events:** filter them by function, arguments and any value in their data, read their output and retry a job on the minions where it failed.
 - **Minions and keys:** grains, pillar, conformity with the highstate, and the keys of minions.
 - **Run commands:** a form for Salt's functions, runners and wheels.
 - **Dashboard:** a page of cards for [what needs attention](#dashboard), which each user can arrange.

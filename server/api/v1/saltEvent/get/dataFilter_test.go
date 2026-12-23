@@ -1,6 +1,7 @@
 package saltEvent
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
@@ -157,6 +158,17 @@ func TestGetSaltEventsAppliesTypedJSONBFilters(t *testing.T) {
 	}
 }
 
+func TestGetSaltEventsFiltersByFunctionAndArguments(t *testing.T) {
+	_, mock := installMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "salt_events" WHERE EXISTS .*"data" -> 'fun'.* AND EXISTS .*"data" -> 'arg'.* AND alter_time >= \$3`).
+		WithArgs("state.apply%", "gtad", sqlmock.AnyArg()).
+		WillReturnError(errors.New("stop here"))
+
+	serveSaltEventRequest("/salt_event?fun=state.apply*&args=gtad")
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBuildDataQueryClause(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -193,7 +205,7 @@ func TestBuildDataQueryClause(t *testing.T) {
 				Scope: "root", Path: []string{"message"}, Operator: "regex", Value: "(?i)exception", ValueType: "string",
 			},
 			wantPredicate: `EXISTS (SELECT 1 FROM (SELECT jsonb_extract_path("data", ?) AS value) AS data_target ` +
-				`WHERE jsonb_typeof(data_target.value) = 'string' AND (data_target.value #>> '{}') ~ ?)`,
+				`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(data_target.value) WHEN 'array' THEN data_target.value WHEN 'string' THEN jsonb_build_array(data_target.value) ELSE '[]'::jsonb END) AS item(value) WHERE jsonb_typeof(item.value) = 'string' AND (item.value #>> '{}') ~ ?))`,
 			wantArgs: []any{"message", "(?i)exception"},
 		},
 	}

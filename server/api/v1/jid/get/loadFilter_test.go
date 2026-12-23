@@ -103,6 +103,26 @@ func TestGetJIDsAppliesLoadQueryBeforeCountAndResults(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestGetJIDsFiltersByFunctionAndArguments(t *testing.T) {
+	_, mock := installJIDMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "jids" WHERE EXISTS .*"load" -> 'fun'.* AND EXISTS .*"load" -> 'arg'.* AND alter_time >= \$3`).
+		WithArgs("state.apply%", "gtad", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`SELECT "jid","alter_time" FROM "jids"`).
+		WillReturnRows(sqlmock.NewRows([]string{"jid", "alter_time"}))
+
+	response := serveJIDRequest("/jid?fun=state.apply*&args=gtad")
+
+	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetJIDsFiltersByFunctionOnlyWithJSONB(t *testing.T) {
+	installJIDMockDatabase(t, false)
+	response := serveJIDRequest("/jid?fun=state.apply*")
+	require.Equal(t, http.StatusBadRequest, response.Code)
+}
+
 func TestBuildLoadQueryClauseSupportsNestedAndArbitraryEntries(t *testing.T) {
 	predicate, args, err := buildLoadQueryClause(loadQueryClause{
 		Scope: "any_key", ContainerPath: []string{"return"}, Path: []string{"result"},

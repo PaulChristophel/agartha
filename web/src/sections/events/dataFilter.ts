@@ -12,6 +12,7 @@ export type DataFilterOperator =
   | 'contains'
   | 'icontains'
   | 'regex'
+  | 'includes'
   | 'exists'
   | 'not_exists';
 
@@ -53,6 +54,7 @@ const operators: DataFilterOperator[] = [
   'contains',
   'icontains',
   'regex',
+  'includes',
   'exists',
   'not_exists',
 ];

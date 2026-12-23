@@ -12,6 +12,7 @@ export type ReturnFilterOperator =
   | 'contains'
   | 'icontains'
   | 'regex'
+  | 'includes'
   | 'exists'
   | 'not_exists';
 
@@ -51,6 +52,7 @@ const operators: ReturnFilterOperator[] = [
   'contains',
   'icontains',
   'regex',
+  'includes',
   'exists',
   'not_exists',
 ];

@@ -24,6 +24,10 @@ export interface Job {
 interface QueryParams {
   /** The start of a job ID. */
   filter?: string;
+  /** The start of a function's name. */
+  fun?: string;
+  /** Words that the arguments contain. */
+  args?: string;
   load_summary?: boolean;
   since?: string;
   until?: string;
@@ -32,13 +36,15 @@ interface QueryParams {
 }
 
 const useJidPaginated = (
-  { filter, load_summary, since, until, order_by, load_query }: QueryParams,
+  { filter, fun, args, load_summary, since, until, order_by, load_query }: QueryParams,
   page = 1,
   per_page = 10,
   options?: PageOptions
 ) => {
   const params = {
     jid: filter ? `${filter}*` : undefined,
+    fun: fun ? `${fun}*` : undefined,
+    args: args || undefined,
     load_summary,
     since: toTime(since),
     until: toTime(until),

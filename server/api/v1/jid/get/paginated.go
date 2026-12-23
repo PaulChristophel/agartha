@@ -16,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/saltfilter"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -36,7 +37,9 @@ import (
 //	@Param			jid			query	string	false	"Filter based on JIDs starting with input string"
 //	@Param			load_load	query	bool	false	"Load the Load field. This defaults to false for performance reasons"
 //	@Param			load_summary	query	bool	false	"Fill the Load field with only the function, user and target of each job. A list of targets is cut to its first 3, and tgt_count has the full number. Ignored if load_load is true."
-//	@Param			load_query	query	string	false	"JSON load query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; any_key may specify a container_path; path selects a nested value; and operators include eq, ne, gt, gte, lt, lte, contains, icontains, regex, exists, or not_exists."
+//	@Param			load_query	query	string	false	"JSON load query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; any_key may specify a container_path; path selects a nested value; and operators include eq, ne, gt, gte, lt, lte, contains, icontains, regex, includes, exists, or not_exists. For a list, contains, icontains and regex look at its items, and includes finds a whole item."
+//	@Param			fun			query	string	false	"Filter items by function, also one that ran together with others (Supports wildcards * and ? for single char matches.)"
+//	@Param			args		query	string	false	"Filter items by words that the arguments contain, in any order and case. Keyword arguments read as name=value, such as test=True."
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			page		query	int		false	"Page number of results to retrieve"
@@ -78,6 +81,19 @@ func GetJIDs(c *gin.Context) {
 	baseQuery, err = applyLoadFilter(baseQuery, loadQuery, hasLoadQuery, useJSONB)
 	if err != nil {
 		log.Debug("Invalid load filter", zap.Error(err))
+		httputil.NewError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	baseQuery, err = saltfilter.Function(baseQuery, saltfilter.JobFunction, c.Query("fun"), useJSONB)
+	if err != nil {
+		log.Debug("Invalid filter for what ran", zap.Error(err))
+		httputil.NewError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	baseQuery, err = saltfilter.Arguments(baseQuery, saltfilter.JobArguments, c.Query("args"), useJSONB)
+	if err != nil {
+		log.Debug("Invalid filter for what ran", zap.Error(err))
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}
