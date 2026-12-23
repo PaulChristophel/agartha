@@ -11,6 +11,7 @@ import { useResponsive } from 'src/hooks/use-responsive';
 import { bgBlur } from 'src/theme/css';
 
 import { NAV, HEADER } from './config-layout';
+import QuickSearch from './common/quick-search';
 import AccountPopover from './common/account-popover';
 
 // ----------------------------------------------------------------------
@@ -28,7 +29,9 @@ export default function Header({ onOpenNav }: { onOpenNav: () => void }) {
         </IconButton>
       )}
 
-      <Box sx={{ flexGrow: 1 }} />
+      <Box sx={{ flexGrow: 1, minWidth: 0, mr: 2 }}>
+        <QuickSearch />
+      </Box>
 
       <Stack
         direction="row"

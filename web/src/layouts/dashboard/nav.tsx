@@ -14,14 +14,12 @@ import { RouterLink } from 'src/routes/components';
 
 import { useResponsive } from 'src/hooks/use-responsive';
 
-import { useSession } from 'src/api/session.ts';
-import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
-
 import Logo from 'src/components/logo';
 import Scrollbar from 'src/components/scrollbar';
 
 import { NAV } from './config-layout';
-import navConfig, { type NavLink } from './config-navigation';
+import useNavConfig from './useNavConfig';
+import type { NavLink } from './config-navigation';
 
 // ----------------------------------------------------------------------
 
@@ -32,8 +30,7 @@ interface NavProps {
 
 export default function Nav({ openNav, onCloseNav }: NavProps) {
   const pathname = usePathname();
-  const superuser = useSession().authUser?.is_superuser ?? false;
-  const fullAccess = isFullAccess(useSaltAccess());
+  const items = useNavConfig();
 
   const upLg = useResponsive('up', 'lg');
 
@@ -71,12 +68,11 @@ export default function Nav({ openNav, onCloseNav }: NavProps) {
 
   const renderMenu = (
     <Stack component="nav" spacing={0.5} sx={{ px: 2, my: 3 }}>
-      {navConfig.map((item, index) =>
+      {items.map((item, index) =>
         item.type === 'divider' ? (
           <Divider key={index} sx={{ my: 1.5 }} /> // Add Divider component
         ) : (
-          (!item.superuser || superuser) &&
-          (!item.fullAccess || fullAccess) && <NavItem key={item.title} item={item} />
+          <NavItem key={item.title} item={item} />
         )
       )}
     </Stack>
