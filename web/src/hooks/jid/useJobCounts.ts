@@ -12,11 +12,15 @@ export interface JobCounts {
 
 /**
  * Counts the results of the jobs on a page. They are loaded apart from the list, which can then
- * show earlier, and also without them if counting fails.
+ * show earlier, and also without them if counting fails. They are counted again whenever the list
+ * was loaded.
  */
-export default function useJobCounts(jids: string[]): Record<string, JobCounts> | undefined {
+export default function useJobCounts(
+  jids: string[],
+  listedAt: number
+): Record<string, JobCounts> | undefined {
   return useQuery({
-    queryKey: queryKeys.jobs.counts(jids),
+    queryKey: queryKeys.jobs.counts(jids, listedAt),
     queryFn: async ({ signal }) =>
       (
         await apiClient.get<Record<string, JobCounts>>('/api/v1/jobs/counts', {
@@ -24,8 +28,11 @@ export default function useJobCounts(jids: string[]): Record<string, JobCounts> 
           signal,
         })
       ).data,
-    enabled: jids.length > 0,
-    staleTime: 0,
+    // While the next page loads, the rows are still those of the last one, without a time.
+    enabled: jids.length > 0 && listedAt > 0,
+    // The next time has a key of its own.
+    staleTime: Infinity,
+    gcTime: 60_000,
     // Counts belong to a job ID, so those of the last page are never wrong for this one.
     placeholderData: keepPreviousData,
   }).data;

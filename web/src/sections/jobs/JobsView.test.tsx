@@ -130,6 +130,25 @@ describe('the job, return and event lists', () => {
     await waitFor(() => expect(screen.queryByText(/last 7 days/)).not.toBeInTheDocument());
   });
 
+  it.each(['/jobs', '/returns', '/events'])('refreshes %s', async (path) => {
+    mocks.get.mockResolvedValue(page([]));
+    show(path);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    expect(requests()).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole('switch', { name: 'Every 10 seconds' }));
+      await vi.advanceTimersByTimeAsync(10_500);
+      expect(requests()).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers common time ranges', async () => {
     const router = show('/jobs?fun=state&until=2026-01-01T00:00&page=2');
     await screen.findByText('state.apply');

@@ -15,10 +15,19 @@ interface ListNoteProps {
   onClear: () => void;
   /** Shows the rows from a time on, up to now. */
   onSince: (since: string) => void;
+  /** The controls that load the list again. */
+  children?: React.ReactNode;
 }
 
 /** Says which rows a list leaves out, and offers to clear its filters. */
-const ListNote: React.FC<ListNoteProps> = ({ of, onlyLastWeek, isFiltered, onClear, onSince }) => (
+const ListNote: React.FC<ListNoteProps> = ({
+  of,
+  onlyLastWeek,
+  isFiltered,
+  onClear,
+  onSince,
+  children,
+}) => (
   <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, minHeight: 32 }}>
     <TimeRanges onSelect={onSince} />
     {onlyLastWeek && (
@@ -31,6 +40,7 @@ const ListNote: React.FC<ListNoteProps> = ({ of, onlyLastWeek, isFiltered, onCle
         Clear filters
       </Button>
     )}
+    {children}
   </Stack>
 );
 
