@@ -61,7 +61,10 @@ You need help from whoever looks after Salt for this part.
 
 1. Take a Linux machine or container that reaches your devices, and install a Salt minion on it.
 2. Install Ansible and the OpenSSH client. If you sign in to devices with passwords and Ansible is older than ansible-core 2.19, install `sshpass` too.
+   - The package `ansible` has all that Agartha needs. With `ansible-core` alone, also install the collection `ansible.posix`, for all users: `ansible-galaxy collection install ansible.posix -p /usr/share/ansible/collections`.
+   - Each group can use the Ansible version that its devices need, on a runner of its own.
 3. Ask for the Salt permissions `test.ping` and `cmd.run_all` on the runner. To use credentials, you also need `saltutil.refresh_pillar`, `state.single` and `file.remove` there.
+4. Once you have a device list with the runner, press **Check runner** on its page. It shows the versions of Ansible and Python there, runs a small test playbook on the runner itself, and tells you what is missing.
 
 ## Add your devices
 

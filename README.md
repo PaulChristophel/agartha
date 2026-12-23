@@ -156,7 +156,7 @@ An inventory is a target with a name, such as `web*` or a list of minions. Creat
 
 Ansible can manage what can't run a Salt minion, such as Raspberry Pis, network gear or small Linux boards. Agartha doesn't connect to such devices itself, and neither does the Salt master. A **runner** does: an ordinary Salt minion with Ansible and network access to the devices.
 
-1. Set up a Linux machine or container with a Salt minion and Ansible near the devices. It also needs the OpenSSH client and, with ansible-core before 2.19, `sshpass` for sign-ins with a password.
+1. Set up a Linux machine or container with a Salt minion and Ansible near the devices. It also needs the OpenSSH client and, with ansible-core before 2.19, `sshpass` for sign-ins with a password. With `ansible-core` instead of the package `ansible`, install the collection `ansible.posix` in `/usr/share/ansible/collections`. **Check runner** on the page of a device list shows the versions on the runner and what it lacks.
 2. On the Inventories page, choose **New device list**. Enter the minion ID of the runner and add the devices, or import an Ansible inventory (INI, YAML or JSON), such as one from Ansible Tower. Passwords aren't imported. If the inventory names files with SSH keys, choose whether to use keys from Credentials instead or to keep the paths, because the files are on the runner.
 3. Create a credential for the sign-in: an SSH private key, or a **Device login** with a user, a password and optionally another password for sudo.
 4. **Test connection** shows which devices the runner reaches, and the fingerprints of their SSH keys. Trust the keys, and test again.

@@ -21,6 +21,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import HelpLink from 'src/components/HelpLink.tsx';
 
+import RunnerCheck from './RunnerCheck.tsx';
 import CapableMinions from '../playbooks/CapableMinions.tsx';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 import { keyState, readTest, fingerprint, type KeyState } from './deviceList.ts';
@@ -91,6 +92,7 @@ const ConnectionTest: React.FC<ConnectionTestProps> = ({
         whose SSH key is trusted, so test first, trust the keys, and then test again.{' '}
         <HelpLink to="devices#if-a-device-doesnt-work">If a device doesn’t work</HelpLink>
       </Typography>
+      <RunnerCheck key={runner} runner={runner} />
       <CapableMinions tgt={runner} tgtType="list" />
       {enabled && (
         <CredentialPicker credentials={credentials} value={chosen} onChange={setChosen} />
