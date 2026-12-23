@@ -16,7 +16,7 @@ import (
 func TestSuccessFilterKnowsRunners(t *testing.T) {
 	for value, where := range map[string]string{
 		"true":  model.Succeeded,
-		"false": "success = 'false' AND NOT " + model.Succeeded,
+		"false": model.Failed,
 	} {
 		t.Run(value, func(t *testing.T) {
 			_, mock := installSaltReturnMockDatabase(t, true)

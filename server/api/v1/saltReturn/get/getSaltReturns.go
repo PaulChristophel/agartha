@@ -219,7 +219,7 @@ func GetSaltReturns(c *gin.Context) {
 		if strings.EqualFold(success, "true") {
 			filterQuery = filterQuery.Where(model.Succeeded)
 		} else {
-			filterQuery = filterQuery.Where("success = 'false' AND NOT " + model.Succeeded)
+			filterQuery = filterQuery.Where(model.Failed)
 		}
 	}
 

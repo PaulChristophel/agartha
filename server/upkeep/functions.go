@@ -42,13 +42,13 @@ func (s *Service) countFunctions(ctx context.Context) error {
 		alone := false
 		err := s.alone(ctx, countLock, func(tx *gorm.DB) error {
 			alone = true
-			// Rows may be deleted between two counts, so a count never goes down.
+			// Rows may be deleted between two counts, so a count of fewer rows changes nothing.
 			return tx.Exec(fmt.Sprintf(`INSERT INTO function_days (day, fun, succeeded, failed)
 				SELECT ?::date, fun, COUNT(*) FILTER (WHERE ok), COUNT(*) FILTER (WHERE ok IS NOT TRUE)
 				FROM (SELECT fun, %s AS ok FROM %s WHERE alter_time >= ? AND alter_time < ?) AS returns
 				GROUP BY fun
-				ON CONFLICT (day, fun) DO UPDATE SET succeeded = GREATEST(function_days.succeeded, EXCLUDED.succeeded),
-					failed = GREATEST(function_days.failed, EXCLUDED.failed)`, salt.Succeeded, s.Tables.SaltReturns),
+				ON CONFLICT (day, fun) DO UPDATE SET succeeded = EXCLUDED.succeeded, failed = EXCLUDED.failed
+				WHERE EXCLUDED.succeeded + EXCLUDED.failed >= function_days.succeeded + function_days.failed`, salt.Succeeded, s.Tables.SaltReturns),
 				from.Format(time.DateOnly), from, from.AddDate(0, 0, 1)).Error
 		})
 		// Another server at it goes on with the next days. Going ahead of it could leave a gap.
