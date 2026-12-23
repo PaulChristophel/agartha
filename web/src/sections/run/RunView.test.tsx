@@ -29,6 +29,7 @@ const sentPayload = () => mocks.post.mock.calls[0][1][0];
 
 describe('RunView', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     mocks.get.mockImplementation((url: string) =>
       Promise.resolve({
         data:
@@ -82,6 +83,36 @@ describe('RunView', () => {
     await user.click(screen.getByRole('button', { name: 'Test' }));
     expect(sentPayload().kwarg).toEqual({ test: true });
     expect(await screen.findByText('Request failed')).toBeInTheDocument();
+  });
+
+  it('fills in the form with a recent command, without running it', async () => {
+    const user = userEvent.setup();
+    await renderAt('?tgt=web*&fun=state.apply&args=gtad&batch=10');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    const field = screen.getByLabelText('Function');
+    await user.clear(field);
+    await user.type(field, 'user.add');
+    await user.type(screen.getByLabelText('Keyword Arguments'), 'password=abc');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole('button', { name: 'Recent commands' }));
+    expect(screen.queryByRole('menuitem', { name: /password/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: /state.apply gtad/ }));
+    expect(screen.getByLabelText('Function')).toHaveValue('state.apply');
+    expect(screen.getByLabelText('Arguments')).toHaveValue('gtad');
+    expect(screen.getByLabelText('Keyword Arguments')).toHaveValue('');
+    expect(screen.getByLabelText('Batch')).toHaveValue('10');
+    expect(mocks.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('fills in a tested command too', async () => {
+    const user = userEvent.setup();
+    await renderAt('?tgt=web*&fun=state.apply');
+    await user.click(screen.getByRole('button', { name: 'Test' }));
+    await user.click(screen.getByRole('button', { name: 'Recent commands' }));
+    await user.click(screen.getByRole('menuitem', { name: /test=/ }));
+    expect(screen.getByLabelText('Keyword Arguments')).toHaveValue('test=True');
   });
 
   it('shows documentation for the function', async () => {

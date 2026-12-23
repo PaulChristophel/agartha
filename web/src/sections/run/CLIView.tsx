@@ -12,6 +12,7 @@ import { handleRun } from './handleRun.ts';
 import { isBackgroundBatch } from './command.ts';
 import { fetchCompletions } from './completions.ts';
 import { completeWord, parseCommandLine } from './cli.ts';
+import { recentCommands, rememberCommand } from './recentCommands.ts';
 
 const PROMPT = '$ ';
 
@@ -27,8 +28,8 @@ const toSingleLine = (text: string) => text.replace(/[\r\n\t]+/g, ' ').replace(/
 
 /** Connects a small line editor to the terminal. Returns a function that disconnects it. */
 function attachShell(terminal: Terminal, initialLine: string) {
-  const history: string[] = [];
-  let historyIndex = 0;
+  const history = recentCommands().map((command) => command.line);
+  let historyIndex = history.length;
   let line = toSingleLine(initialLine);
   let cursor = line.length;
   let running = 0;
@@ -68,6 +69,7 @@ function attachShell(terminal: Terminal, initialLine: string) {
     let output: string;
     try {
       const command = parseCommandLine(text);
+      rememberCommand(text);
       if (isBackgroundBatch(command)) {
         terminal.writeln('Running as a background batch. Press Ctrl+C to stop waiting for it.');
       }

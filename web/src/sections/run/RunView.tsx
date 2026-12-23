@@ -5,10 +5,14 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 
+import { runPath } from './form.ts';
 import OutputView from './OutputView.tsx';
 import { useRunner } from './useRunner.ts';
 import type { RunCommand } from './command.ts';
+import RecentCommands from './RecentCommands.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
+import { parseCommandLine, formatCommandLine } from './cli.ts';
+import { rememberCommand, type RecentCommand } from './recentCommands.ts';
 
 const CLIView = lazy(() => import('./CLIView.tsx'));
 const FormattedView = lazy(() => import('./FormattedView.tsx'));
@@ -16,12 +20,23 @@ const FormattedView = lazy(() => import('./FormattedView.tsx'));
 const loading = <Typography sx={{ color: 'text.secondary' }}>Loading run tools…</Typography>;
 
 const RunView: React.FC = () => {
-  const [initialLine] = useState(
+  const [cliLine, setCliLine] = useState(
     () => new URLSearchParams(window.location.search).get('cli') ?? ''
   );
-  const [tab, setTab] = useState(initialLine ? 1 : 0);
+  const [tab, setTab] = useState(cliLine ? 1 : 0);
   const [saving, setSaving] = useState<RunCommand | null>(null);
+  const [formVersion, setFormVersion] = useState(0);
   const { results, run, clear } = useRunner();
+
+  const pick = ({ line, path }: RecentCommand) => {
+    window.history.replaceState(window.history.state, '', path ?? runPath(parseCommandLine(line)));
+    // The form can't show every command, but the command line can.
+    const inCli = new URLSearchParams(window.location.search).get('cli');
+    setCliLine(inCli ?? '');
+    if (inCli) setTab(1);
+    // The form reads the address when it is created.
+    else setFormVersion((version) => version + 1);
+  };
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -36,12 +51,22 @@ const RunView: React.FC = () => {
         {/* Stays mounted so that switching tabs keeps what was entered. */}
         <Box hidden={tab !== 0}>
           <Suspense fallback={loading}>
-            <FormattedView onRun={(command) => void run(command)} onSave={setSaving} />
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+              <RecentCommands onPick={pick} />
+            </Box>
+            <FormattedView
+              key={formVersion}
+              onRun={(command, path) => {
+                rememberCommand(formatCommandLine(command), path);
+                void run(command);
+              }}
+              onSave={setSaving}
+            />
           </Suspense>
         </Box>
         {tab === 1 && (
           <Suspense fallback={loading}>
-            <CLIView initialLine={initialLine} />
+            <CLIView initialLine={cliLine} />
           </Suspense>
         )}
       </Box>
