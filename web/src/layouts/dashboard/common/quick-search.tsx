@@ -46,7 +46,7 @@ export default function QuickSearch() {
   const text = typed.trim();
   const wanted = useDebounce(text, 300);
   const search = useMinionSearch(wanted);
-  const pages = useNavConfig().flatMap((item) => (item.type === 'divider' ? [] : [item]));
+  const pages = useNavConfig().flatMap((group) => group.links);
 
   useEffect(() => {
     const focus = (event: KeyboardEvent) => {
