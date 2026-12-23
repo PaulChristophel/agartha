@@ -50,7 +50,13 @@ describe('CommonDetails', () => {
           paging: { num_pages: 1, count: 1 },
         },
       });
-    highstate = () => Promise.resolve({ data: { alter_time: '2026-01-04T10:00:00Z' } });
+    highstate = () =>
+      Promise.resolve({
+        data: {
+          alter_time: '2026-01-04T10:00:00Z',
+          return: { 'cmd_|-a_|-a_|-run': { result: false } },
+        },
+      });
     show();
     expect(await screen.findByRole('link', { name: /05 Jan 2026/ })).toHaveAttribute(
       'href',
@@ -78,5 +84,16 @@ describe('CommonDetails', () => {
     expect(await screen.findAllByText('Couldn’t load: Database error')).toHaveLength(2);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByText('FQDN')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Conforming', { 'cmd_|-a_|-a_|-run': { result: true } }],
+    ['Non-conforming', { 'cmd_|-a_|-a_|-run': { result: false } }],
+    ['Failed to run', ['Rendering SLS "base:web" failed']],
+  ])('shows a highstate as %s, like the conformity page', async (label, returned) => {
+    highstate = () =>
+      Promise.resolve({ data: { alter_time: '2026-01-04T10:00:00Z', return: returned } });
+    show();
+    expect(await screen.findByText(label)).toBeInTheDocument();
   });
 });
