@@ -21,6 +21,8 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import RunStateButton from '../run/RunStateButton.tsx';
+
 interface FailingStateDialogProps {
   state: FailingState;
   onClose: () => void;
@@ -90,6 +92,7 @@ const FailingStateDialog: React.FC<FailingStateDialogProps> = ({ state, onClose 
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Close</Button>
+        <RunStateButton minions={chosen} stateID={state.state_id} sls={state.sls} />
         {chosen.length > 0 && (
           <Button
             variant="contained"

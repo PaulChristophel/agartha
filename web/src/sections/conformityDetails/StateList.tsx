@@ -16,6 +16,7 @@ import { formatState } from 'src/utils/saltOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
+import RunStateButton from '../run/RunStateButton.tsx';
 import {
   FILTERS,
   stateID,
@@ -30,10 +31,12 @@ interface StateListProps {
   /** Without a filter, the list shows all states. */
   filter?: Filter;
   onFilter: (filter?: Filter) => void;
+  /** The minion that failed states can run on again. */
+  minion?: string;
 }
 
 /** The states of a highstate, with their counts as filters. */
-const StateList: React.FC<StateListProps> = ({ states, filter, onFilter }) => {
+const StateList: React.FC<StateListProps> = ({ states, filter, onFilter, minion }) => {
   if (states.length === 0) {
     return <Alert severity="error">The highstate failed to run, so it returned no states.</Alert>;
   }
@@ -88,6 +91,11 @@ const StateList: React.FC<StateListProps> = ({ states, filter, onFilter }) => {
                 </Box>
               </AccordionSummary>
               <AccordionDetails>
+                {minion && state.result === false && (
+                  <Box sx={{ mb: 1 }}>
+                    <RunStateButton minions={[minion]} stateID={state.__id__} sls={state.__sls__} />
+                  </Box>
+                )}
                 <SaltOutput output={formatState(key, { ...state })} data={state} />
               </AccordionDetails>
             </Accordion>
