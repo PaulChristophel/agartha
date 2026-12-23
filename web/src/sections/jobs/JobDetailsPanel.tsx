@@ -87,7 +87,7 @@ function MinionOutput({
       </Alert>
     );
   }
-  return <SaltOutput maxHeight={350} output={format(data)} data={data} />;
+  return <SaltOutput name={`${row.id}-${jid}`} maxHeight={350} output={format(data)} data={data} />;
 }
 
 export default function JobDetailsPanel({

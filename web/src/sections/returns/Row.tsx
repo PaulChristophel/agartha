@@ -75,6 +75,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
               {error && <Alert severity="error">{errorMessage(error)}</Alert>}
               {!isLoading && !error && (
                 <SaltOutput
+                  name={`${row.id}-${row.jid}`}
                   maxHeight={350}
                   output={formatMinion(row.id || '', returnData, isStateFunction(row.fun))}
                   data={returnData}

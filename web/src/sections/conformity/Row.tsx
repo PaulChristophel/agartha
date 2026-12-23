@@ -141,6 +141,7 @@ const Row: React.FC<RowProps> = ({ row, isStale = false }) => {
               {error && <Alert severity="error">{errorMessage(error)}</Alert>}
               {!isLoading && !error && returnData && (
                 <SaltOutput
+                  name={`${row.id}-highstate`}
                   maxHeight={350}
                   output={formatMinion(row.id, returnData, true)}
                   data={returnData}
