@@ -37,6 +37,8 @@ interface ReturnsSearchProps {
   setJidString: (value: string) => void;
   minionID: string;
   setMinionID: (value: string) => void;
+  /** The list shows only the minion with exactly this ID. */
+  isWholeID: boolean;
   fun: string;
   setFun: (value: string) => void;
   args: string;
@@ -92,6 +94,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
   setJidString,
   minionID,
   setMinionID,
+  isWholeID,
   fun,
   setFun,
   args,
@@ -233,6 +236,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           label="Minion ID"
           value={minionID}
           onChange={(event) => setMinionID(event.target.value)}
+          helperText={isWholeID ? 'Only this minion' : undefined}
           sx={{ flex: '1 1 220px' }}
         />
       </Tooltip>

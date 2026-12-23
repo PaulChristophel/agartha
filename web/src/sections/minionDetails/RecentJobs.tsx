@@ -17,6 +17,7 @@ import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 const SHOWN = 5;
 
@@ -53,7 +54,7 @@ const RecentJobs: React.FC<{ minion: string }> = ({ minion }) => {
               <TableRow key={jid}>
                 <TableCell sx={{ overflowWrap: 'anywhere' }}>
                   <Link to={`/return/${encodeURIComponent(jid)}/${encodeURIComponent(id)}/`}>
-                    {fun}
+                    {functionLabel(fun)}
                   </Link>
                 </TableCell>
                 <TableCell>
@@ -81,7 +82,9 @@ const RecentJobs: React.FC<{ minion: string }> = ({ minion }) => {
           Up to {SHOWN} from the last 7 days
         </Typography>
         <Typography variant="body2">
-          <Link to={`/returns/?id=${encodeURIComponent(minion)}`}>See all on the Returns page</Link>
+          <Link to={`/returns/?minion=${encodeURIComponent(minion)}`}>
+            See all on the Returns page
+          </Link>
         </Typography>
       </Box>
       {content()}
