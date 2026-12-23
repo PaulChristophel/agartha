@@ -5,8 +5,8 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { Collapse, TableRow, TableCell, IconButton } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 
+import type { Job } from 'src/hooks/jid/useJidPaginated.ts';
 import type { JobCounts } from 'src/hooks/jid/useJobCounts.ts';
-import type { Job, JobSummary } from 'src/hooks/jid/useJidPaginated.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 
@@ -14,29 +14,13 @@ import FunctionCell from 'src/components/FunctionCell.tsx';
 
 import JobResults from './JobResults.tsx';
 import JobDetailsPanel from './JobDetailsPanel.tsx';
+import { text, functions, describeTarget } from './jobText.ts';
 
 interface RowProps {
   row: Job;
   /** Not there until they are loaded. */
   counts?: JobCounts;
 }
-
-/** Salt stores whatever a job was started with, so nothing about its values is certain. */
-const text = (value: unknown) =>
-  value === null || value === undefined
-    ? ''
-    : typeof value === 'object'
-      ? JSON.stringify(value)
-      : String(value);
-
-/** A command can run several functions at once. */
-const functions = (fun: unknown) => (Array.isArray(fun) ? fun.map(text).join(', ') : text(fun));
-
-const describeTarget = (load: JobSummary | null) => {
-  if (!Array.isArray(load?.tgt)) return text(load?.tgt);
-  const more = (load.tgt_count ?? load.tgt.length) - load.tgt.length;
-  return `${load.tgt.map(text).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
-};
 
 export default function Row({ row, counts }: RowProps) {
   const [open, setOpen] = useState(false);

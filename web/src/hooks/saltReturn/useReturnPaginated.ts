@@ -2,7 +2,7 @@ import { toTime } from 'src/utils/localTime.ts';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
 
-import usePage, { type PageOptions } from '../usePage.ts';
+import usePage, { fetchRows, type PageOptions } from '../usePage.ts';
 
 export interface Return {
   alter_time: string;
@@ -16,7 +16,7 @@ export interface Return {
   success: boolean;
 }
 
-interface QueryParams {
+export interface QueryParams {
   /** The start of a minion ID. */
   id?: string;
   /** A whole minion ID, for the returns of that minion only. */
@@ -37,31 +37,40 @@ interface QueryParams {
 
 const startsWith = (text?: string) => (text ? `${text}*` : undefined);
 
-const useReturnPaginated = (
-  { id, minion, jid, fun, args, since, until, order_by, ...others }: QueryParams,
-  page = 1,
-  per_page = 10,
-  options?: PageOptions
-) => {
-  const params = {
-    ...others,
-    id: minion || startsWith(id),
-    jid: startsWith(jid),
-    fun: startsWith(fun),
-    args: args || undefined,
-    since: toTime(since),
-    until: toTime(until),
-    order_by: order_by || undefined,
-    page,
-    per_page,
-  };
+const URL = '/api/v1/salt_return';
+
+const toParams = ({
+  id,
+  minion,
+  jid,
+  fun,
+  args,
+  since,
+  until,
+  order_by,
+  ...others
+}: QueryParams) => ({
+  ...others,
+  id: minion || startsWith(id),
+  jid: startsWith(jid),
+  fun: startsWith(fun),
+  args: args || undefined,
+  since: toTime(since),
+  until: toTime(until),
+  order_by: order_by || undefined,
+});
+
+const useReturnPaginated = (query: QueryParams, page = 1, per_page = 10, options?: PageOptions) => {
+  const params = { ...toParams(query), page, per_page };
   const { rows, ...rest } = usePage<Return>(
     queryKeys.saltReturns.list(params),
-    '/api/v1/salt_return',
+    URL,
     params,
     options
   );
   return { returns: rows, ...rest };
 };
+
+export const fetchReturns = (query: QueryParams) => fetchRows<Return>(URL, toParams(query));
 
 export default useReturnPaginated;

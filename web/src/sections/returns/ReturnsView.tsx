@@ -5,10 +5,14 @@ import Typography from '@mui/material/Typography';
 
 import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
-import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
+import useReturnPaginated, { fetchReturns } from 'src/hooks/saltReturn/useReturnPaginated.ts';
+
+import { plainText } from 'src/utils/csv.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import ExportButton from 'src/components/ExportButton.tsx';
 import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
@@ -40,26 +44,39 @@ const ReturnsView: React.FC = () => {
   // The form drops unapplied changes whenever this object changes.
   const returnFilter = useMemo(() => parseReturnFilter(text || null), [text]);
 
+  const query = {
+    id: get('id'),
+    minion,
+    jid: get('jid'),
+    fun: get('fun'),
+    args: get('args'),
+    success: parseSuccess(get('success')),
+    load_return: false,
+    load_full_ret: false,
+    load_arguments: true,
+    since: get('since'),
+    until: get('until'),
+    order_by: orderBy,
+    return_query: serializeReturnFilter(returnFilter),
+  };
   const { returns, totalCount, isLoading, isUpdating, refreshing, error } = useReturnPaginated(
-    {
-      id: get('id'),
-      minion,
-      jid: get('jid'),
-      fun: get('fun'),
-      args: get('args'),
-      success: parseSuccess(get('success')),
-      load_return: false,
-      load_full_ret: false,
-      load_arguments: true,
-      since: get('since'),
-      until: get('until'),
-      order_by: orderBy,
-      return_query: serializeReturnFilter(returnFilter),
-    },
+    query,
     page,
     limit,
     { keepPrevious: true, interval: auto.interval }
   );
+
+  const exportReturns = async () => [
+    ['Job ID', 'Minion ID', 'Function', 'Arguments', 'Result', 'Received'],
+    ...(await fetchReturns(query)).map((row) => [
+      row.jid,
+      plainText(row.id),
+      plainText(functionLabel(row.fun)),
+      plainText(row.arguments),
+      row.success ? 'Succeeded' : 'Failed',
+      row.alter_time,
+    ]),
+  ];
 
   return (
     <Box>
@@ -67,6 +84,7 @@ const ReturnsView: React.FC = () => {
         Returns
       </Typography>
       <AccessNote of="jobs" />
+      <ExportButton of="returns" count={totalCount} load={exportReturns} />
       <ReturnsSearch
         minionID={minion || filters.typed.id}
         isWholeID={Boolean(minion)}

@@ -31,6 +31,33 @@ export async function fetchPage<Row>(
   }
 }
 
+/** The most rows that the API returns at once. */
+const MAX_LIMIT = 1000;
+
+/** The most rows of an export, since these lists can have millions. */
+export const MAX_EXPORT = 10_000;
+
+/** Loads the rows of all pages up to that limit, one page after the other. */
+export async function fetchRows<Row>(
+  url: string,
+  params: { until?: string; [name: string]: unknown }
+): Promise<Row[]> {
+  // New rows would move the others to later pages in the meantime.
+  const until = params.until ?? new Date().toISOString();
+  const rows: Row[] = [];
+  for (let page = 1; page * MAX_LIMIT <= MAX_EXPORT; page += 1) {
+    const { results, paging } = await fetchPage<Row>(url, {
+      ...params,
+      until,
+      page,
+      per_page: MAX_LIMIT,
+    });
+    rows.push(...results);
+    if (page >= paging.num_pages) break;
+  }
+  return rows;
+}
+
 // The same list each time, so that effects that depend on it don’t run again and again.
 const NOTHING: never[] = [];
 

@@ -18,6 +18,8 @@ vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
 vi.mock('src/hooks/saltReturn/useFetchFunKeys.ts', () => ({
   default: () => ({ funKeys: NO_KEYS, loading: false, error: null, isEmpty: false, refresh }),
 }));
+const downloadBlob = vi.hoisted(() => vi.fn());
+vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob }));
 const { NO_KEYS, refresh } = vi.hoisted(() => ({ NO_KEYS: [], refresh: vi.fn() }));
 
 const page = (results: object[], count = results.length) => ({
@@ -147,6 +149,52 @@ describe('the job, return and event lists', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('exports all jobs that match, with their results', async () => {
+    mocks.get.mockImplementation(
+      (url: string, { params }: { params: { page: number; per_page: number } }) =>
+        Promise.resolve(
+          url === '/api/v1/jobs/counts'
+            ? { data: { [job.jid]: { successful: 3, failed: 1, pending: null } } }
+            : {
+                data: {
+                  results: [params.page === 1 ? job : { ...job, jid: '7', load: null }],
+                  paging: { num_pages: params.per_page === 1000 ? 2 : 1, count: 1500 },
+                },
+              }
+        )
+    );
+    show('/jobs?fun=state');
+    await screen.findByText('gtad test=True');
+    downloadBlob.mockReset();
+    await userEvent.click(screen.getByRole('button', { name: 'Export to CSV' }));
+    expect(await screen.findByText(/first 2 of 1,500 jobs/)).toBeInTheDocument();
+    expect(lastRequest()).toMatchObject({ fun: 'state*', page: 2, per_page: 1000 });
+    expect(requests().at(-2).until).toBe(lastRequest().until);
+    const [blob, name] = downloadBlob.mock.calls[0] as [Blob, string];
+    expect(name).toBe('jobs.csv');
+    const lines = (await blob.text()).split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toBe(
+      `${job.jid},state.apply,gtad test=True,"web1, web2, web3 and 2 more",ann,3,1,,${job.alter_time}`
+    );
+    expect(lines[2]).toBe(`7,,,,,,,,${job.alter_time}`);
+  });
+
+  it('exports returns', async () => {
+    mocks.get.mockResolvedValue(
+      page([
+        { jid: '1', id: 'web1', fun: 'cmd.run', arguments: '=1', success: true, alter_time: '' },
+      ])
+    );
+    show('/returns');
+    await screen.findByText('=1');
+    downloadBlob.mockReset();
+    await userEvent.click(screen.getByRole('button', { name: 'Export to CSV' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
+    const [blob] = downloadBlob.mock.calls[0] as [Blob];
+    expect((await blob.text()).split('\n')[1]).toBe("1,web1,cmd.run,'=1,Succeeded,");
   });
 
   it('offers common time ranges', async () => {
