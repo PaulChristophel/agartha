@@ -14,6 +14,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import {
+  useSettings,
   type Setting,
   useResetSetting,
   useChangeSetting,
@@ -22,7 +23,10 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+const SWITCHES = ['alerts.conformity', 'alerts.new_keys'];
+
 const NUMBERS = [
+  'alerts.quiet_days',
   'api_tokens.max_days',
   'api_tokens.default_days',
   'auth.max_failed_sign_ins',
@@ -30,6 +34,13 @@ const NUMBERS = [
 ];
 
 const HELP: Record<string, string> = {
+  'alerts.channel':
+    'The notification channel that gets alerts about minions. Leave it empty for no alerts.',
+  'alerts.quiet_days':
+    'Alert about accepted minions that returned nothing for this many days, up to 90. 0 turns it off.',
+  'alerts.conformity': 'Alert about minions that no longer conform with their highstate.',
+  'alerts.new_keys':
+    'Alert about keys that wait to be accepted. This needs Salt to keep its keys in the database.',
   'api_tokens.max_days':
     'The longest that an API token lasts, in days. Lowering it also ends older tokens. 0 allows tokens that never expire.',
   'api_tokens.default_days':
@@ -50,7 +61,7 @@ const HELP: Record<string, string> = {
   'playbooks.pip_index':
     'Your own Python package index, such as https://mirror.example.com/pypi/simple. Installing Ansible on minions and runners then uses it instead of PyPI. Leave it empty to follow the configuration of pip on each machine.',
   'notifications.channels':
-    'Where people can send notifications of scheduled jobs. Addresses of webhooks stay secret: leave one empty to keep it.',
+    'Where people can send notifications of scheduled jobs, and where alerts can go. Addresses of webhooks stay secret: leave one empty to keep it.',
 };
 
 const CHANNEL_TYPES: ChannelInput['type'][] = ['teams', 'slack', 'webhook', 'email'];
@@ -159,6 +170,10 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
   );
   const isChannels = setting.key === 'notifications.channels';
   const isNumber = NUMBERS.includes(setting.key);
+  const { data: settings = [] } = useSettings();
+  const channelNames = settings
+    .find(({ key }) => key === 'notifications.channels')
+    ?.channels?.map(({ name }) => name);
   const busy = change.isPending || reset.isPending;
   const error = change.error ?? reset.error;
 
@@ -166,12 +181,40 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
     let value: unknown = text;
     if (isChannels) value = channels;
     else if (isNumber) value = Number(text);
+    else if (SWITCHES.includes(setting.key)) value = text === 'true';
     change.mutate({ key: setting.key, value }, { onSuccess: onClose });
   };
 
   let field: React.ReactNode;
   if (isChannels) {
     field = <ChannelsEditor channels={channels} known={known} onChange={setChannels} />;
+  } else if (SWITCHES.includes(setting.key)) {
+    field = (
+      <TextField select label="Value" value={text} onChange={(e) => setText(e.target.value)}>
+        <MenuItem value="true">On</MenuItem>
+        <MenuItem value="false">Off</MenuItem>
+      </TextField>
+    );
+  } else if (setting.key === 'alerts.channel') {
+    // A channel that is gone stays in the list, so that the field can show it.
+    const names = [...new Set([...(channelNames ?? []), ...(text ? [text] : [])])];
+    field = (
+      <TextField
+        select
+        label="Channel"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        helperText={names.length === 0 ? 'Add one to notifications.channels first.' : undefined}
+        slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+      >
+        <MenuItem value="">None (no alerts)</MenuItem>
+        {names.map((name) => (
+          <MenuItem key={name} value={name}>
+            {name}
+          </MenuItem>
+        ))}
+      </TextField>
+    );
   } else if (setting.key === 'notifications.email.security') {
     field = (
       <TextField select label="Security" value={text} onChange={(e) => setText(e.target.value)}>

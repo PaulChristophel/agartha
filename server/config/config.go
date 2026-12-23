@@ -36,6 +36,7 @@ type Config struct {
 	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
 	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
 	Conformity    ConformityOptions   `mapstructure:"conformity" yaml:"conformity"`
+	Alerts        AlertOptions        `mapstructure:"alerts" yaml:"alerts"`
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
 }
@@ -122,6 +123,7 @@ func NewConfig() *Config {
 		},
 		APITokens:  APITokenOptions{MaxDays: 365, DefaultDays: 90},
 		Conformity: ConformityOptions{RefreshHours: 24},
+		Alerts:     AlertOptions{QuietDays: 3, Conformity: true, NewKeys: true},
 	}
 }
 
@@ -192,6 +194,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.APITokens.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Alerts.validate(c.Notifications.Channels); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.Conformity.validate(); err != nil {
