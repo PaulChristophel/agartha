@@ -14,3 +14,10 @@ func TestMetricsToken(t *testing.T) {
 	require.Error(t, MetricsOptions{Token: "REPLACE_WITH_AT_LEAST_32_RANDOM_CHARACTERS"}.validate())
 	require.True(t, secretKey.MatchString("metrics.token"))
 }
+
+func TestMetricsTokenFromEnvironment(t *testing.T) {
+	withFile(t, "http:\n  port: 8080\n")
+	t.Setenv("AGARTHA_METRICS_TOKEN", "from-the-environment")
+	require.NoError(t, InitConfig())
+	require.Equal(t, "from-the-environment", Current().Metrics.Token)
+}
