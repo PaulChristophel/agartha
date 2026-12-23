@@ -11,6 +11,7 @@ import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -39,13 +40,14 @@ const ScheduleHistory: React.FC<{ schedule: Schedule; onClose: () => void }> = (
   schedule,
   onClose,
 }) => {
-  const { data, error } = useScheduleRuns(schedule.id);
-  return <HistoryDialog name={schedule.job_name} runs={data} error={error} onClose={onClose} />;
+  const history = useScheduleRuns(schedule.id);
+  return <HistoryDialog name={schedule.job_name} history={history} onClose={onClose} />;
 };
 
 const SchedulesView: React.FC = () => {
   const { data: schedules = [], error, isPending } = useSchedules();
   const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Schedule | 'new' | null>(null);
   const [running, setRunning] = useState<Schedule | null>(null);
   const [deleting, setDeleting] = useState<Schedule | null>(null);
@@ -55,6 +57,10 @@ const SchedulesView: React.FC = () => {
   const failure = error ?? run.error ?? enable.error;
   // Notifications link to the runs of a schedule.
   const shown = schedules.find(({ id }) => String(id) === params.get('schedule'));
+  const wanted = search.trim().toLowerCase();
+  const rows = schedules.filter(({ job_name, owner }) =>
+    [job_name, owner].some((text) => text.toLowerCase().includes(wanted))
+  );
 
   return (
     <Stack spacing={2}>
@@ -69,12 +75,20 @@ const SchedulesView: React.FC = () => {
         on the Run page aren’t listed here.{' '}
         <HelpLink to="scheduling">How scheduling works</HelpLink>
       </Typography>
+      <TextField
+        size="small"
+        label="Search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
       {isPending && <CircularProgress color="success" />}
       {failure && <Alert severity="error">{errorMessage(failure)}</Alert>}
-      {!isPending && !error && schedules.length === 0 && (
-        <Typography sx={{ color: 'text.secondary' }}>Nothing is scheduled yet.</Typography>
+      {!isPending && !error && rows.length === 0 && (
+        <Typography sx={{ color: 'text.secondary' }}>
+          {schedules.length > 0 ? 'No schedules match.' : 'Nothing is scheduled yet.'}
+        </Typography>
       )}
-      {schedules.length > 0 && (
+      {rows.length > 0 && (
         <TableContainer component={Paper}>
           <Table size="small" aria-label="Schedules">
             <TableHead>
@@ -88,7 +102,7 @@ const SchedulesView: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {schedules.map((schedule) => {
+              {rows.map((schedule) => {
                 const last = schedule.last_run;
                 return (
                   <TableRow key={schedule.id}>

@@ -15,7 +15,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import type { Run } from 'src/hooks/runs/useRuns.ts';
+import type { RunHistory } from 'src/hooks/runs/useRuns.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { recapSummary } from 'src/utils/hostRecaps.ts';
@@ -28,79 +28,87 @@ import { describeTrigger } from './timing.ts';
 
 interface HistoryDialogProps {
   name: string;
-  runs?: Run[];
-  error: unknown;
+  history: RunHistory;
   /** Tells which runs are missing here. */
   note?: string;
   onClose: () => void;
 }
 
-const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, runs, error, note, onClose }) => (
-  <Dialog open fullWidth maxWidth="lg" onClose={onClose}>
-    <DialogTitle>Runs of {name}</DialogTitle>
-    <DialogContent>
-      {Boolean(error) && <Alert severity="error">{errorMessage(error)}</Alert>}
-      {!runs && !error && <CircularProgress color="success" />}
-      {runs?.length === 0 && <Typography>It hasn’t run yet.</Typography>}
-      {runs && runs.length > 0 && (
-        <Table size="small" aria-label="Runs">
-          <TableHead>
-            <TableRow>
-              <TableCell>Started</TableCell>
-              <TableCell>By</TableCell>
-              <TableCell>Result</TableCell>
-              <TableCell>Job</TableCell>
-              <TableCell>Details</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {runs.map((run) => (
-              <TableRow key={run.id}>
-                <TableCell>{formatTime(run.created_at)}</TableCell>
-                <TableCell>{run.started_by}</TableCell>
-                <TableCell>
-                  <RunState state={run.state} />
-                </TableCell>
-                <TableCell>
-                  {run.jid && <Link to={`/job/${run.jid}`}>{run.jid}</Link>}
-                  {run.steps && run.steps.length > 0 && (
-                    <Link to={`/rollout/${run.id}`}>{run.steps.length} steps</Link>
-                  )}
-                </TableCell>
-                <TableCell sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
-                  {run.trigger && <div>After {describeTrigger(run.trigger)}</div>}
-                  {run.waiting_since && <div>Waits for an approval</div>}
-                  {run.message && <div>{run.message}</div>}
-                  {run.problems.map(({ minion, message }) => (
-                    <div key={`${minion} ${message}`}>
-                      {minion}: {message}
-                    </div>
-                  ))}
-                  {run.hosts && run.hosts.length > 0 && (
-                    <details>
-                      <summary>{recapSummary(run.hosts)}</summary>
-                      <HostRecaps hosts={run.hosts} />
-                    </details>
-                  )}
-                  {run.notification_error && (
-                    <Alert severity="warning">
-                      Not everyone was notified. {run.notification_error}
-                    </Alert>
-                  )}
-                </TableCell>
+const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, history, note, onClose }) => {
+  const { data, error, hasNextPage, isFetchingNextPage, fetchNextPage } = history;
+  const runs = data?.pages.flat();
+  return (
+    <Dialog open fullWidth maxWidth="lg" onClose={onClose}>
+      <DialogTitle>Runs of {name}</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+        {!runs && !error && <CircularProgress color="success" />}
+        {runs?.length === 0 && <Typography>It hasn’t run yet.</Typography>}
+        {runs && runs.length > 0 && (
+          <Table size="small" aria-label="Runs">
+            <TableHead>
+              <TableRow>
+                <TableCell>Started</TableCell>
+                <TableCell>By</TableCell>
+                <TableCell>Result</TableCell>
+                <TableCell>Job</TableCell>
+                <TableCell>Details</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
-        The latest 50 runs. They are kept for 90 days. {note}
-      </Typography>
-    </DialogContent>
-    <DialogActions>
-      <Button onClick={onClose}>Close</Button>
-    </DialogActions>
-  </Dialog>
-);
+            </TableHead>
+            <TableBody>
+              {runs.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell>{formatTime(run.created_at)}</TableCell>
+                  <TableCell>{run.started_by}</TableCell>
+                  <TableCell>
+                    <RunState state={run.state} />
+                  </TableCell>
+                  <TableCell>
+                    {run.jid && <Link to={`/job/${run.jid}`}>{run.jid}</Link>}
+                    {run.steps && run.steps.length > 0 && (
+                      <Link to={`/rollout/${run.id}`}>{run.steps.length} steps</Link>
+                    )}
+                  </TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
+                    {run.trigger && <div>After {describeTrigger(run.trigger)}</div>}
+                    {run.waiting_since && <div>Waits for an approval</div>}
+                    {run.message && <div>{run.message}</div>}
+                    {run.problems.map(({ minion, message }) => (
+                      <div key={`${minion} ${message}`}>
+                        {minion}: {message}
+                      </div>
+                    ))}
+                    {run.hosts && run.hosts.length > 0 && (
+                      <details>
+                        <summary>{recapSummary(run.hosts)}</summary>
+                        <HostRecaps hosts={run.hosts} />
+                      </details>
+                    )}
+                    {run.notification_error && (
+                      <Alert severity="warning">
+                        Not everyone was notified. {run.notification_error}
+                      </Alert>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {hasNextPage && (
+          <Button sx={{ mt: 1 }} disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+            {isFetchingNextPage ? 'Loading…' : 'Load older runs'}
+          </Button>
+        )}
+        <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
+          Runs are kept for 90 days. {note}
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
 
 export default HistoryDialog;

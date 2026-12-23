@@ -114,6 +114,42 @@ describe('SchedulesView', () => {
     expect(screen.getByText(/Not everyone was notified\. Ops: status 404/)).toBeInTheDocument();
   });
 
+  it('loads older runs after the last one that is shown', async () => {
+    const user = userEvent.setup();
+    const [run] = answers['/api/v1/runs'] as object[];
+    const runs = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...run,
+        id: from - i,
+        message: `Run ${from - i}.`,
+      }));
+    await show([schedule]);
+    mocks.get.mockImplementation(
+      async (_url: string, { params }: { params: { before?: number } }) => ({
+        data: params.before ? runs(params.before - 1, 2) : runs(100, 50),
+      })
+    );
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    await user.click(await screen.findByRole('button', { name: 'Load older runs' }));
+    expect(await screen.findByText('Run 49.')).toBeInTheDocument();
+    expect(screen.getByText('Run 100.')).toBeInTheDocument();
+    expect(mocks.get).toHaveBeenLastCalledWith(
+      '/api/v1/runs',
+      expect.objectContaining({ params: { schedule_id: 3, before: 51 } })
+    );
+    expect(screen.queryByRole('button', { name: 'Load older runs' })).not.toBeInTheDocument();
+  });
+
+  it('finds schedules by job and owner', async () => {
+    const user = userEvent.setup();
+    await show([schedule, { ...schedule, id: 4, job_name: 'Backup', owner: 'someone' }]);
+    await user.type(screen.getByLabelText('Search'), 'SOME');
+    expect(screen.getByText('Backup')).toBeInTheDocument();
+    expect(screen.queryByText('Update')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Search'), 'x');
+    expect(screen.getByText('No schedules match.')).toBeInTheDocument();
+  });
+
   it('shows the address and secret of a new webhook', async () => {
     const user = userEvent.setup();
     const webhook = { event: 'push', pattern: 'main', path: '/hooks/abc' };

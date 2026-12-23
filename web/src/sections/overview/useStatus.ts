@@ -1,43 +1,18 @@
-import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
-import { useSession } from 'src/api/session.ts';
-// useStatus.ts
-import { apiClient as axios } from 'src/api/client.ts';
+import { apiClient } from 'src/api/client.ts';
+import { queryKeys } from 'src/api/queryKeys.ts';
 
+/** Asks once a minute whether the Salt API answers. */
 const useStatus = () => {
-  const [status, setStatus] = useState<string>('Loading...');
-  const [isStatusLoading, setIsStatusLoading] = useState<boolean>(true);
-  const { status: sessionStatus } = useSession();
-
-  useEffect(() => {
-    const fetchStatus = async () => {
-      setIsStatusLoading(true);
-      try {
-        const response = await axios.get('/api/v1/netapi', { signal: controller.signal });
-        if (response.data && response.data.return === 'Welcome') {
-          setStatus('OK');
-        } else {
-          setStatus('Error');
-        }
-      } catch (error) {
-        console.error(`Failed to fetch status: `, error);
-        setStatus('Error');
-      } finally {
-        setIsStatusLoading(false);
-      }
-    };
-
-    const controller = new AbortController();
-    if (sessionStatus === 'authenticated') {
-      void fetchStatus();
-    } else {
-      setStatus('Restricted');
-      setIsStatusLoading(false);
-    }
-    return () => controller.abort();
-  }, [sessionStatus]);
-
-  return { status, isStatusLoading };
+  const { data, isPending, isError } = useQuery({
+    queryKey: queryKeys.versions.status(),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<{ return?: unknown }>('/api/v1/netapi', { signal })).data?.return ===
+      'Welcome',
+    refetchInterval: 60_000,
+  });
+  return { status: data && !isError ? 'OK' : 'Error', isStatusLoading: isPending };
 };
 
 export default useStatus;
