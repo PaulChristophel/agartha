@@ -428,6 +428,20 @@ The page also lists every setting Agartha runs with, and whether it came from an
 
 `forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. The audit log in the database stays complete either way.
 
+### Metrics
+
+`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
+
+```yaml
+scrape_configs:
+  - job_name: agartha
+    scheme: https
+    authorization:
+      credentials_file: /etc/prometheus/agartha-token
+    static_configs:
+      - targets: [agartha.example.com]
+```
+
 ## Releases
 
 Git tags are the source of truth for Agartha release versions. Pull requests
