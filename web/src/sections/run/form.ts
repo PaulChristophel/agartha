@@ -3,6 +3,7 @@ import { INVENTORY } from 'src/hooks/inventories/useInventories.ts';
 import type { Preferences } from 'src/api/preferences.ts';
 
 import { formatCommandLine } from './cli.ts';
+import { storeLongTarget, restoreLongTarget } from './longTarget.ts';
 import {
   TARGET_TYPES,
   CLIENT_TYPES,
@@ -35,6 +36,7 @@ export const readForm = (
   defaults?: Pick<Preferences, 'target' | 'target_type' | 'timeout'>
 ): FormState => {
   const params = new URLSearchParams(window.location.search);
+  restoreLongTarget(params);
   const client = params.get('client') as ClientType;
   const isNew = !params.has('fun');
   const tgtType =
@@ -78,6 +80,7 @@ export const writeForm = (form: FormState) => {
     if (value) params.set(key, value);
     else params.delete(key);
   });
+  storeLongTarget(params);
   const search = params.toString();
   window.history.replaceState(
     window.history.state,

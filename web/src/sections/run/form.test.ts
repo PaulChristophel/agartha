@@ -1,7 +1,8 @@
-import { it, expect, describe } from 'vitest';
+import { it, expect, describe, afterEach } from 'vitest';
 
 import { parseCommandLine } from './cli.ts';
-import { runPath, readForm } from './form.ts';
+import { isTargetLost } from './longTarget.ts';
+import { runPath, readForm, writeForm } from './form.ts';
 import { supportsTest, type RunCommand } from './command.ts';
 
 const command = (change: Partial<RunCommand>): RunCommand => ({
@@ -96,5 +97,35 @@ describe('defaults', () => {
   it('don’t change saved and past jobs', () => {
     expect(read('?tgt=web1&fun=test.ping')).toMatchObject({ tgtType: 'glob', timeout: '' });
     expect(read('?fun=test.ping')).toMatchObject({ tgt: '', tgtType: 'glob', timeout: '' });
+  });
+});
+
+describe('a long target', () => {
+  const long = Array.from({ length: 400 }, (_, index) => `minion${index}.example.org`).join(',');
+  const open = (search: string) => window.history.replaceState(null, '', `/run${search}`);
+
+  afterEach(() => {
+    sessionStorage.clear();
+    open('');
+  });
+
+  it('stays out of the address, but survives a reload', () => {
+    open(`?${new URLSearchParams({ tgt: long, tgt_type: 'list', fun: 'test.ping' }).toString()}`);
+    writeForm(readForm());
+    expect(window.location.search.length).toBeLessThan(100);
+    expect(readForm()).toMatchObject({ tgt: long, tgtType: 'list', fun: 'test.ping' });
+    expect(isTargetLost()).toBe(false);
+  });
+
+  it('is never replaced by another target if the tab doesn’t know it', () => {
+    open('?tgt_ref=x-1&tgt_type=list');
+    expect(readForm({ target: '*', target_type: 'glob', timeout: 5 }).tgt).toBe('');
+    expect(isTargetLost()).toBe(true);
+  });
+
+  it('leaves short targets in the address', () => {
+    open('?tgt=web1&tgt_ref=x-1');
+    writeForm({ ...readForm(), tgt: 'web2' });
+    expect(window.location.search).toBe('?tgt=web2');
   });
 });
