@@ -24,6 +24,7 @@ vi.mock('src/hooks/netapi/wheel/useDeleteKeyDict.ts', () => ({
 
 vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
 vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
+vi.mock('src/components/savedFilters/SavedFilters.tsx', () => ({ default: () => null }));
 vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob: mocks.download }));
 
 const minions = ['web1', 'web2'].map((name) => ({

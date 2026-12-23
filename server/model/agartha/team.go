@@ -54,6 +54,7 @@ const (
 	SharedPlaybook   = "playbook"
 	SharedCredential = "credential"
 	SharedInventory  = "inventory"
+	SharedFilter     = "saved_filter"
 )
 
 // What the members of a team may do with something that is shared with them.
@@ -63,7 +64,7 @@ const (
 )
 
 // TeamShare lets a team use or edit something. ObjectID is the ID of a saved job, playbook,
-// inventory or credential, depending on Kind.
+// inventory, credential or saved filter, depending on Kind.
 type TeamShare struct {
 	Kind     string `gorm:"primaryKey;type:varchar(16)"`
 	ObjectID uint   `gorm:"primaryKey;autoIncrement:false"`
