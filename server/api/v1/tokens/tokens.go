@@ -44,6 +44,8 @@ type Token struct {
 	Access string `json:"access" example:"run" enums:"run,read"`
 	// SavedJobIDs are the only saved jobs that the token can start and follow, if there are any.
 	SavedJobIDs []uint `json:"saved_job_ids"`
+	// Pillar tells whether a token that reads can also read the pillar of minions.
+	Pillar bool `json:"pillar"`
 }
 
 // Created is a new token with its secret.
@@ -63,6 +65,8 @@ type Input struct {
 	Access string `json:"access" example:"run" enums:"run,read"`
 	// SavedJobIDs limits a token with the access run to these saved jobs.
 	SavedJobIDs []uint `json:"saved_job_ids"`
+	// Pillar lets a token with the access read also read the pillar of minions, which often holds secrets.
+	Pillar bool `json:"pillar"`
 }
 
 // Limits tell how long new tokens may last.
@@ -145,7 +149,7 @@ func (h handler) list(c *gin.Context) {
 // create makes an API token.
 //
 //	@Summary		Create an API token.
-//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. It can be limited to chosen saved jobs, or to reading. The answer holds the token, which can't be shown again.
+//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. It can be limited to chosen saved jobs, or to reading, where pillar has to be allowed too. The answer holds the token, which can't be shown again.
 //	@Tags			Tokens
 //	@Accept			json
 //	@Produce		json
@@ -191,11 +195,16 @@ func (h handler) create(c *gin.Context) {
 	case input.Access == model.TokenReads && len(input.SavedJobIDs) > 0:
 		httputil.NewError(c, http.StatusBadRequest, "Only tokens that run jobs can be limited to saved jobs.")
 		return
+	case input.Pillar && input.Access != model.TokenReads:
+		httputil.NewError(c, http.StatusBadRequest, "Only tokens that read can read pillar.")
+		return
 	case len(input.SavedJobIDs) > maxJobs:
 		httputil.NewError(c, http.StatusBadRequest, "A token can be limited to at most 100 saved jobs.")
 		return
 	}
 	switch {
+	case input.Pillar:
+		audit.From(c).Describe("%s, only reads, with pillar", input.Name)
 	case input.Access == model.TokenReads:
 		audit.From(c).Describe("%s, only reads", input.Name)
 	case len(input.SavedJobIDs) > 0:
@@ -233,7 +242,7 @@ func (h handler) create(c *gin.Context) {
 	token := model.APIToken{
 		UserID: user.ID, User: user, Name: input.Name, Prefix: secret[:len(middleware.APITokenPrefix)+prefixSize],
 		Hash: middleware.HashAPIToken(secret), CreatedAt: time.Now(),
-		Access: input.Access, SavedJobIDs: input.SavedJobIDs,
+		Access: input.Access, SavedJobIDs: input.SavedJobIDs, Pillar: input.Pillar,
 	}
 	if input.Days > 0 {
 		expires := token.CreatedAt.AddDate(0, 0, input.Days)
@@ -294,7 +303,7 @@ func toToken(token model.APIToken) Token {
 	return Token{
 		ID: token.ID, Name: token.Name, Prefix: token.Prefix, Owner: token.User.Username,
 		CreatedAt: token.CreatedAt, LastUsedAt: token.LastUsedAt, ExpiresAt: token.ExpiresAt,
-		Access: token.Access, SavedJobIDs: append([]uint{}, token.SavedJobIDs...),
+		Access: token.Access, SavedJobIDs: append([]uint{}, token.SavedJobIDs...), Pillar: token.Pillar,
 	}
 }
 

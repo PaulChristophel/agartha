@@ -21,6 +21,7 @@ const APITokenPrefix = "agt_"
 const (
 	apiTokenKey  = "api_token"
 	tokenJobsKey = "api_token_jobs"
+	noPillarKey  = "api_token_no_pillar"
 )
 
 // The routes that API tokens can use. Everything else needs a sign-in, so that a leaked token can't
@@ -159,6 +160,7 @@ func APITokenAuth(database *gorm.DB, maxDays func() int) gin.HandlerFunc {
 		c.Set("user_id", token.UserID)
 		c.Set(apiTokenKey, token.Name)
 		c.Set(tokenJobsKey, token.SavedJobIDs)
+		c.Set(noPillarKey, !token.Pillar)
 		c.Next()
 	}
 }
@@ -168,6 +170,20 @@ func APITokenName(c *gin.Context) (string, bool) {
 	name, ok := c.Get(apiTokenKey)
 	text, _ := name.(string)
 	return text, ok
+}
+
+// ReadsPillar tells whether the request may read the pillar of the minions that the user can see.
+// Only API tokens may be kept from it.
+func ReadsPillar(c *gin.Context) bool { return !c.GetBool(noPillarKey) }
+
+// RequirePillar refuses API tokens that can't read pillar.
+func RequirePillar(c *gin.Context) {
+	if !ReadsPillar(c) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can't read pillar.")
+		c.Abort()
+		return
+	}
+	c.Next()
 }
 
 // TokenJobs returns the saved jobs that the API token of the request is limited to, or nil if there

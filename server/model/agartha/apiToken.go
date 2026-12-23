@@ -24,9 +24,11 @@ type APIToken struct {
 	// Access is TokenRuns or TokenReads. Tokens from before there was a choice are for runs.
 	Access string `gorm:"type:varchar(8);not null;default:run"`
 	// SavedJobIDs limits a token for runs to these saved jobs. Without any, it has no such limit.
-	SavedJobIDs []uint     `gorm:"type:jsonb;serializer:json"`
-	CreatedAt   time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
-	LastUsedAt  *time.Time `gorm:"type:timestamp with time zone"`
+	SavedJobIDs []uint `gorm:"type:jsonb;serializer:json"`
+	// Pillar lets a token that reads also read the pillar of minions, which often holds secrets.
+	Pillar     bool       `gorm:"not null;default:false"`
+	CreatedAt  time.Time  `gorm:"type:timestamp with time zone;not null;default:now()"`
+	LastUsedAt *time.Time `gorm:"type:timestamp with time zone"`
 	// ExpiresAt is empty for a token that doesn't expire.
 	ExpiresAt *time.Time `gorm:"type:timestamp with time zone"`
 }
