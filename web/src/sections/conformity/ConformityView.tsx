@@ -22,6 +22,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { usePreferences } from 'src/api/preferences.ts';
 
 import AccessNote from 'src/components/AccessNote.tsx';
+import SavedFilters from 'src/components/savedFilters/SavedFilters.tsx';
 
 import DataAge from './DataAge.tsx';
 import SummaryBar from './SummaryBar.tsx';
@@ -177,6 +178,9 @@ const ConformityView: React.FC = () => {
       <Button variant="outlined" onClick={refresh} sx={{ mb: 2, ml: 1 }} disabled={isRefreshing}>
         {isRefreshing ? 'Refreshing...' : 'Refresh Table'}
       </Button>
+      <Box sx={{ display: 'inline-block', mb: 2, ml: 1 }}>
+        <SavedFilters page="conformity" />
+      </Box>
       {refreshError && (
         <Alert severity="error" sx={{ mb: 2 }}>
           Couldn’t refresh the table: {errorMessage(refreshError)}

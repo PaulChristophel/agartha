@@ -15,6 +15,7 @@ vi.mock('src/api/client.ts', () => ({
 }));
 vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
 vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
+vi.mock('src/components/savedFilters/SavedFilters.tsx', () => ({ default: () => null }));
 vi.mock('src/hooks/saltReturn/useFetchFunKeys.ts', () => ({
   default: () => ({ funKeys: NO_KEYS, loading: false, error: null, isEmpty: false, refresh }),
 }));

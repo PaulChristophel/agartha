@@ -49,6 +49,12 @@ The **Dashboard**, the first page after you sign in, shows what needs you:
 
 Each card shows only what you may see. **Arrange** hides cards and changes their order. The choice is saved with your preferences, and cards added in later versions appear at the end.
 
+## Save filters
+
+**Saved filters** on [Jobs](/jobs), [Returns](/returns), [Events](/events), [Minions](/minions) and [Conformity](/conformity) keeps filters under a name, such as “Failed gtad runs”. Set the filters, then choose **Save the current filters…**. You can share them with everyone or a team. Others see only the results that their own permissions allow.
+
+“From” and “To” are left out unless you tick their box, because the dates would stay the same.
+
 ## When something fails
 
 - [Jobs](/jobs) lists what ran. Open a job to see the output of each minion.

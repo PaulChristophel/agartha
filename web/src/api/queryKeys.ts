@@ -55,6 +55,10 @@ export const queryKeys = {
     detail: (id: string) => ['inventories', id] as const,
     statuses: (id: string) => ['inventories', id, 'statuses'] as const,
   },
+  savedFilters: {
+    all: () => ['saved-filters'] as const,
+    ofPage: (page: string) => ['saved-filters', page] as const,
+  },
   savedJobs: {
     all: () => ['saved-jobs'] as const,
   },
