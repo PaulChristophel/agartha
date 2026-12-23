@@ -17,7 +17,7 @@ import { usePreferences } from 'src/api/preferences.ts';
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
-import { readForm, writeForm, type FormState } from './form.ts';
+import { formPath, readForm, writeForm, type FormState } from './form.ts';
 import {
   hasTarget,
   parsePillar,
@@ -53,7 +53,8 @@ const previewPillar = (value: string): { text: string; error: boolean } => {
 };
 
 const FormattedView: React.FC<{
-  onRun: (command: RunCommand) => void;
+  /** The path fills in the form with the command again. It is left out if it can't, as for schedules. */
+  onRun: (command: RunCommand, path?: string) => void;
   onSave: (command: RunCommand) => void;
 }> = ({ onRun, onSave }) => {
   const preferences = usePreferences();
@@ -109,7 +110,16 @@ const FormattedView: React.FC<{
       if (action === 'test') command.kwargs.test = true;
       setError(null);
       if (action === 'save') onSave(command);
-      else onRun(command);
+      else if (scheduling) onRun(command);
+      else {
+        const others = form.kwargs.split(',').filter((pair) => pair && !/^\s*test\s*=/.test(pair));
+        onRun(
+          command,
+          formPath(
+            action === 'test' ? { ...form, kwargs: [...others, 'test=True'].join(',') } : form
+          )
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }

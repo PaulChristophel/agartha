@@ -107,6 +107,15 @@ function toForm(command: RunCommand): FormState | null {
   return exact ? form : null;
 }
 
+/** Links to the Run page with the form filled in. */
+export function formPath(form: FormState): string {
+  const params = new URLSearchParams();
+  Object.entries(formParams(form)).forEach(([key, value]) => {
+    if (value) params.set(key, value);
+  });
+  return `/run?${params.toString()}`;
+}
+
 /** Links to the Run page with the command filled in, ready to check and run. */
 export function runPath(command: RunCommand): string {
   let form: FormState | null = null;
@@ -115,13 +124,6 @@ export function runPath(command: RunCommand): string {
   } catch {
     // The command line can show what the form can't.
   }
-  const params = new URLSearchParams();
-  if (form) {
-    Object.entries(formParams(form)).forEach(([key, value]) => {
-      if (value) params.set(key, value);
-    });
-  } else {
-    params.set('cli', formatCommandLine(command));
-  }
-  return `/run?${params.toString()}`;
+  if (form) return formPath(form);
+  return `/run?${new URLSearchParams({ cli: formatCommandLine(command) }).toString()}`;
 }
