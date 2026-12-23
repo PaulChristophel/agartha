@@ -193,13 +193,21 @@ func GetSaltCache(c *gin.Context) {
 
 	// Get total count for pagination metadata before applying pagination
 	var totalCount int64
-	baseQuery.Count(&totalCount)
+	if err := baseQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count salt cache items", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count salt cache items.")
+		return
+	}
 
 	// Setup pagination for the query
 	paginatedQuery := baseQuery.Offset((page - 1) * perPage).Limit(perPage)
 
 	// Execute the query to find results
-	paginatedQuery.Find(&saltCaches)
+	if err := paginatedQuery.Find(&saltCaches).Error; err != nil {
+		log.Error("Failed to retrieve salt cache items", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve salt cache items.")
+		return
+	}
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltCaches)))
 
 	// Generate pagination links

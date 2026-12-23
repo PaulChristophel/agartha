@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom';
 import React, { useMemo, useState } from 'react';
 
+import Typography from '@mui/material/Typography';
+
 import { useMyRuns } from 'src/hooks/runs/useRuns.ts';
 import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
 import { fDate, fToNow } from 'src/utils/format-time.ts';
 
 import CardList from './CardList.tsx';
@@ -28,7 +31,7 @@ const FailuresCard: React.FC = () => {
       title="Recent failures"
       isPending={isPending}
       error={error}
-      isEmpty={failed.length === 0 && !returns.isLoading && failedReturns === 0}
+      isEmpty={failed.length === 0 && !returns.isLoading && !returns.error && failedReturns === 0}
       empty="Nothing failed in the last 24 hours."
     >
       <CardList
@@ -42,6 +45,11 @@ const FailuresCard: React.FC = () => {
         more={
           <>
             {failed.length > LISTED && `${failed.length - LISTED} more of your runs failed. `}
+            {returns.error && (
+              <Typography component="span" variant="inherit" color="error">
+                Couldn’t check for failed Salt returns: {errorMessage(returns.error)}
+              </Typography>
+            )}
             {failedReturns > 0 && (
               // The Returns page shows its times as the date picker reads them, in local time.
               <Link

@@ -20,6 +20,7 @@ import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
 import useEventPaginated from 'src/hooks/saltEvent/useEventPaginated.ts';
 import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
 import { fShortenNumber } from 'src/utils/formatNumber.ts';
 
 import { Version } from 'src/config.ts';
@@ -51,30 +52,40 @@ const useVersions = () =>
     staleTime: 60 * 60 * 1000,
   });
 
-const EventsRow: React.FC = () => {
-  const { isLoading, totalCount } = useEventPaginated(LATEST, 1, 1);
-  return (
-    <TableRow>
-      <TableCell align="left">Events</TableCell>
-      <TableCell align="right">
-        {isLoading ? <CircularProgress size={20} /> : fShortenNumber(totalCount)}
-      </TableCell>
-    </TableRow>
-  );
-};
+interface CountRowProps {
+  label: string;
+  list: { isLoading: boolean; totalCount: number; error: unknown };
+}
+
+const CountRow: React.FC<CountRowProps> = ({ label, list: { isLoading, totalCount, error } }) => (
+  <TableRow>
+    <TableCell align="left">{label}</TableCell>
+    <TableCell align="right">
+      {isLoading ? (
+        <CircularProgress size={20} />
+      ) : error ? (
+        <Tooltip title={errorMessage(error)}>
+          <Typography variant="body2" color="error">
+            Failed to load
+          </Typography>
+        </Tooltip>
+      ) : (
+        fShortenNumber(totalCount)
+      )}
+    </TableCell>
+  </TableRow>
+);
+
+const EventsRow: React.FC = () => (
+  <CountRow label="Events" list={useEventPaginated(LATEST, 1, 1)} />
+);
 
 const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
   const versions = useVersions();
   const { status, isStatusLoading } = useStatus();
 
-  const queryParams = React.useMemo(() => ({}), []);
-
-  const { isLoading: isJIDLoading, totalCount: totalJIDCount } = useJidPaginated(queryParams, 1, 1);
-  const { isLoading: isReturnLoading, totalCount: totalReturnCount } = useReturnPaginated(
-    queryParams,
-    1,
-    1
-  );
+  const jobs = useJidPaginated(LATEST, 1, 1);
+  const returns = useReturnPaginated(LATEST, 1, 1);
   const fullAccess = isFullAccess(useSaltAccess());
 
   return (
@@ -144,23 +155,9 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
                   <TableCell align="left">Agartha</TableCell>
                   <TableCell align="right">{Version}</TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell align="left">Jobs</TableCell>
-                  <TableCell align="right">
-                    {isJIDLoading ? <CircularProgress size={20} /> : fShortenNumber(totalJIDCount)}
-                  </TableCell>
-                </TableRow>
+                <CountRow label="Jobs" list={jobs} />
                 {fullAccess && <EventsRow />}
-                <TableRow>
-                  <TableCell align="left">Returns</TableCell>
-                  <TableCell align="right">
-                    {isReturnLoading ? (
-                      <CircularProgress size={20} />
-                    ) : (
-                      fShortenNumber(totalReturnCount)
-                    )}
-                  </TableCell>
-                </TableRow>
+                <CountRow label="Returns" list={returns} />
               </>
             )}
           </TableBody>

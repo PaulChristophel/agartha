@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -17,6 +18,19 @@ import useHighState from 'src/hooks/highState/useHighState.ts';
 import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
+import { isApiError } from 'src/api/client.ts';
+
+import { STATUSES } from '../conformity/status.ts';
+
+const EVER = '1970-01-01T00:00:00Z';
+
+const Failure: React.FC<{ error: unknown }> = ({ error }) => (
+  <Typography variant="body2" color="error">
+    Couldn’t load: {errorMessage(error)}
+  </Typography>
+);
 
 interface GrainData {
   fqdn?: string;
@@ -47,52 +61,60 @@ interface CommonDetailsProps {
 
 const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
   const [tabValue, setTabValue] = useState(0);
-  const [tabs, setTabs] = useState<{ label: string; key: string }[]>([
+  const tabs = [
     { label: 'Common', key: 'common' },
     { label: 'Salt', key: 'salt' },
-  ]);
-
-  useEffect(() => {
-    if (grainData && grainData.saltopts) {
-      setTabs((prevTabs) => {
-        if (prevTabs.some((tab) => tab.key === 'saltopts')) {
-          return prevTabs;
-        }
-        return [...prevTabs, { label: 'SaltOpts', key: 'saltopts' }];
-      });
-    }
-  }, [grainData]);
+    ...(grainData?.saltopts ? [{ label: 'SaltOpts', key: 'saltopts' }] : []),
+  ];
 
   const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
   };
 
-  const { alterTime, success, isLoading: isHighStateLoading } = useHighState(minion, false, false);
+  const highstate = useHighState(minion, false, false);
+  // Without a start, the API only looks at the last 7 days.
+  const { returns, isLoading, error } = useReturnPaginated({ minion, since: EVER }, 1, 1);
 
-  const queryParams = useMemo(
-    () => ({
-      id: minion,
-      load_return: true,
-    }),
-    [minion]
-  );
-
-  const { returns, isLoading, error } = useReturnPaginated(queryParams, 1, 1);
-
-  if (isLoading || !grainData || isHighStateLoading) {
-    return <CircularProgress color="success" />; // Render loading state if grainData is not available
+  if (!grainData) {
+    return <CircularProgress color="success" />;
   }
 
-  if (error) {
-    return <div>Error loading data</div>; // Handle error state
-  }
+  const [lastJob] = returns;
+  const noHighstate = isApiError(highstate.error) && highstate.error.status === 404;
+
+  const lastJobCell = () => {
+    if (isLoading) return <CircularProgress size={20} />;
+    if (error) return <Failure error={error} />;
+    if (!lastJob) return 'None on record';
+    return (
+      <Link to={`/return/${lastJob.jid}/${encodeURIComponent(lastJob.id)}/`}>
+        {formatTime(lastJob.alter_time)}
+      </Link>
+    );
+  };
+
+  const highstateCell = () => {
+    if (highstate.isLoading) return <CircularProgress size={20} />;
+    if (noHighstate) return 'None on record';
+    if (highstate.error) return <Failure error={highstate.error} />;
+    return (
+      <Link to={`/conformity/${encodeURIComponent(minion)}/`}>
+        {formatTime(highstate.alterTime)}
+      </Link>
+    );
+  };
+
+  const conformityCell = () => {
+    if (highstate.isLoading) return <CircularProgress size={20} />;
+    if (highstate.error && !noHighstate) return 'Unknown';
+    const { label, color } =
+      STATUSES[noHighstate ? 'no_highstate' : highstate.success ? 'conforming' : 'non_conforming'];
+    return <Chip variant="outlined" label={label} color={color} />;
+  };
 
   const renderTabContent = (key: string) => {
     const saltopts = grainData.saltopts ?? {};
     const data = (() => {
-      const lastJobTime = formatTime(returns[0]?.alter_time);
-      const lastHighstateTime = formatTime(alterTime);
-
       switch (key) {
         case 'common':
           return [
@@ -101,30 +123,9 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
               'OS',
               `${grainData.os ?? 'N/A'} ${grainData.osrelease ?? 'N/A'} (${grainData.oscodename ?? 'N/A'})`,
             ],
-            ...(lastJobTime !== 'Invalid Date'
-              ? [
-                  [
-                    'Last Job',
-                    <a href={`/return/${returns[0]?.jid}/${returns[0]?.id}/`}>{lastJobTime}</a>,
-                  ],
-                ]
-              : []),
-            ...(lastHighstateTime !== 'Invalid Date'
-              ? [
-                  [
-                    'Last Highstate',
-                    <a href={`/conformity/${grainData.id}/`}>{lastHighstateTime}</a>,
-                  ],
-                ]
-              : []),
-            [
-              'Highstate Conformity',
-              <Chip
-                variant="outlined"
-                label={success?.toString() || 'N/A'}
-                color={success?.toString() === 'true' ? 'success' : 'error'}
-              />,
-            ],
+            ['Last Job', lastJobCell()],
+            ['Last Highstate', highstateCell()],
+            ['Highstate Conformity', conformityCell()],
           ];
         case 'salt':
           return [
@@ -153,8 +154,12 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
           <TableBody>
             {data.map(([label, value]) => (
               <TableRow key={label as string}>
-                <TableCell align="left">{label}</TableCell>
-                <TableCell align="right">{value}</TableCell>
+                <TableCell align="left" sx={{ px: 1 }}>
+                  {label}
+                </TableCell>
+                <TableCell align="right" sx={{ px: 1, overflowWrap: 'anywhere' }}>
+                  {value}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

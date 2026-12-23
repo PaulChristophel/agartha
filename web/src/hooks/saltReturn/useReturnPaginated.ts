@@ -15,7 +15,10 @@ export interface Return {
 }
 
 interface QueryParams {
+  /** The start of a minion ID. */
   id?: string;
+  /** A whole minion ID, for the returns of that minion only. */
+  minion?: string;
   jid?: string;
   fun?: string;
   success?: boolean;
@@ -30,14 +33,14 @@ interface QueryParams {
 const startsWith = (text?: string) => (text ? `${text}*` : undefined);
 
 const useReturnPaginated = (
-  { id, jid, fun, since, until, order_by, ...others }: QueryParams,
+  { id, minion, jid, fun, since, until, order_by, ...others }: QueryParams,
   page = 1,
   per_page = 10,
   options?: PageOptions
 ) => {
   const params = {
     ...others,
-    id: startsWith(id),
+    id: minion || startsWith(id),
     jid: startsWith(jid),
     fun: startsWith(fun),
     since: toTime(since),

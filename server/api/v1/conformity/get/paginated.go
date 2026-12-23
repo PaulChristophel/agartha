@@ -165,14 +165,22 @@ func GetConformities(c *gin.Context) {
 
 	// First, get the total count for pagination metadata
 	var totalCount int64
-	filterQuery.Count(&totalCount)
+	if err := filterQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count conformities", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count conformities.")
+		return
+	}
 
 	// Calculate the offset for pagination
 	offset := (page - 1) * limit
 
 	// Fetch the conformities with limit and offset
 	paginatedQuery := filterQuery.Offset(offset).Limit(limit)
-	paginatedQuery.Find(&conformities)
+	if err := paginatedQuery.Find(&conformities).Error; err != nil {
+		log.Error("Failed to retrieve conformities", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve conformities.")
+		return
+	}
 
 	log.Info("conformities fetched", zap.Int("count", len(conformities)), zap.Int64("total", totalCount))
 

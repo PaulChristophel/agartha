@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   keys: { minions: ['web1', 'web2'], isLoading: false, error: null as Error | null },
   failedReturns: 0,
+  returnsError: null as Error | null,
   superuser: true,
 }));
 vi.mock('src/api/session.ts', () => ({
@@ -28,7 +29,12 @@ vi.mock('src/api/session.ts', () => ({
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
 vi.mock('src/hooks/netapi/wheel/useKeys.ts', () => ({ default: () => mocks.keys }));
 vi.mock('src/hooks/saltReturn/useReturnPaginated.ts', () => ({
-  default: () => ({ isLoading: false, totalCount: mocks.failedReturns, returns: [] }),
+  default: () => ({
+    isLoading: false,
+    totalCount: mocks.failedReturns,
+    returns: [],
+    error: mocks.returnsError,
+  }),
 }));
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -64,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.keys = { minions: ['web1', 'web2'], isLoading: false, error: null };
   mocks.failedReturns = 0;
+  mocks.returnsError = null;
   mocks.superuser = true;
 });
 
@@ -154,6 +161,16 @@ describe('cards', () => {
     mocks.get.mockResolvedValue({ data: [run({ steps: [] })] });
     show(<WaitingCard />);
     expect(await screen.findByText('No rollout waits for your approval.')).toBeInTheDocument();
+  });
+
+  it('does not claim that nothing failed when it could not check', async () => {
+    mocks.returnsError = new Error('Database error');
+    mocks.get.mockResolvedValue({ data: [] });
+    show(<FailuresCard />);
+    expect(
+      await screen.findByText(/Couldn’t check for failed Salt returns: Database error/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing failed/)).not.toBeInTheDocument();
   });
 
   it('lists the failures of the last day', async () => {
