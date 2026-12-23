@@ -1,10 +1,12 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { Theme, SxProps } from '@mui/material/styles';
 import {
   Card,
   Chip,
+  Link,
   Table,
   Paper,
   Tooltip,
@@ -54,12 +56,22 @@ const useVersions = () =>
 
 interface CountRowProps {
   label: string;
+  /** The page that lists them. */
+  to: string;
   list: { isLoading: boolean; totalCount: number; error: unknown };
 }
 
-const CountRow: React.FC<CountRowProps> = ({ label, list: { isLoading, totalCount, error } }) => (
+const CountRow: React.FC<CountRowProps> = ({
+  label,
+  to,
+  list: { isLoading, totalCount, error },
+}) => (
   <TableRow>
-    <TableCell align="left">{label}</TableCell>
+    <TableCell align="left">
+      <Link component={RouterLink} to={to}>
+        {label}
+      </Link>
+    </TableCell>
     <TableCell align="right">
       {isLoading ? (
         <CircularProgress size={20} />
@@ -77,7 +89,7 @@ const CountRow: React.FC<CountRowProps> = ({ label, list: { isLoading, totalCoun
 );
 
 const EventsRow: React.FC = () => (
-  <CountRow label="Events" list={useEventPaginated(LATEST, 1, 1)} />
+  <CountRow label="Events" to="/events" list={useEventPaginated(LATEST, 1, 1)} />
 );
 
 const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
@@ -155,9 +167,9 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
                   <TableCell align="left">Agartha</TableCell>
                   <TableCell align="right">{Version}</TableCell>
                 </TableRow>
-                <CountRow label="Jobs" list={jobs} />
+                <CountRow label="Jobs" to="/jobs" list={jobs} />
                 {fullAccess && <EventsRow />}
-                <CountRow label="Returns" list={returns} />
+                <CountRow label="Returns" to="/returns" list={returns} />
               </>
             )}
           </TableBody>

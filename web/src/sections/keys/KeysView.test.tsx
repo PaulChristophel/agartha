@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -22,6 +23,13 @@ vi.mock('src/hooks/netapi/wheel/useRejectKeyDict.ts', () => ({
   default: () => ({ rejectKeys: mocks.rejectKeys }),
 }));
 
+const page = (path = '/keys') => (
+  <MemoryRouter initialEntries={[path]}>
+    <KeysView />
+  </MemoryRouter>
+);
+const show = (path?: string) => render(page(path));
+
 const keys = {
   minions: ['web1', 'web2'],
   minionsDenied: [],
@@ -43,7 +51,7 @@ describe('KeysView', () => {
   const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 
   it('submits selected pending keys through the accept action', async () => {
-    render(<KeysView />);
+    show();
 
     await select('pending-minion');
     await press('Accept');
@@ -58,7 +66,7 @@ describe('KeysView', () => {
   });
 
   it('asks before accepting a rejected key', async () => {
-    render(<KeysView />);
+    show();
     await select('old1');
     await press('Accept');
     expect(mocks.acceptKeys).not.toHaveBeenCalled();
@@ -66,7 +74,7 @@ describe('KeysView', () => {
   });
 
   it('deletes only after confirming, grouped by state', async () => {
-    render(<KeysView />);
+    show();
     await select('select all minions');
     await press('Delete');
     expect(screen.getByRole('dialog', { name: 'Delete 4 keys?' })).toBeInTheDocument();
@@ -85,7 +93,7 @@ describe('KeysView', () => {
 
   it('keeps the selection and says why when rejecting fails', async () => {
     mocks.rejectKeys.mockRejectedValue(new Error('No permission'));
-    render(<KeysView />);
+    show();
     await select('web1');
     await press('Reject');
     await press('Reject');
@@ -94,10 +102,10 @@ describe('KeysView', () => {
   });
 
   it('keeps the same minion selected when the list changes', async () => {
-    const { rerender } = render(<KeysView />);
+    const { rerender } = show();
     await select('web2');
     mocks.keys = { ...keys, minions: ['new', 'web1', 'web2'] };
-    rerender(<KeysView />);
+    rerender(page());
     await press('Delete');
     await press('Delete');
     expect(mocks.deleteKeys).toHaveBeenCalledWith({ match: { minions: ['web2'] } });
@@ -105,15 +113,32 @@ describe('KeysView', () => {
 
   it('goes back to the first page when filtering', async () => {
     mocks.keys = { ...keys, minions: Array.from({ length: 60 }, (_, index) => `node${index}`) };
-    render(<KeysView />);
+    show();
     await userEvent.click(screen.getByRole('button', { name: /next page/i }));
     await userEvent.type(screen.getByLabelText('Filter by Minion ID'), 'node');
     expect(screen.getByText(/^1–/)).toBeInTheDocument();
   });
 
+  it('shows the keys in one state, which selecting all keeps to', async () => {
+    show('/keys?state=pending');
+    expect(screen.getByText('pending-minion')).toBeInTheDocument();
+    expect(screen.queryByText('web1')).not.toBeInTheDocument();
+    await select('select all minions');
+    await press('Delete');
+    await press('Delete');
+    expect(mocks.deleteKeys).toHaveBeenCalledWith({ match: { minions_pre: ['pending-minion'] } });
+  });
+
+  it('shows all states again', async () => {
+    show('/keys?state=pending');
+    await userEvent.click(screen.getByLabelText('State'));
+    await userEvent.click(screen.getByRole('option', { name: 'All' }));
+    expect(screen.getByText('web1')).toBeInTheDocument();
+  });
+
   it('shows a loading failure and an empty filter result', async () => {
     mocks.keys = { ...keys, error: new Error('Salt is down') };
-    render(<KeysView />);
+    show();
     expect(screen.getByText(/Couldn’t load the keys: Salt is down/)).toBeInTheDocument();
     mocks.keys = keys;
     await userEvent.type(screen.getByLabelText('Filter by Minion ID'), 'zzz');
