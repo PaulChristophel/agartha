@@ -26,6 +26,7 @@ func AddRoutes(rg *gin.RouterGroup) {
 	grp.GET("/grains_keys", get.ListSaltMinionGrainsKeys)
 	grp.GET("/pillar_keys", get.ListSaltMinionPillarKeys)
 	grp.GET("/keys/refresh", get.RefreshKeys)
+	grp.GET("/targets/count", get.CountTargets)
 	grp.GET("/:minion_id", get.GetSaltMinionID)
 	grp.GET("/:minion_id/ansible_facts", get.GetAnsibleFacts)
 	grp.POST("/keys/refresh", post.RefreshKeys)

@@ -12,6 +12,7 @@ import { handleRun } from './handleRun.ts';
 import { isBackgroundBatch } from './command.ts';
 import { fetchCompletions } from './completions.ts';
 import { completeWord, parseCommandLine } from './cli.ts';
+import { describeReach, reachToConfirm } from './reach.ts';
 import { recentCommands, rememberCommand } from './recentCommands.ts';
 
 const PROMPT = '$ ';
@@ -33,6 +34,8 @@ function attachShell(terminal: Terminal, initialLine: string) {
   let line = toSingleLine(initialLine);
   let cursor = line.length;
   let running = 0;
+  // Set while a question waits for its answer.
+  let answer: ((yes: boolean) => void) | null = null;
   let commands = 0;
   let disposed = false;
   let completions = { minions: [] as string[], functions: [] as string[] };
@@ -70,6 +73,21 @@ function attachShell(terminal: Terminal, initialLine: string) {
     try {
       const command = parseCommandLine(text);
       rememberCommand(text);
+      const reach = await reachToConfirm(command);
+      if (disposed || running !== id) return;
+      if (reach) {
+        terminal.write(`This runs on ${describeReach(reach)}. Continue? [y/N] `);
+        const yes = await new Promise<boolean>((resolve) => {
+          answer = resolve;
+        });
+        if (disposed || running !== id) return;
+        terminal.write(yes ? 'y\r\n' : 'n\r\n');
+        if (!yes) {
+          running = 0;
+          prompt();
+          return;
+        }
+      }
       if (isBackgroundBatch(command)) {
         terminal.writeln('Running as a background batch. Press Ctrl+C to stop waiting for it.');
       }
@@ -153,10 +171,16 @@ function attachShell(terminal: Terminal, initialLine: string) {
     if (data === '\x03') {
       redraw(line, line.length);
       running = 0;
+      answer = null;
       line = '';
       cursor = 0;
       terminal.write('^C\r\n');
       prompt();
+    } else if (answer) {
+      const reply = answer;
+      answer = null;
+      // Only a typed y agrees. Pasted text could start with one by chance.
+      reply(data === 'y' || data === 'Y');
     } else if (running) {
       // Input is ignored until the command returns.
     } else if (Object.hasOwn(keys, data)) {
