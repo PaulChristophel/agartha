@@ -1,6 +1,7 @@
 package saltReturn
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -341,6 +342,22 @@ func TestGetSaltReturnsCombinesAdvancedClausesWithOr(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestGetSaltReturnTellsMissingFromFailing(t *testing.T) {
+	for _, path := range []string{"/salt_return/2026", "/salt_return/2026/web1"} {
+		t.Run(path, func(t *testing.T) {
+			_, mock := installSaltReturnMockDatabase(t, true)
+			mock.ExpectQuery(`FROM "salt_returns"`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			require.Equal(t, http.StatusNotFound, serveSaltReturnRequest(path).Code)
+
+			mock.ExpectQuery(`FROM "salt_returns"`).WillReturnError(errors.New("connection lost"))
+			response := serveSaltReturnRequest(path)
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.NotContains(t, response.Body.String(), "connection lost")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func installSaltReturnMockDatabase(t *testing.T, jsonbEnabled bool) (*gorm.DB, sqlmock.Sqlmock) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -373,6 +390,8 @@ func serveSaltReturnRequest(requestURL string) *httptest.ResponseRecorder {
 	router := gin.New()
 	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
 	router.GET("/salt_return", GetSaltReturns)
+	router.GET("/salt_return/:jid", GetSaltReturnJID)
+	router.GET("/salt_return/:jid/:id", GetSaltReturnID)
 	request := httptest.NewRequest(http.MethodGet, requestURL, nil)
 	request.Host = "example.com"
 	response := httptest.NewRecorder()

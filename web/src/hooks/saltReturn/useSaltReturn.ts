@@ -17,10 +17,10 @@ const useSaltReturn = (jid: string, id: string, loadReturn: boolean, loadFullRet
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.saltReturns.detail(jid, id, loadReturn, loadFullRet),
     queryFn: async ({ signal }) => {
-      const response = await apiClient.get<ReturnData>(`/api/v1/salt_return/${jid}/${id}`, {
-        params: { load_return: loadReturn, load_full_ret: loadFullRet },
-        signal,
-      });
+      const response = await apiClient.get<ReturnData>(
+        `/api/v1/salt_return/${encodeURIComponent(jid)}/${encodeURIComponent(id)}`,
+        { params: { load_return: loadReturn, load_full_ret: loadFullRet }, signal }
+      );
       return response.data;
     },
     enabled: Boolean(jid && id),

@@ -21,9 +21,6 @@ const result = vi.hoisted(() => ({
 
 vi.mock('src/hooks/saltReturn/useSaltReturn.ts', () => ({ default: () => result }));
 vi.mock('src/hooks/highState/useHighState.ts', () => ({ default: () => result }));
-vi.mock('src/hooks/conformity/useConformity.ts', () => ({
-  default: () => ({ trueCount: 0, falseCount: 0, changedCount: 0, unchangedCount: 0 }),
-}));
 
 it.each([
   ['return', '/return/:jid/:id', `/return/${JID}/web1`, ReturnDetailsView],

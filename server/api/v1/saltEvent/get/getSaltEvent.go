@@ -37,7 +37,7 @@ func GetSaltEvent(c *gin.Context) {
 	log.Debug("Received request to get event", zap.String("id", id))
 
 	// Convert id to int64
-	idInt64, err := strconv.ParseInt(id, 10, 32)
+	idInt64, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		log.Debug("Invalid id value", zap.String("id", id))
 		httputil.NewError(c, http.StatusBadRequest, "Invalid event id: "+id+".")

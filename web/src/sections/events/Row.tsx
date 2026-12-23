@@ -19,6 +19,8 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
+import { EventTag, EventMinion } from './tagLinks.tsx';
+
 interface RowProps {
   row: {
     id: number;
@@ -38,39 +40,6 @@ const Row: React.FC<RowProps> = ({ row }) => {
     }
   }, [open]);
 
-  const createTagLink = (tag: string) => {
-    const jobRegex = /salt\/job\/(\d+)\/(ret|sub)\/([^/]+)/;
-    const runRegex = /salt\/run\/(\d+)\/(ret|new)|(\d{20})/;
-    let match = tag.match(jobRegex);
-
-    if (match) {
-      const jobId = match[1];
-      const minionId = match[3];
-      return <Link to={`/return/${jobId}/${minionId}/`}>{tag}</Link>;
-    }
-
-    match = tag.match(runRegex);
-    if (match) {
-      const jobId = match[1] || match[3];
-      return <Link to={`/job/${jobId}`}>{tag}</Link>;
-    }
-
-    return tag;
-  };
-
-  const extractMinionID = (tag: string) => {
-    const minionRegex =
-      /salt\/job\/\d+\/(ret|sub)\/([^/]+)|minion\/refresh\/([^/]+)|salt\/beacon\/([^/]+)/;
-    const match = tag.match(minionRegex);
-
-    if (match) {
-      const minionId = match[2] || match[3] || match[4];
-      return <Link to={`/minion/${minionId}/`}>{minionId}</Link>;
-    }
-
-    return '';
-  };
-
   return (
     <>
       <TableRow sx={{ '& > *': { borderBottom: 'unset' } }}>
@@ -82,8 +51,12 @@ const Row: React.FC<RowProps> = ({ row }) => {
         <TableCell component="th" scope="row">
           <Link to={`/event/${row.id}`}>{row.id}</Link>
         </TableCell>
-        <TableCell>{createTagLink(row.tag || '')}</TableCell>
-        <TableCell>{extractMinionID(row.tag || '')}</TableCell>
+        <TableCell>
+          <EventTag tag={row.tag || ''} />
+        </TableCell>
+        <TableCell>
+          <EventMinion tag={row.tag || ''} />
+        </TableCell>
         <TableCell>{row.master_id}</TableCell>
         <TableCell>{formatTime(row.alter_time)}</TableCell>
       </TableRow>

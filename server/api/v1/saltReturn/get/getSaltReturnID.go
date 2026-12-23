@@ -1,6 +1,7 @@
 package saltReturn
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // GetSaltReturnID func get a SaltReturn for a specific jid and id
@@ -70,6 +72,12 @@ func GetSaltReturnID(c *gin.Context) {
 
 	// Find the saltReturn in the database with the specified jid and id
 	result := db.Select(selection).Where(&model.SaltReturn{JID: jid, ID: id}).First(&saltReturn)
+
+	if result.Error != nil && !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		log.Error("Failed to load salt return", zap.Error(result.Error))
+		httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
+		return
+	}
 
 	// If no saltReturn is present return an error
 	if result.RowsAffected == 0 {

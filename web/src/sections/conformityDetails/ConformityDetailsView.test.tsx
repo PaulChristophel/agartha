@@ -1,9 +1,16 @@
 import React from 'react';
 import { it, vi, expect, describe } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
-import { Link, Route, Routes, MemoryRouter } from 'react-router-dom';
+import { act, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  Link,
+  Route,
+  Routes,
+  MemoryRouter,
+  RouterProvider,
+  createMemoryRouter,
+} from 'react-router-dom';
 
 import { apiClient } from 'src/api/client.ts';
 
@@ -94,6 +101,53 @@ describe('ConformityDetailsView', () => {
     );
     expect(await screen.findByText(/The highstate failed to run/)).toBeVisible();
     expect(screen.getByText(/Rendering SLS "base:web" failed/)).toBeVisible();
-    expect(screen.queryByText('Succeeded:')).not.toBeInTheDocument();
+    expect(screen.getByText('Failed to run')).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Show states' })).not.toBeInTheDocument();
+  });
+
+  it('counts the states that it lists, and goes back to the last filter', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        id: 'web1',
+        jid: '1',
+        fun: 'state.apply',
+        return: {
+          'cmd_|-second_|-a_|-run': { result: true, changes: { pid: 1 }, __run_num__: 1 },
+          'cmd_|-first_|-b_|-run': { result: true, changes: {}, __run_num__: 0 },
+          'cmd_|-third_|-c_|-run': { result: null, changes: {}, __run_num__: 2 },
+        },
+        success: true,
+      },
+    });
+    const router = createMemoryRouter(
+      [{ path: '/conformity/:id', element: <ConformityDetailsView /> }],
+      { initialEntries: ['/conformity/web1'] }
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText('Conforming')).toBeVisible();
+    const states = () =>
+      screen.queryAllByText(/^(first|second|third)$/, { selector: 'p' }).map((p) => p.textContent);
+    expect(states()).toEqual(['first', 'second', 'third']);
+    expect(screen.getAllByRole('button', { name: /: \d+$/ }).map((b) => b.textContent)).toEqual([
+      'All: 3',
+      'Succeeded: 2',
+      'Failed: 0',
+      'Changed: 1',
+      'Unchanged: 1',
+      'Would change: 1',
+    ]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Changed: 1' }));
+    expect(states()).toEqual(['second']);
+    await userEvent.click(screen.getByRole('button', { name: 'Failed: 0' }));
+    expect(screen.getByText('No states match.')).toBeVisible();
+    await act(() => router.navigate(-1));
+    expect(states()).toEqual(['second']);
+    await userEvent.click(screen.getByRole('button', { name: 'Changed: 1' }));
+    expect(router.state.location.search).toBe('');
   });
 });
