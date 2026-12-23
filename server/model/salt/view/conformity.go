@@ -12,6 +12,8 @@ type Conformity struct {
 	FalseCount     int64      `json:"false_count" gorm:"->;column:false_count;type:bigint;not null" example:"0"`
 	ChangedCount   int64      `json:"changed_count" gorm:"->;column:changed_count;type:bigint;not null" example:"12"`
 	UnchangedCount int64      `json:"unchanged_count" gorm:"->;column:unchanged_count;type:bigint;not null" example:"290"`
+	// Status is conforming, non_conforming, failed_to_run (the highstate returned no states) or no_highstate.
+	Status string `json:"status" gorm:"->;column:status;type:text;not null" enums:"conforming,non_conforming,failed_to_run,no_highstate" example:"conforming"`
 }
 
 func (Conformity) TableName() string {

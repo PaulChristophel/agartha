@@ -16,51 +16,24 @@ import {
   CircularProgress,
 } from '@mui/material';
 
-import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.ts';
+import { useConformitySummary } from 'src/hooks/conformity/useConformitySummary.ts';
+
+import { STATUSES, STATUS_NAMES } from '../conformity/status.ts';
 
 interface ConformityWidgetProps {
   sx?: SxProps<Theme>;
   [key: string]: unknown; // To allow other props
 }
 
-const COLORS = ['#0088FE', '#FF8042'];
+const COLORS = ['#0088FE', '#FF8042', '#D32F2F', '#9E9E9E'];
 
 const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => {
-  const trueQueryParams = React.useMemo(
-    () => ({
-      success: true,
-      limit: 1,
-      page: 1,
-    }),
-    []
-  );
-
-  const falseQueryParams = React.useMemo(
-    () => ({
-      success: false,
-      limit: 1,
-      page: 1,
-    }),
-    []
-  );
-
-  const {
-    isLoading: isLoadingTrue,
-    totalCount: totalTrueCount,
-    error: trueError,
-  } = useConformityPaginated(trueQueryParams, 1, 1);
-
-  const {
-    isLoading: isLoadingFalse,
-    totalCount: totalFalseCount,
-    error: falseError,
-  } = useConformityPaginated(falseQueryParams, 1, 1);
-
-  const total = totalTrueCount + totalFalseCount;
-  const data = [
-    { name: 'Conforming', value: totalTrueCount },
-    { name: 'Non-Conforming', value: totalFalseCount },
-  ];
+  const { data: summary, isPending, error } = useConformitySummary();
+  const data = STATUS_NAMES.map((status) => ({
+    name: STATUSES[status].label,
+    value: summary?.[status] ?? 0,
+  }));
+  const total = summary?.total ?? 0;
 
   type TooltipFormatter = NonNullable<TooltipProps<ValueType, NameType>['formatter']>;
 
@@ -91,27 +64,21 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
       <TableContainer component={Paper}>
         <Table size="small">
           <TableBody>
-            {trueError || falseError ? (
+            {error ? (
               <TableRow>
                 <TableCell colSpan={2} align="center">
                   <Typography color="error">Failed to load conformity data</Typography>
                 </TableCell>
               </TableRow>
             ) : (
-              <>
-                <TableRow>
-                  <TableCell align="left">Conforming</TableCell>
+              data.map(({ name, value }) => (
+                <TableRow key={name}>
+                  <TableCell align="left">{name}</TableCell>
                   <TableCell align="right">
-                    {isLoadingTrue ? <CircularProgress size={20} /> : totalTrueCount}
+                    {isPending ? <CircularProgress size={20} /> : value}
                   </TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell align="left">Non-Conforming</TableCell>
-                  <TableCell align="right">
-                    {isLoadingFalse ? <CircularProgress size={20} /> : totalFalseCount}
-                  </TableCell>
-                </TableRow>
-              </>
+              ))
             )}
           </TableBody>
         </Table>

@@ -1,13 +1,15 @@
 package conformity
 
 import (
+	"sync/atomic"
+
 	get "github.com/PaulChristophel/agartha/server/api/v1/conformity/get"
 	post "github.com/PaulChristophel/agartha/server/api/v1/conformity/post"
 	"github.com/gin-gonic/gin"
 )
 
 var (
-	isRefreshing bool = false
+	isRefreshing atomic.Bool
 )
 
 func AddRoutes(rg *gin.RouterGroup) {
@@ -19,5 +21,6 @@ func AddRoutes(rg *gin.RouterGroup) {
 	grp.GET("/", get.GetConformities)
 	grp.POST("/refresh", post.Refresh)
 	grp.GET("/refresh", get.Refresh)
+	grp.GET("/summary", get.GetSummary)
 	grp.GET("/:id", get.GetConformity)
 }

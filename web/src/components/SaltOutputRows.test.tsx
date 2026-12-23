@@ -64,6 +64,7 @@ describe('expandable rows', () => {
           changed_count: 0,
           unchanged_count: 1,
           success: true,
+          status: 'conforming',
         }}
       />
     );

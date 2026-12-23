@@ -55,7 +55,7 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	_, err = verificationDB.Exec(`INSERT INTO user_settings (user_id, token) VALUES (1, 'old hash'), (2, '')`)
 	require.NoError(t, err)
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 4)
+	requireMigrationVersion(t, migrator, 6)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
@@ -64,6 +64,16 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	var kept int
 	require.NoError(t, verificationDB.QueryRow(`SELECT count(*) FROM user_settings WHERE token <> ''`).Scan(&kept))
 	require.Zero(t, kept, "hashes of old Salt passwords remain")
+
+	require.NoError(t, migrator.Steps(-1))
+	requireMigrationVersion(t, migrator, 5)
+	_, err = verificationDB.Exec(`SELECT status FROM mat_conformity`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrator.Steps(-1))
+	requireMigrationVersion(t, migrator, 4)
+	_, err = verificationDB.Exec(`SELECT success FROM mat_conformity`)
+	require.NoError(t, err)
 
 	require.NoError(t, migrator.Steps(-1))
 	requireMigrationVersion(t, migrator, 3)
@@ -76,8 +86,8 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	requireMigrationVersion(t, migrator, 1)
 	requireLegacyViewAfterDown(t, verificationDB)
 
-	require.NoError(t, migrator.Steps(3))
-	requireMigrationVersion(t, migrator, 4)
+	require.NoError(t, migrator.Steps(5))
+	requireMigrationVersion(t, migrator, 6)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 }
@@ -116,7 +126,7 @@ func TestSQLMigrationsInApplicationSchema(t *testing.T) {
 	})
 
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 4)
+	requireMigrationVersion(t, migrator, 6)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
 	requireConformityUsesCacheWithoutKeyTable(t, verificationDB)
 	requireConformityUsesAcceptedDatabaseKeys(t, verificationDB)
@@ -450,22 +460,21 @@ func requireLatestHighstateIgnoresRunningCollision(t *testing.T, database *sql.D
 func requireConformityUsesCacheWithoutKeyTable(t *testing.T, database *sql.DB) {
 	t.Helper()
 
-	rows, err := database.Query(`SELECT id FROM mat_conformity ORDER BY id`)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, rows.Close()) }()
-
-	var ids []string
-	for rows.Next() {
-		var id string
-		require.NoError(t, rows.Scan(&id))
-		ids = append(ids, id)
-	}
-	require.NoError(t, rows.Err())
-	require.Equal(t, []string{"modern-one", "suffix-one"}, ids)
+	// suffix-one is cached as suffix-one:base, which must not be listed as another minion.
+	requireConformity(t, database, []string{
+		"legacy-one no_highstate false 0 0 0 0",
+		"modern-one conforming true 1 0 0 1",
+		"preferred-one no_highstate false 0 0 0 0",
+		"suffix-one conforming true 1 0 1 0",
+	})
 }
 
 func requireConformityUsesAcceptedDatabaseKeys(t *testing.T, database *sql.DB) {
 	t.Helper()
+
+	const refreshedAt = `SELECT max(refreshed_at) FROM mat_conformity`
+	var before, after time.Time
+	require.NoError(t, database.QueryRow(refreshedAt).Scan(&before))
 
 	_, err := database.Exec(`
 		CREATE TABLE salt_keys (
@@ -476,23 +485,51 @@ func requireConformityUsesAcceptedDatabaseKeys(t *testing.T, database *sql.DB) {
 		INSERT INTO salt_keys (bank, psql_key, data) VALUES
 			('pki/master/keys', 'modern-one', '{"state":"accepted"}'),
 			('pki/master/keys', 'suffix-one', '{"state":"pending"}'),
+			('pki/master/keys', 'broken-one', '{"state":"accepted"}'),
+			('pki/master/keys', 'text-one', '{"state":"accepted"}'),
+			('pki/master/keys', 'never-one', '{"state":"accepted"}'),
 			('pki/master/keys', 'uncached-one', '{"state":"accepted"}');
-		REFRESH MATERIALIZED VIEW mat_conformity;
+		INSERT INTO salt_returns (fun, jid, return, full_ret, id, success, alter_time) VALUES
+			('state.highstate', '20260704080000000000', '{"test_|-a_|-a_|-nop":{"result":true,"changes":{}}}',
+				'{"fun_args":[]}', 'broken-one', 'true', '2026-07-04 08:00:00+00'),
+			('state.highstate', '20260704090000000000', '["Rendering SLS \"base:web\" failed"]',
+				'{"fun_args":[],"retcode":1}', 'broken-one', 'false', '2026-07-04 09:00:00+00'),
+			('state.highstate', '20260704100000000000', '"The minion function caused an exception"',
+				'{"fun_args":[],"retcode":1}', 'text-one', 'false', '2026-07-04 10:00:00+00');
+		REFRESH MATERIALIZED VIEW CONCURRENTLY mat_conformity;
 	`)
 	require.NoError(t, err)
+	require.NoError(t, database.QueryRow(refreshedAt).Scan(&after))
+	require.True(t, after.After(before), "the refresh must update its time")
 
-	rows, err := database.Query(`SELECT id FROM mat_conformity ORDER BY id`)
+	requireConformity(t, database, []string{
+		"broken-one failed_to_run false 0 0 0 0",
+		"modern-one conforming true 1 0 0 1",
+		"never-one no_highstate false 0 0 0 0",
+		"text-one failed_to_run false 0 0 0 0",
+		"uncached-one non_conforming false 0 1 0 0",
+	})
+}
+
+func requireConformity(t *testing.T, database *sql.DB, expected []string) {
+	t.Helper()
+
+	rows, err := database.Query(`
+		SELECT concat_ws(' ', id, status, success::text, true_count, false_count, changed_count, unchanged_count)
+		FROM mat_conformity
+		ORDER BY id
+	`)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 
-	var ids []string
+	var actual []string
 	for rows.Next() {
-		var id string
-		require.NoError(t, rows.Scan(&id))
-		ids = append(ids, id)
+		var row string
+		require.NoError(t, rows.Scan(&row))
+		actual = append(actual, row)
 	}
 	require.NoError(t, rows.Err())
-	require.Equal(t, []string{"modern-one", "uncached-one"}, ids)
+	require.Equal(t, expected, actual)
 }
 
 func requireLegacyViewAfterDown(t *testing.T, database *sql.DB) {
