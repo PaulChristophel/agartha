@@ -12,7 +12,11 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { useInventories, withInventoryName } from 'src/hooks/inventories/useInventories.ts';
+
 import { usePreferences } from 'src/api/preferences.ts';
+
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
@@ -21,6 +25,8 @@ import { formPath, readForm, writeForm, type FormState } from './form.ts';
 import {
   hasTarget,
   parsePillar,
+  isTestValue,
+  supportsTest,
   CLIENT_TYPES,
   type Schedule,
   supportsAsync,
@@ -67,6 +73,8 @@ const FormattedView: React.FC<{
     cron: '0 * * * *',
   });
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const { data: inventories = [] } = useInventories();
 
   // Browsers limit how often the history may be rewritten, so wait for a pause in typing.
   useEffect(() => {
@@ -90,40 +98,44 @@ const FormattedView: React.FC<{
     (!targeted || form.tgt.trim() !== '') &&
     (!scheduling || scheduleReady);
 
-  const submit = (action: 'run' | 'test' | 'save') => {
-    try {
-      const kwargs = parseFormKwargs(form.kwargs);
-      if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
+  const testable = supportsTest(form);
+  // Someone may still write test=… themselves, which then counts.
+  const written = /(?:^|,)\s*test\s*=([^,]*)/.exec(form.kwargs);
+  const testing = testable && (written ? isTestValue(written[1]) : form.test);
 
-      let command: RunCommand = {
-        client: form.client,
-        async: form.async && supportsAsync(form.client),
-        batch: supportsBatch(form.client) ? form.batch : '',
-        timeout: targeted ? form.timeout : '',
-        tgt: targeted ? form.tgt.trim() : '',
-        tgtType: form.tgtType,
-        fun: form.fun.trim(),
-        args: parseFormArgs(form.args),
-        kwargs,
-      };
-      if (scheduling) command = scheduleCommand(command, schedule);
-      if (action === 'test') command.kwargs.test = true;
+  const readCommand = (): RunCommand => {
+    const kwargs = parseFormKwargs(form.kwargs);
+    if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
+    if (testing) kwargs.test = true;
+    else if (testable && written) kwargs.test = false;
+    return {
+      client: form.client,
+      async: form.async && supportsAsync(form.client),
+      batch: supportsBatch(form.client) ? form.batch : '',
+      timeout: targeted ? form.timeout : '',
+      tgt: targeted ? form.tgt.trim() : '',
+      tgtType: form.tgtType,
+      fun: form.fun.trim(),
+      args: parseFormArgs(form.args),
+      kwargs,
+    };
+  };
+
+  const submit = (action: 'run' | 'save') => {
+    setConfirming(false);
+    try {
+      const command = readCommand();
       setError(null);
       if (action === 'save') onSave(command);
-      else if (scheduling) onRun(command);
-      else {
-        const others = form.kwargs.split(',').filter((pair) => pair && !/^\s*test\s*=/.test(pair));
-        onRun(
-          command,
-          formPath(
-            action === 'test' ? { ...form, kwargs: [...others, 'test=True'].join(',') } : form
-          )
-        );
-      }
+      else if (scheduling) onRun(scheduleCommand(command, schedule));
+      else onRun(command, formPath(form));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }
   };
+
+  const verb = scheduling ? 'Schedule' : 'Run';
+  const shownTarget = withInventoryName(form, inventories).tgt.trim();
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -291,30 +303,59 @@ const FormattedView: React.FC<{
         </Grid>
       )}
 
+      {testable && (
+        <Tooltip
+          describeChild
+          title={
+            written ? 'The keyword arguments set this. Remove test= there to change it here.' : ''
+          }
+        >
+          <FormControlLabel
+            sx={{ alignSelf: 'flex-start' }}
+            disabled={written !== null}
+            control={
+              <Checkbox
+                checked={testing}
+                onChange={(event) => update({ test: event.target.checked })}
+              />
+            }
+            label="Test only: show what would change without changing it"
+          />
+        </Tooltip>
+      )}
+
       {error && <Alert severity="error">{error}</Alert>}
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
         {!scheduling && (
           <Button disabled={!ready || pillar?.error} onClick={() => submit('save')}>
-            Save job
+            {testing ? 'Save test as job' : 'Save job'}
           </Button>
         )}
         <Button
           variant="contained"
-          color="warning"
+          color={testing ? 'warning' : 'primary'}
           disabled={!ready || pillar?.error}
-          onClick={() => submit('test')}
+          onClick={() => (testable && !testing ? setConfirming(true) : submit('run'))}
         >
-          Test
-        </Button>
-        <Button
-          variant="contained"
-          disabled={!ready || pillar?.error}
-          onClick={() => submit('run')}
-        >
-          {scheduling ? 'Schedule' : 'Run'}
+          {testing ? (scheduling ? 'Schedule test' : 'Test') : verb}
         </Button>
       </Box>
+
+      {confirming && (
+        <ConfirmDialog
+          title={`${verb} ${form.fun.trim()}?`}
+          action={verb}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => submit('run')}
+        >
+          <Typography sx={{ overflowWrap: 'anywhere' }}>
+            {targeted
+              ? `This changes the minions that match ${form.tgtType} “${shownTarget}”.`
+              : 'This runs on the Salt master and changes the minions that the orchestration names.'}
+          </Typography>
+        </ConfirmDialog>
+      )}
     </Box>
   );
 };

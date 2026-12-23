@@ -65,6 +65,23 @@ function combinedArguments(functions: string[], { args, kwargs }: RunCommand): u
 }
 
 /**
+ * The functions that only show what they would change when they get test=True. Others ignore it or
+ * refuse it: cmd.run, and even state.low and state.template, would run for real.
+ */
+const TESTABLE: Partial<Record<ClientType, RegExp>> = {
+  local: /^state\.(apply|highstate|sls|sls_id|single|high|top|pkg|orchestrate)$/,
+  ssh: /^state\.(apply|highstate|sls|sls_id|single|top)$/,
+  runner: /^state\.(orchestrate|orch|sls|orchestrate_single|orchestrate_high)$/,
+};
+
+export const supportsTest = ({ client, fun }: Pick<RunCommand, 'client' | 'fun'>) =>
+  TESTABLE[client]?.test(fun.trim()) ?? false;
+
+/** Reads test=… as Salt's command line does. Salt takes any text for true, even "False". */
+export const isTestValue = (value: unknown) =>
+  !/^(false|no|off|n|0|none|null)?$/i.test(String(value ?? '').trim());
+
+/**
  * Salt's default of 5 seconds can make a batch give up on slow minions and leave their results out.
  */
 export const BATCH_TIMEOUT = '30';

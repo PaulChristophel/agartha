@@ -10,7 +10,7 @@ Agartha runs commands, Salt states and Ansible playbooks on your machines, and k
 
 The answer appears on the same page. If you know Salt's command line, use the **CLI** tab instead: `salt 'web*' state.apply` works as you are used to.
 
-**Test** runs a state without changing anything, and shows what it would change. Use it before you apply states for real.
+For states, **Test only** is checked at first: Salt then shows what would change, without changing it. Uncheck it to apply the states for real. Other functions, such as `cmd.run`, can’t be tested and always run for real.
 
 ## Run a playbook
 
