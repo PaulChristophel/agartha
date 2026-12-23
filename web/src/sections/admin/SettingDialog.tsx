@@ -23,7 +23,7 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
-const SWITCHES = ['alerts.conformity', 'alerts.new_keys'];
+const SWITCHES = ['alerts.conformity', 'alerts.failures', 'alerts.new_keys'];
 
 const NUMBERS = [
   'alerts.quiet_days',
@@ -41,6 +41,8 @@ const HELP: Record<string, string> = {
   'alerts.quiet_days':
     'Alert about accepted minions that returned nothing for this many days, up to 90. 0 turns it off.',
   'alerts.conformity': 'Alert about minions that no longer conform with their highstate.',
+  'alerts.failures':
+    'Tell the channel in alerts.channel about functions that fail at least 10 times in a day and far more often than in the two weeks before.',
   'alerts.new_keys':
     'Alert about keys that wait to be accepted. This needs Salt to keep its keys in the database.',
   'api_tokens.max_days':

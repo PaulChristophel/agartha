@@ -21,7 +21,7 @@ type SettingInput struct {
 	// Value is a number for api_tokens.max_days, api_tokens.default_days,
 	// auth.max_failed_sign_ins, conformity.refresh_hours, alerts.quiet_days,
 	// cleanup.jobs_days and cleanup.events_days, true or false for
-	// alerts.conformity and alerts.new_keys, a list of channels for notifications.channels, and text for the
+	// alerts.conformity, alerts.failures and alerts.new_keys, a list of channels for notifications.channels, and text for the
 	// others. A channel without a url keeps the address of the channel with the same name and type.
 	Value json.RawMessage `json:"value" swaggertype:"object"`
 }
@@ -36,7 +36,7 @@ type ChannelInput struct {
 
 var numbers = map[string]bool{"api_tokens.max_days": true, "api_tokens.default_days": true, "auth.max_failed_sign_ins": true, "conformity.refresh_hours": true, "alerts.quiet_days": true, "cleanup.jobs_days": true, "cleanup.events_days": true}
 
-var switches = map[string]bool{"alerts.conformity": true, "alerts.new_keys": true}
+var switches = map[string]bool{"alerts.conformity": true, "alerts.failures": true, "alerts.new_keys": true}
 
 // changeSetting stores a value that wins over the default.
 //

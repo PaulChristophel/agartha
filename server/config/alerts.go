@@ -8,7 +8,7 @@ import (
 
 const maxQuietDays = 90
 
-// AlertOptions set which problems with minions Agartha tells about by itself.
+// AlertOptions set which problems Agartha tells about by itself.
 type AlertOptions struct {
 	// Channel is the name of a notification channel. Without one there are no alerts.
 	Channel string `mapstructure:"channel" yaml:"channel"`
@@ -18,6 +18,8 @@ type AlertOptions struct {
 	Conformity bool `mapstructure:"conformity" yaml:"conformity"`
 	// NewKeys tells about keys that wait to be accepted.
 	NewKeys bool `mapstructure:"new_keys" yaml:"new_keys"`
+	// Failures tells about functions that fail far more often than in the two weeks before.
+	Failures bool `mapstructure:"failures" yaml:"failures"`
 }
 
 func (o AlertOptions) validate(channels []NotificationChannel) error {

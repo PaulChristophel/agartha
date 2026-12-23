@@ -21,6 +21,7 @@ import (
 var editable = []string{
 	"alerts.channel",
 	"alerts.conformity",
+	"alerts.failures",
 	"alerts.new_keys",
 	"alerts.quiet_days",
 	"api_tokens.default_days",
