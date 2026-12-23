@@ -4,6 +4,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
 import useListFilters from 'src/hooks/useListFilters.ts';
+import useJobCounts from 'src/hooks/jid/useJobCounts.ts';
 import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
@@ -19,6 +20,7 @@ const COLUMNS: Column[] = [
   { label: 'Function' },
   { label: 'Target' },
   { label: 'User' },
+  { label: 'Results' },
   { label: 'Job recorded', sort: 'alter_time' },
 ];
 
@@ -47,6 +49,8 @@ const JobsView: React.FC = () => {
     limit,
     { keepPrevious: true }
   );
+
+  const counts = useJobCounts(jids.map((job) => job.jid));
 
   return (
     <Box>
@@ -88,7 +92,7 @@ const JobsView: React.FC = () => {
         onChange={set}
       >
         {jids.map((row) => (
-          <Row key={row.jid} row={row} />
+          <Row key={row.jid} row={row} counts={counts?.[row.jid]} />
         ))}
       </PagedTable>
     </Box>

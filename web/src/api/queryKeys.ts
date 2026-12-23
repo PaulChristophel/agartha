@@ -38,6 +38,7 @@ export const queryKeys = {
     detail: (id: string) => ['jids', id] as const,
   },
   jobs: {
+    counts: (jids: string[]) => ['job-counts', jids] as const,
     detail: (id: string) => ['job-details', id] as const,
     running: (id: string) => ['job-details', id, 'running'] as const,
     masterRun: (id: string) => ['job-details', id, 'master-run'] as const,
