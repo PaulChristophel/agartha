@@ -21,6 +21,21 @@ describe('commandFromLoad', () => {
     });
   });
 
+  it('keeps the arguments of each function that ran in one command', () => {
+    const arg = [['gtad', { __kwarg__: true, test: true }], ['uptime']];
+    expect(commandFromLoad({ fun: ['state.sls', 'cmd.run'], tgt: '*', arg })).toMatchObject({
+      fun: 'state.sls,cmd.run',
+      args: arg,
+      kwargs: {},
+    });
+    expect(commandFromLoad({ fun: ['state.sls'], tgt: '*', arg: [arg[0]] })).toMatchObject({
+      fun: 'state.sls',
+      args: ['gtad'],
+      kwargs: { test: true },
+    });
+    expect(commandFromLoad({ fun: ['state.sls', 'cmd.run'], tgt: '*', arg: ['gtad'] })).toBeNull();
+  });
+
   it.each([
     ['runners', { fun: 'runner.jobs.list_jobs', tgt: 'master', arg: [] }],
     ['missing targets', { fun: 'test.ping' }],

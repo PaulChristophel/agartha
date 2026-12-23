@@ -149,6 +149,13 @@ describe('failedMinions', () => {
       ])
     ).toEqual(['bad', 'broken', 'gone']);
   });
+  it('looks at each function that ran in one command', () => {
+    const answer = {
+      good: { 'test.ping': true, 'cmd.run': 'hi' },
+      bad: { 'test.ping': true, 'nope.ping': "'nope.ping' is not available." },
+    };
+    expect(failedMinions({ ...command, fun: 'test.ping,cmd.run' }, [answer])).toEqual(['bad']);
+  });
   it('knows nothing about jobs that only started', () => {
     expect(failedMinions({ ...stateRun, async: true }, [{ jid: '1', minions: ['a'] }])).toEqual([]);
   });
