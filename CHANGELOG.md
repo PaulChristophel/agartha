@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.64.0](https://github.com/PaulChristophel/agartha/compare/v0.63.0...v0.64.0) (2026-12-23)
+
+
+### Features
+
+* keep pillar from API tokens unless allowed ([a615b96](https://github.com/PaulChristophel/agartha/commit/a615b96f1ee60886790a7c185c2e393a5a668d06))
+* keep pillar from API tokens unless allowed ([bcd63ed](https://github.com/PaulChristophel/agartha/commit/bcd63ed9a7883e06ca0e525136e6c9a42fcba72d))
+* list all minions where a state fails ([17ffb25](https://github.com/PaulChristophel/agartha/commit/17ffb253a31064a049830e5974d4146813825a12))
+* list all minions where a state fails ([8416212](https://github.com/PaulChristophel/agartha/commit/8416212288b11016baec8b6a1fc784de96857f78))
+* run a single failed state again ([e207004](https://github.com/PaulChristophel/agartha/commit/e207004b5f825e4bc99468b1d98bb7f92d36d8b2))
+* run a single failed state again ([dbc8ac3](https://github.com/PaulChristophel/agartha/commit/dbc8ac3af0bd5818558162b9c2e4139632f76cfe))
+
 ## [0.63.0](https://github.com/PaulChristophel/agartha/compare/v0.62.0...v0.63.0) (2026-12-23)
 
 
