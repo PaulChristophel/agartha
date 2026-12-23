@@ -23,6 +23,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { isApiError } from 'src/api/client.ts';
 
 import { STATUSES } from '../conformity/status.ts';
+import { statesOf, statusOf } from '../conformityDetails/states.ts';
 
 const EVER = '1970-01-01T00:00:00Z';
 
@@ -71,7 +72,8 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
     setTabValue(newValue);
   };
 
-  const highstate = useHighState(minion, false, false);
+  // Loads the same as the HighState tab, so that they share one request.
+  const highstate = useHighState(minion, true, true);
   // Without a start, the API only looks at the last 7 days.
   const { returns, isLoading, error } = useReturnPaginated({ minion, since: EVER }, 1, 1);
 
@@ -108,7 +110,7 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
     if (highstate.isLoading) return <CircularProgress size={20} />;
     if (highstate.error && !noHighstate) return 'Unknown';
     const { label, color } =
-      STATUSES[noHighstate ? 'no_highstate' : highstate.success ? 'conforming' : 'non_conforming'];
+      STATUSES[noHighstate ? 'no_highstate' : statusOf(statesOf(highstate.returnData))];
     return <Chip variant="outlined" label={label} color={color} />;
   };
 
@@ -174,7 +176,7 @@ const CommonDetails: React.FC<CommonDetailsProps> = ({ minion, grainData }) => {
         Common Details
       </Typography>
       <Paper sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Tabs value={tabValue} onChange={handleTabChange}>
+        <Tabs variant="scrollable" value={tabValue} onChange={handleTabChange}>
           {tabs.map((tab) => (
             <Tab label={tab.label} key={tab.key} />
           ))}

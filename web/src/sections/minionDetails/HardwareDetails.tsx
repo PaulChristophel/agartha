@@ -11,6 +11,8 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import formatMegabytes from 'src/utils/formatMegabytes.ts';
+
 interface GPU {
   model: string;
   vendor: string;
@@ -21,6 +23,7 @@ interface GrainData {
   gpus?: GPU[];
   num_cpus?: number;
   num_gpus?: number;
+  /** In MB, like swap_total. */
   mem_total?: number;
   swap_total?: number;
   host?: string;
@@ -44,8 +47,8 @@ const HardwareDetails: React.FC<HardwareDetailsProps> = ({ grainData }) => {
     ['CPUs', grainData.num_cpus ?? 'N/A'],
     ...((grainData.gpus ?? []).map((gpu, index) => [`GPU ${index + 1} Model`, gpu.model]) ?? []),
     ['GPUs', grainData.num_gpus ?? 'N/A'],
-    ['Memory', grainData.mem_total ?? 'N/A'],
-    ['Swap', grainData.swap_total ?? 'N/A'],
+    ['Memory', formatMegabytes(grainData.mem_total)],
+    ['Swap', formatMegabytes(grainData.swap_total)],
   ];
 
   return (

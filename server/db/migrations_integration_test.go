@@ -354,6 +354,15 @@ func insertSaltReturnFixtures(t *testing.T, database *sql.DB) {
 			success:    "false",
 			alterTime:  time.Date(2026, time.July, 4, 7, 0, 0, 0, time.UTC),
 		},
+		{
+			// A preview, which must not replace the highstate before it.
+			jid:        "20260704080000000000",
+			returnData: `{"test_|-cached_|-cached_|-succeed_with_changes":{"result":null,"changes":{"old":"before","new":"after"}}}`,
+			fullRet:    `{"fun_args":[{"test":true}],"retcode":0}`,
+			id:         "modern-one",
+			success:    "true",
+			alterTime:  time.Date(2026, time.July, 4, 8, 0, 0, 0, time.UTC),
+		},
 	}
 
 	for _, fixture := range fixtures {

@@ -1,7 +1,9 @@
-import React from 'react';
 import { useParams } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
 
 import Alert from '@mui/material/Alert';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useHighState from 'src/hooks/highState/useHighState.ts';
@@ -13,18 +15,17 @@ import { isApiError } from 'src/api/client.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
-interface ConformityDetailsPageParams extends Record<string, string | undefined> {
-  id: string;
-}
+import { statesOf } from '../conformityDetails/states.ts';
+import StateList from '../conformityDetails/StateList.tsx';
+import useFilterParam from '../conformityDetails/useFilterParam.ts';
 
-const ConformityDetailsPage: React.FC = () => {
-  const { id } = useParams<ConformityDetailsPageParams>();
-
-  const { fullRet, isLoading, error } = useHighState(id || '', false, true);
-
-  if (!id) {
-    return <div>Error: ID is required</div>;
-  }
+/** The states of the minion's last highstate, and everything that it returned. */
+const ConformityDetailsView: React.FC = () => {
+  const { id = '' } = useParams();
+  const [filter, setFilter] = useFilterParam();
+  const [showsOutput, setShowsOutput] = useState(false);
+  const { returnData, fullRet, isLoading, error } = useHighState(id, true, true);
+  const states = useMemo(() => statesOf(returnData), [returnData]);
 
   if (isLoading) {
     return <CircularProgress color="success" />;
@@ -38,7 +39,27 @@ const ConformityDetailsPage: React.FC = () => {
     return <Alert severity="error">{errorMessage(error)}</Alert>;
   }
 
-  return <SaltOutput output={formatPayload(fullRet)} data={fullRet} />;
+  const failedToRun = states.length === 0;
+
+  return (
+    <Stack spacing={2}>
+      {!failedToRun && (
+        <Button
+          size="small"
+          onClick={() => setShowsOutput(!showsOutput)}
+          sx={{ alignSelf: 'flex-end' }}
+        >
+          {showsOutput ? 'Show states' : 'Show full output'}
+        </Button>
+      )}
+      {(failedToRun || !showsOutput) && (
+        <StateList states={states} filter={filter} onFilter={setFilter} />
+      )}
+      {(failedToRun || showsOutput) && (
+        <SaltOutput output={formatPayload(fullRet)} data={fullRet} />
+      )}
+    </Stack>
+  );
 };
 
-export default ConformityDetailsPage;
+export default ConformityDetailsView;
