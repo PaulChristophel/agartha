@@ -10,6 +10,7 @@ import TableCell from '@mui/material/TableCell';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import DeleteIcon from '@mui/icons-material/Delete';
+import CompareIcon from '@mui/icons-material/Compare';
 import PlayArrow from '@mui/icons-material/PlayArrow';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
@@ -26,6 +27,7 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
+import { comparePath } from '../compareMinions/comparePath.ts';
 
 interface MinionsTableProps {
   minions: Minion[];
@@ -203,6 +205,19 @@ const MinionsTable: React.FC<MinionsTableProps> = ({ minions, listID, onChange, 
                     disabled={nothingSelected || refreshing}
                   >
                     <RefreshIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Compare two minions">
+                <span>
+                  <IconButton
+                    aria-label="compare"
+                    onClick={() =>
+                      navigate(comparePath(selectedRows[0].minion_id, selectedRows[1].minion_id))
+                    }
+                    disabled={selectedRows.length !== 2}
+                  >
+                    <CompareIcon />
                   </IconButton>
                 </span>
               </Tooltip>

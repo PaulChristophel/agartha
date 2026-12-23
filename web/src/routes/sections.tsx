@@ -6,6 +6,7 @@ import DashboardLayout from 'src/layouts/dashboard';
 export const IndexPage = lazy(() => import('src/pages/app'));
 export const MinionsPage = lazy(() => import('src/pages/minions'));
 export const MinionDetailsPage = lazy(() => import('src/pages/minionDetails'));
+export const CompareMinionsPage = lazy(() => import('src/pages/compareMinions'));
 export const JobsPage = lazy(() => import('src/pages/jobs'));
 export const JobDetailsPage = lazy(() => import('src/pages/jobDetails'));
 export const EventsPage = lazy(() => import('src/pages/events'));
@@ -51,6 +52,7 @@ export default function Router() {
         { path: 'conformity/:id', element: <ConformityDetailsPage /> },
         { path: 'minions', element: <MinionsPage /> },
         { path: 'minion/:id', element: <MinionDetailsPage /> },
+        { path: 'compare-minions', element: <CompareMinionsPage /> },
         { path: 'jobs', element: <JobsPage /> },
         { path: 'job/:jid', element: <JobDetailsPage /> },
         { path: 'events', element: <EventsPage /> },
