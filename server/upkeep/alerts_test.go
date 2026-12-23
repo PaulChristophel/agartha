@@ -17,6 +17,10 @@ func TestDescribeAlerts(t *testing.T) {
 	require.Equal(t, []string{"db1, web1"}, two.Lines)
 
 	require.Equal(t, "The key of web1 waits to be accepted", describe(alertKey, []string{"web1"}, 1, 0).Title)
+	failure := describe(alertFailures, []string{"runner.state.orch"}, 2, 0)
+	require.Equal(t, "runner.state.orch fails far more often than usual", failure.Title)
+	require.Equal(t, "/functions?fun=runner.state.orch", failure.Path)
+	require.Equal(t, []string{"In all, this affects 2 functions now."}, failure.Lines)
 	many := make([]string, maxNamed+1)
 	require.Contains(t, describe(alertKey, many, len(many), 0).Lines[0], "…")
 }

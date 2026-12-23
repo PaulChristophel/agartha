@@ -3,6 +3,7 @@ package upkeep
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ const (
 	alertQuiet      = "quiet"
 	alertConformity = "conformity"
 	alertKey        = "key"
+	alertFailures   = "failures"
 )
 
 const (
@@ -58,6 +60,15 @@ func (s *Service) tellProblems(ctx context.Context) error {
 			}
 			if err != nil {
 				return fmt.Errorf("waiting keys: %w", err)
+			}
+		}
+		if options.Failures {
+			functions, err := failing(tx, time.Now())
+			if err == nil {
+				err = s.tell(ctx, tx, options, alertFailures, functions)
+			}
+			if err != nil {
+				return fmt.Errorf("failures: %w", err)
 			}
 		}
 		if options.QuietDays > 0 && time.Since(s.quietChecked) >= quietEvery {
@@ -144,7 +155,11 @@ func difference(a, b []string) []string {
 }
 
 func describe(kind string, fresh []string, total, quietDays int) notify.Message {
-	count, one := fmt.Sprintf("%d minions", len(fresh)), len(fresh) == 1
+	things := "minions"
+	if kind == alertFailures {
+		things = "functions"
+	}
+	count, one := fmt.Sprintf("%d %s", len(fresh), things), len(fresh) == 1
 	if one {
 		count = fresh[0]
 	}
@@ -168,6 +183,12 @@ func describe(kind string, fresh []string, total, quietDays int) notify.Message 
 	case alertKey:
 		message.Title = choose("The key of "+count+" waits", "The keys of "+count+" wait") + " to be accepted"
 		message.Path = "/keys"
+	case alertFailures:
+		message.Title = count + choose(" fails", " fail") + " far more often than usual"
+		message.Path = "/functions"
+		if one {
+			message.Path += "?" + url.Values{"fun": fresh}.Encode()
+		}
 	}
 	if !one {
 		names := strings.Join(fresh[:min(len(fresh), maxNamed)], ", ")
@@ -177,7 +198,7 @@ func describe(kind string, fresh []string, total, quietDays int) notify.Message 
 		message.Lines = append(message.Lines, names)
 	}
 	if total > len(fresh) {
-		message.Lines = append(message.Lines, fmt.Sprintf("In all, this affects %d minions now.", total))
+		message.Lines = append(message.Lines, fmt.Sprintf("In all, this affects %d %s now.", total, things))
 	}
 	return message
 }

@@ -161,7 +161,7 @@ notifications:
   #    type: webhook
   #    url: https://monitoring.example.com/hooks/REPLACE_WITH_SECRET
 
-# Tells about problems with minions, once for each new problem. It is off without a channel.
+# Tells about problems with minions and functions, once for each new problem. It is off without a channel.
 alerts:
   # The name of a channel from notifications.channels.
   channel: ""
@@ -172,6 +172,9 @@ alerts:
   conformity: true
   # Keys that wait to be accepted. This needs Salt to keep its keys in the salt_keys table.
   new_keys: true
+  # Functions, runners too, that fail at least 10 times in a day, and far more often than in the
+  # two weeks before. This starts once there are counts of a week.
+  failures: true
 
 # Deletes what Salt stored in the database once it is this many days old: 0, which deletes nothing,
 # or 7 to 3650. Salt can do the same with keep_jobs_seconds. What is deleted can't be restored.

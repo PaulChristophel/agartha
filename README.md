@@ -124,7 +124,7 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
-Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, and keys that wait to be accepted. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back.
+Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, keys that wait to be accepted, and functions that fail far more often than in the two weeks before. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back.
 
 The tables with Salt's jobs, returns and events grow all the time, unless Salt deletes old rows itself (`keep_jobs_seconds`). The Administration page shows their sizes under **Status**. Agartha can delete what is older than some days, with the settings in the `cleanup` section or on the same page. It is off by default. The latest highstate of each minion always stays, because conformity is about that one. The database user of Agartha needs the right to delete from these tables.
 

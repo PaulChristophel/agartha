@@ -124,7 +124,7 @@ func NewConfig() *Config {
 		},
 		APITokens:  APITokenOptions{MaxDays: 365, DefaultDays: 90},
 		Conformity: ConformityOptions{RefreshHours: 24},
-		Alerts:     AlertOptions{QuietDays: 3, Conformity: true, NewKeys: true},
+		Alerts:     AlertOptions{QuietDays: 3, Conformity: true, NewKeys: true, Failures: true},
 	}
 }
 
