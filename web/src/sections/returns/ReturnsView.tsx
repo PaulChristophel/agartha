@@ -91,6 +91,7 @@ const ReturnsView: React.FC = () => {
         onlyLastWeek={!get('since') && !get('jid')}
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
+        onSince={(since) => filters.setAll({ since, until: '' })}
       />
       <PagedTable
         label="Returns"

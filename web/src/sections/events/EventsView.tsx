@@ -71,6 +71,7 @@ const EventsView: React.FC = () => {
         onlyLastWeek={!get('since')}
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
+        onSince={(since) => filters.setAll({ since, until: '' })}
       />
       <PagedTable
         label="Events"

@@ -130,6 +130,17 @@ describe('the job, return and event lists', () => {
     await waitFor(() => expect(screen.queryByText(/last 7 days/)).not.toBeInTheDocument());
   });
 
+  it('offers common time ranges', async () => {
+    const router = show('/jobs?fun=state&until=2026-01-01T00:00&page=2');
+    await screen.findByText('state.apply');
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    const params = () => new URLSearchParams(router.state.location.search);
+    await waitFor(() => expect(params().get('since')).toMatch(/T00:00$/));
+    expect([...params().keys()]).toEqual(['fun', 'since']);
+    expect(screen.getByLabelText('From')).toHaveValue(params().get('since'));
+    expect(screen.queryByText(/last 7 days\./)).not.toBeInTheDocument();
+  });
+
   it('offers the first page when a page has nothing', async () => {
     mocks.get.mockRejectedValueOnce({ status: 404 });
     show('/jobs?page=9');

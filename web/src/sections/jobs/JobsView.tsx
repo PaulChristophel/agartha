@@ -77,6 +77,7 @@ const JobsView: React.FC = () => {
         onlyLastWeek={!get('since') && get('filter').length < SEARCHES_ALL}
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
+        onSince={(since) => filters.setAll({ since, until: '' })}
       />
       <PagedTable
         label="Jobs"
