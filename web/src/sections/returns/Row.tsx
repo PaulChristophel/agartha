@@ -20,6 +20,7 @@ import { functionLabel } from 'src/utils/saltFunctions.ts';
 import { formatMinion, isStateFunction } from 'src/utils/saltOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
+import FunctionCell from 'src/components/FunctionCell.tsx';
 
 interface RowProps {
   row: {
@@ -27,6 +28,7 @@ interface RowProps {
     id?: string;
     jid?: string;
     fun?: string;
+    arguments?: string;
     success?: boolean;
     load_return?: boolean;
     load_full_ret?: boolean;
@@ -55,7 +57,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
         <TableCell component="th" scope="row">
           <Link to={`/minion/${row.id}/`}>{row.id}</Link>
         </TableCell>
-        <TableCell>{functionLabel(row.fun ?? '')}</TableCell>
+        <FunctionCell fun={functionLabel(row.fun ?? '')} args={row.arguments} />
         <TableCell>
           <Chip
             variant="outlined"

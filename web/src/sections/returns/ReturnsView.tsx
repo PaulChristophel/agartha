@@ -47,6 +47,7 @@ const ReturnsView: React.FC = () => {
       success: parseSuccess(get('success')),
       load_return: false,
       load_full_ret: false,
+      load_arguments: true,
       since: get('since'),
       until: get('until'),
       order_by: orderBy,

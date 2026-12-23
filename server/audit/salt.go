@@ -21,7 +21,8 @@ const (
 	maxCommands    = 50
 	maxArguments   = 1000
 	maxJIDs        = 50
-	hidden         = "[hidden]"
+	// Hidden stands for a secret.
+	Hidden = "[hidden]"
 )
 
 const secretWords = `(?:passw|passphrase|chpass|secret|token|credential|api[_-]?key|private[_-]?key)`
@@ -191,33 +192,39 @@ func describeCommand(command map[string]any) model.AuditCommand {
 		return described
 	}
 	if secretName.MatchString(described.Function) {
-		described.Arguments = hidden
+		described.Arguments = Hidden
 		return described
 	}
-	described.Arguments = clean(text(hideSecrets(arguments)), maxArguments)
+	described.Arguments = clean(text(HideSecrets(arguments)), maxArguments)
 	return described
 }
 
-func hideSecrets(value any) any {
+// IsSecret tells whether a name is that of a secret, or of a function that takes one.
+func IsSecret(name string) bool {
+	return secretName.MatchString(name)
+}
+
+// HideSecrets replaces what looks like a secret in arguments, by its name.
+func HideSecrets(value any) any {
 	switch value := value.(type) {
 	case map[string]any:
 		safe := make(map[string]any, len(value))
 		for name, item := range value {
 			if secretName.MatchString(name) {
-				safe[name] = hidden
+				safe[name] = Hidden
 			} else {
-				safe[name] = hideSecrets(item)
+				safe[name] = HideSecrets(item)
 			}
 		}
 		return safe
 	case []any:
 		safe := make([]any, 0, min(len(value), maxArguments))
 		for _, item := range value[:min(len(value), maxArguments)] {
-			safe = append(safe, hideSecrets(item))
+			safe = append(safe, HideSecrets(item))
 		}
 		return safe
 	case string:
-		return secretText.ReplaceAllString(clean(value, maxArguments), "${1}"+hidden)
+		return secretText.ReplaceAllString(clean(value, maxArguments), "${1}"+Hidden)
 	default:
 		return value
 	}

@@ -21,8 +21,8 @@ func TestGetJIDsSummarizesLoads(t *testing.T) {
 			mock.ExpectQuery(`SELECT jid, .*load FROM "jids" WHERE jid IN \(\$1,\$2\)`).
 				WithArgs("2", "1").
 				WillReturnRows(sqlmock.NewRows([]string{"jid", "load"}).
-					AddRow("1", `{"tgt":"master","return":{"fun":"runner.state.orch","user":"bob"}}`).
-					AddRow("2", `{"fun":"test.ping","user":"ann","arg":["secret"],"tgt":["a","b","c","d"],"tgt_type":"list"}`))
+					AddRow("1", `{"tgt":"master","return":{"fun":"runner.state.orch","user":"bob","fun_args":["deploy"]}}`).
+					AddRow("2", `{"fun":"test.ping","user":"ann","arg":["web",{"__kwarg__":true,"password":"abc","test":true}],"tgt":["a","b","c","d"],"tgt_type":"list"}`))
 
 			response := serveJIDRequest("/jid?load_summary=true")
 
@@ -30,8 +30,8 @@ func TestGetJIDsSummarizesLoads(t *testing.T) {
 			require.JSONEq(t, `{
 				"paging":{"per_page":50,"num_pages":1,"count":2,"next":"","previous":""},
 				"results":[
-					{"jid":"2","alter_time":"2026-08-31T12:00:00Z","load":{"fun":"test.ping","user":"ann","tgt":["a","b","c"],"tgt_type":"list","tgt_count":4}},
-					{"jid":"1","alter_time":"2026-08-31T12:00:00Z","load":{"fun":"runner.state.orch","user":"bob","tgt":"master"}}
+					{"jid":"2","alter_time":"2026-08-31T12:00:00Z","load":{"fun":"test.ping","arguments":"web password=[hidden] test=True","user":"ann","tgt":["a","b","c"],"tgt_type":"list","tgt_count":4}},
+					{"jid":"1","alter_time":"2026-08-31T12:00:00Z","load":{"fun":"runner.state.orch","arguments":"deploy","user":"bob","tgt":"master"}}
 				]
 			}`, response.Body.String())
 			require.NoError(t, mock.ExpectationsWereMet())
