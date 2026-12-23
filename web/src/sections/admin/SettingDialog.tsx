@@ -22,7 +22,12 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
-const NUMBERS = ['api_tokens.max_days', 'api_tokens.default_days', 'auth.max_failed_sign_ins'];
+const NUMBERS = [
+  'api_tokens.max_days',
+  'api_tokens.default_days',
+  'auth.max_failed_sign_ins',
+  'conformity.refresh_hours',
+];
 
 const HELP: Record<string, string> = {
   'api_tokens.max_days':
@@ -31,6 +36,8 @@ const HELP: Record<string, string> = {
     'The lifetime that the page suggests for new tokens, in days. 0 suggests no end, if the maximum allows it.',
   'auth.max_failed_sign_ins':
     'How many wrong passwords are allowed before Agartha makes people wait. 0 turns the limit off.',
+  'conformity.refresh_hours':
+    'How old the conformity data may get before Agartha collects it again, in hours, up to 168. 0 leaves it to the button on the Conformity page.',
   'notifications.url': 'Agartha’s own address, for links in notifications.',
   'notifications.email.server': 'The mail server, with its port, such as smtp.example.org:587.',
   'notifications.email.from': 'The address that notifications come from.',

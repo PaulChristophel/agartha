@@ -20,6 +20,7 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/secretstores"
+	"github.com/PaulChristophel/agartha/server/upkeep"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -73,22 +74,23 @@ import (
 )
 
 var (
-	router           *gin.Engine
-	saltDBTables     config.SaltDBTables
-	options          config.HTTPOptions
-	ldapOptions      config.LDAPOptions
-	casOptions       config.CASOptions
-	oidcOptions      config.OIDCOptions
-	singleLogout     bool
-	saltOptions      config.SaltOptions
-	playbookOptions  config.PlaybookOptions
-	authMethods      []string
-	forwardOptions   config.ForwardOptions
-	credentialBox    *storedcredentials.Box
-	runService       *jobruns.Service
-	playbookSyncer   *playbooks.Syncer
-	inventorySyncer  *inventories.Syncer
-	log              *zap.Logger
+	router          *gin.Engine
+	saltDBTables    config.SaltDBTables
+	options         config.HTTPOptions
+	ldapOptions     config.LDAPOptions
+	casOptions      config.CASOptions
+	oidcOptions     config.OIDCOptions
+	singleLogout    bool
+	saltOptions     config.SaltOptions
+	playbookOptions config.PlaybookOptions
+	authMethods     []string
+	forwardOptions  config.ForwardOptions
+	credentialBox   *storedcredentials.Box
+	runService      *jobruns.Service
+	playbookSyncer  *playbooks.Syncer
+	inventorySyncer *inventories.Syncer
+	upkeepService   *upkeep.Service
+	log             *zap.Logger
 )
 
 // settingsInterval is how often each server looks for settings that superusers changed on
@@ -217,6 +219,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		var services sync.WaitGroup
 		services.Go(func() { playbookSyncer.Run(background) })
 		services.Go(func() { inventorySyncer.Run(background) })
+		services.Go(func() { upkeepService.Run(background) })
 		runService.Run(background)
 		services.Wait()
 	}()
@@ -335,6 +338,7 @@ func addServerRoutes(router *gin.Engine) {
 	transfer.AddRoutes(saltOperational, db.DB)
 	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
+	upkeepService = &upkeep.Service{Database: db.DB, Options: config.Current, Log: logger.GetLogger()}
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)

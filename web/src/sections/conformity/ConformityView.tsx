@@ -26,6 +26,7 @@ import AccessNote from 'src/components/AccessNote.tsx';
 import DataAge from './DataAge.tsx';
 import SummaryBar from './SummaryBar.tsx';
 import ConformityTable from './ConformityTable.tsx';
+import ConformityTrend from './ConformityTrend.tsx';
 import { STATUSES, STATUS_NAMES } from './status.ts';
 import ConformitySearch from './ConformitySearch.tsx';
 
@@ -205,6 +206,7 @@ const ConformityView: React.FC = () => {
           }
         />
       )}
+      <ConformityTrend />
       <ConformitySearch
         minionID={search}
         setMinionID={setSearch}
