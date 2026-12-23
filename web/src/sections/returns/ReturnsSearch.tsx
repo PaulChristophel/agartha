@@ -255,7 +255,6 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           sx={{ flex: '2 1 320px' }}
           onInputChange={(_event, newInputValue) => {
             setInputValue(newInputValue);
-            setAllFunKeys([]);
             setPage(1);
           }}
           onChange={handleFunChange}
