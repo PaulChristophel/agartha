@@ -223,6 +223,28 @@ func TestGetSaltReturnsFiltersByArguments(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestListSaltReturnFunsSearchesAllFunctions(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	where := `WHERE strpos\(lower\(fun\), lower\(\$1\)\) > 0 AND strpos\(lower\(fun\), lower\(\$2\)\) > 0 AND alter_time >= \$3`
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT\("fun"\)\) FROM "salt_returns" `+where).
+		WithArgs("state.sls", "cmd", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`SELECT DISTINCT "?fun"? FROM "salt_returns" `+where).
+		WithArgs("state.sls", "cmd", sqlmock.AnyArg(), 50).
+		WillReturnRows(sqlmock.NewRows([]string{"fun"}).AddRow("{state.sls,cmd.run}"))
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
+	router.GET("/fun", ListSaltReturnFuns)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/fun?like_includes="+url.QueryEscape("state.sls, cmd"), nil))
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"{state.sls,cmd.run}"`)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBuildReturnQueryClause(t *testing.T) {
 	tests := []struct {
 		name          string

@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/db"
@@ -29,6 +30,7 @@ import (
 //	@Failure		404	{object}	httputil.HTTPError404
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@router			/api/v1/salt_return/fun [get]
+//	@Param			like_includes	query	string	false	"Comma separated list of texts that the function has to contain, in any case"
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			per_page	query	int		false	"restrict to X results"
@@ -39,6 +41,7 @@ func ListSaltReturnFuns(c *gin.Context) {
 	log := logger.GetLogger()
 	var saltReturns []string
 
+	likeIncludes := c.Query("like_includes")
 	since := c.Query("since")
 	until := c.Query("until")
 
@@ -49,6 +52,7 @@ func ListSaltReturnFuns(c *gin.Context) {
 	}
 
 	log.Debug("Received request to get salt returns",
+		zap.String("like_includes", likeIncludes),
 		zap.String("since", since),
 		zap.String("until", until),
 		zap.Int("page", page),
@@ -59,6 +63,12 @@ func ListSaltReturnFuns(c *gin.Context) {
 
 	// Construct the base query with filters
 	filterQuery := db.Distinct(selection).Order("fun")
+
+	for text := range strings.SplitSeq(likeIncludes, ",") {
+		if text = strings.TrimSpace(text); text != "" {
+			filterQuery = filterQuery.Where("strpos(lower(fun), lower(?)) > 0", text)
+		}
+	}
 
 	if since != "" {
 		fromTime, err := time.Parse(time.RFC3339, since)
