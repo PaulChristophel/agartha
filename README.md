@@ -3,26 +3,42 @@
 
 # Agartha
 
-Agartha is a web interface for [salt](https://github.com/saltstack/salt). The primary goal of this project is to provide a user-friendly interface for managing and interacting with job, event, minion, and return data, and offer a convenient interface to run salt commands.
+Agartha is a web interface for [Salt](https://github.com/saltstack/salt). It shows jobs, returns, events, minions and keys, runs Salt commands and Ansible playbooks, and can take over the work of Ansible Tower or AWX, also for devices without a Salt minion.
 
 ## Features
 
-- Dynamic Filtering: Search data dynamically.
-- Detailed Job View: Expandable rows to view detailed job information, including job status, execution time, and result summary.
-- Pagination: Efficient pagination to navigate through data.
-- Minion Management: View and manage minions, including their status and assigned jobs.
-- Salt Command Execution: Execute salt commands directly from the interface with a user-friendly input form.
-- Authentication: Authenticate users through the configured local, LDAP, CAS, or OpenID Connect provider.
-- Responsive Design: Fully responsive design, ensuring usability on various devices and screen sizes.
+**Salt**
+
+- **Jobs, returns and events:** search and filter them, read their output and retry a job on the minions where it failed.
+- **Minions and keys:** grains, pillar, conformity with the highstate, and the keys of minions.
+- **Run commands:** a form for Salt's functions, runners and wheels.
+- **Dashboard:** a page of cards for [what needs attention](#dashboard), which each user can arrange.
+
+**Automation**
+
+- **Playbooks:** run Ansible playbooks on minions, from the Salt master or from a runner. Edit them in Agartha or [follow a Git repository](#following-a-git-repository).
+- **[Device lists](#devices-without-a-minion):** manage devices that can't run a Salt minion, over SSH. Lists can be typed in, imported, filled by Ansible's inventory plugins or chosen by a filter.
+- **Saved jobs:** keep commands and playbook runs, and ask for values with [surveys](#surveys).
+- **[Schedules and webhooks](#schedules-and-notifications):** start jobs at set times or after a push to Git, and send notifications by email, Teams, Slack or webhook.
+- **[Rollouts](#rollouts):** run jobs one after another or side by side, with conditions and approvals.
+- **[Credentials](#credentials):** SSH keys, logins, tokens and kinds of your own, never shown again once they are saved.
+
+**Access**
+
+- **[Authorization](#authorization):** Salt decides who may run and read what.
+- **[Teams](#teams):** share jobs, playbooks, inventories and credentials.
+- **Sign-in:** local accounts, LDAP, CAS or OpenID Connect, and [API tokens](#api-tokens) for scripts.
+- **[Administration](#administration):** users, settings and an audit log, which can be [forwarded](#forwarding-the-audit-log).
 
 ## Table of Contents
 
-- Installation
-- Usage
-- Authorization
-- Releases
-- Contributing
-- License
+- [Installation from source](#installation-from-source)
+- [Container images](#container-images)
+- [Usage](#usage)
+- [Authorization](#authorization)
+- [Releases](#releases)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Installation from source
 
