@@ -103,6 +103,7 @@ const MinionsView: React.FC = () => {
         onlyLastWeek={false}
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
+        onSince={(since) => filters.setAll({ since, until: '' })}
       />
       <MinionsTable
         minions={minions}
