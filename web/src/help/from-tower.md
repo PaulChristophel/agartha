@@ -32,7 +32,25 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 - **A cleanup step doesn't hide a failure.** In Tower, a workflow counts a failure as handled when any step follows it. Here, only a step that runs *because of* the failure does that.
 - **The runner takes the place of execution environments.** A playbook uses the Ansible that is installed where it runs. A group that needs another version, even an old one, [sets up its own runner](/help/devices#set-up-a-runner) and installs that version there. If it needs several versions, it uses several runners, each with its own device list. Collections and roles in the `requirements.yml` of a project are installed for each project.
 
-## Move a project over
+## Import from Tower
+
+Agartha can take over inventories, job templates and their surveys from Tower, AWX or the Automation Controller:
+
+1. Someone with access to Tower runs `awx export > tower.json` with its command line tool.
+2. In Agartha, make sure that each playbook of the job templates [follows its file in Git](/playbooks), and that there is a [credential](/credentials) of the same name for each one in Tower.
+3. On [Saved jobs](/saved-jobs), choose **Import file** and pick the file. Enter the [runner](/help/devices#set-up-a-runner) that reaches the hosts.
+4. Read what will be left out and why, and press **Import**. Add what is missing and import the same file again as often as you like. What is here already stays as it is.
+
+| In Tower | Becomes |
+| --- | --- |
+| Inventory with its hosts, groups and variables | A device list. Passwords and hosts that are turned off are left out |
+| Job template with its survey | A saved job that runs from the runner |
+| Schedules, webhooks, notifications | Nothing yet. The import tells which jobs have them |
+| Workflows, smart inventories | Nothing yet |
+
+The file holds no secrets that Tower keeps encrypted, but passwords in plain variables are in it. Delete it when you are done.
+
+## Move a project over by hand
 
 1. **Bring the playbooks.** Create a [playbook](/playbooks) and choose **Follow a Git repository…** there. If the repository is private, first add a Git access token or an SSH key under [Credentials](/credentials).
 2. **Bring the inventory.** On [Inventories](/inventories), choose **New device list** and import the file. INI, YAML and JSON work. Passwords are left out on purpose.
