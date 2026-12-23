@@ -29,6 +29,8 @@ var editable = []string{
 	"notifications.email.server",
 	"notifications.email.username",
 	"notifications.url",
+	"playbooks.galaxy_server",
+	"playbooks.pip_index",
 }
 
 // IsEditable tells whether superusers can change a setting on the administration page.
@@ -102,7 +104,7 @@ func (c Config) validateEditable() error {
 	if c.Auth.MaxFailedSignIns < 0 {
 		errs = append(errs, errors.New("auth.max_failed_sign_ins must be 0, which turns the limit off, or more"))
 	}
-	errs = append(errs, c.Notifications.validate(), c.APITokens.validate())
+	errs = append(errs, c.Notifications.validate(), c.APITokens.validate(), c.Playbooks.validateMirrors())
 	return errors.Join(errs...)
 }
 

@@ -172,7 +172,9 @@ func TestStartOnMinionsInstallsRequirements(t *testing.T) {
 			"touch 'plays/.agartha-requirements'")
 		require.Equal(t, base, object(salt.sent[3]["kwarg"])["cwd"])
 		playbook.Entry = "site.yml"
-		require.Contains(t, requirementsScript(playbook), "-p './roles'")
+		require.Contains(t, requirementsScript(playbook, ""), "-p './roles'")
+		require.Contains(t, requirementsScript(playbook, "https://galaxy.example.com/api/"),
+			"ansible-galaxy collection install --server 'https://galaxy.example.com/api/' -r 'requirements.yml'")
 	})
 }
 
@@ -192,6 +194,7 @@ func TestStartOnMinionsWithoutReadyMinions(t *testing.T) {
 func TestStartOnMaster(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, session, salt := newTestService(t, map[string]string{"web2": silent, "web1": `true`}, map[string]string{"master": `{}`})
+		service.GalaxyServer = func() string { return "https://galaxy.example.com/" }
 		got, err := service.startOnMaster(t.Context(), session, single, model.PlaybookJob{
 			Tgt: "web*", TgtType: "glob", Groups: []string{"web", "db", "web"}, Variables: map[string]any{"who": "it's {{ me }}"}, Tags: "a,b", Check: true,
 		}, credentials.Bundle{})
@@ -221,7 +224,7 @@ func TestStartOnMaster(t *testing.T) {
 		require.JSONEq(t, `{"check":true,"diff":true,"forks":0,"verbosity":0,"credentials":null,"user":"","tags":"a,b","skip-tags":"","limit":"","variables":{"who":"it's {{ me }}"},
 			"inventory":{"all":{"hosts":{"web1":{}},"vars":{"ansible_connection":"agartha_salt"},
 				"children":{"db":{"hosts":{"web1":{}}},"web":{"hosts":{"web1":{}}}}}},
-			"requirements":[],"entry":"playbook.yml","content":"- hosts: all\n","archive":null}`, asJSON(t, job))
+			"requirements":[],"entry":"playbook.yml","content":"- hosts: all\n","archive":null,"galaxy_server":"https://galaxy.example.com/"}`, asJSON(t, job))
 	})
 }
 

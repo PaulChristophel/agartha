@@ -1,6 +1,6 @@
 # Superusers can change some settings on the administration page, where they take effect at once:
-# notifications (url, email and channels), api_tokens.max_days, api_tokens.default_days and
-# auth.max_failed_sign_ins. A value in this file or in an environment variable wins over the page
+# notifications (url, email and channels), api_tokens.max_days, api_tokens.default_days,
+# auth.max_failed_sign_ins, playbooks.galaxy_server and playbooks.pip_index. A value in this file or in an environment variable wins over the page
 # and locks the setting there. Leave those keys out to let superusers choose; set them to fix them,
 # for example to keep the lifetime of API tokens short.
 http:
@@ -98,6 +98,13 @@ playbooks:
   # automatically, at least 1m. Set to 0 to only do so by hand. Device lists that an inventory plugin
   # fills have an interval of their own, but never a shorter one.
   sync_interval: 15m
+  # Your own mirrors, for machines that can't reach the internet: an Ansible Galaxy server for the
+  # requirements.yml of projects, and a Python package index to install Ansible from. The runners,
+  # the Salt master and the minions that use them need to reach and trust them; Agartha doesn't.
+  # They must use https and can't hold a password. Without them, the configuration of Ansible and pip
+  # on each machine decides.
+  # galaxy_server: https://mirror.example.com/api/galaxy/
+  # pip_index: https://mirror.example.com/pypi/simple
 api_tokens:
   # The longest that an API token lasts, in days. Tokens older than that stop working, even if they
   # were created while the limit was higher. 0 allows tokens that never expire.

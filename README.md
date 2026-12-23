@@ -132,6 +132,15 @@ A playbook can follow a branch or tag of a Git repository instead of being edite
 - The contents can't be edited in Agartha until you choose **Stop following**, which keeps all versions.
 - Submodules and symbolic links are left out, and the branch may need at most 50 MB.
 
+### Mirrors for Ansible
+
+Machines that can't reach the internet need mirrors of Ansible Galaxy and PyPI. Set their addresses on the Administration page, or in the configuration:
+
+- `playbooks.galaxy_server` is an Ansible Galaxy server. The roles and collections in the `requirements.yml` of projects come from there, wherever the playbook runs. Requirements that name a Git repository or another address aren't affected.
+- `playbooks.pip_index` is a Python package index. **Install Ansible** uses it on minions and runners.
+
+The machines that install from the mirrors have to reach them and trust their certificates; Agartha itself doesn't connect to them. The addresses must use `https` and can't hold a user or password, because they show in Salt's jobs. If one is empty, the configuration of Ansible or pip on each machine decides, as before.
+
 ### Inventories
 
 An inventory is a target with a name, such as `web*` or a list of minions. Create them on the Inventories page, and choose **inventory** as the target type on the Run page, in playbook runs and in the steps of rollouts. On the command line of a saved job, write `salt --inventory 'Web servers' state.apply`.
@@ -385,7 +394,7 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 
 Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
-The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Settings still change only in the configuration, so deployments managed with GitOps keep one source of truth.
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
 ### Forwarding the audit log
 
