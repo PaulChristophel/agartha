@@ -299,6 +299,8 @@ curl "https://agartha.example.com/api/v1/runs/<id>?wait=50" -H "Authorization: B
 
 With `wait`, the answer comes once the run ended, or after that many seconds (60 at most). Ask again while `finished_at` is null.
 
+To repeat a request safely after a timeout, send a header such as `Idempotency-Key: deploy-4711` with the POST. The same request with the same key returns the run that it started before instead of starting another.
+
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
 - A token that only reads can't start anything. It gets minions with their grains and pillar, returns, conformity, jobs, runs, saved jobs and schedules, as far as its owner may see them.
 - Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.

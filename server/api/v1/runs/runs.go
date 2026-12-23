@@ -2,6 +2,9 @@
 package runs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -93,6 +96,7 @@ type Input struct {
 	Playbook   *model.PlaybookJob `json:"playbook"`
 
 	command model.JobCommand
+	request *runs.Request
 }
 
 // Approval names the step that may start.
@@ -493,16 +497,19 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 // create runs a saved job or a playbook.
 //
 //	@Summary		Run a saved job or a playbook.
-//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed. With an Idempotency-Key, sending the same request again returns the run that it started before instead of starting another, for as long as the run is kept.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
-//	@Param			run	body		Input	true	"What to run"
+//	@Param			run				body		Input	true	"What to run"
+//	@Param			Idempotency-Key	header		string	false	"A unique value of up to 255 characters, such as a UUID, to send again when repeating the request"
+//	@Success		200	{object}	Run	"The run that this request started before"
 //	@Success		202	{object}	Run
 //	@Failure		400	{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		422	{object}	httputil.HTTPError	"The key was used for a different request"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs [post]
 //	@Security		Bearer
@@ -529,6 +536,23 @@ func (h handler) create(c *gin.Context) {
 		httputil.NewError(c, http.StatusForbidden, "This API token can only start and follow its saved jobs.")
 		return
 	}
+	if key := c.GetHeader("Idempotency-Key"); key != "" {
+		if len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r > '~' }) {
+			httputil.NewError(c, http.StatusBadRequest, "The Idempotency-Key has at most 255 characters, all of them plain ASCII.")
+			return
+		}
+		// The order of the fields doesn't matter this way.
+		plain, err := json.Marshal(input)
+		if err != nil {
+			fail(c, "start", err)
+			return
+		}
+		sum := sha256.Sum256(plain)
+		input.request = &runs.Request{Key: key, Hash: hex.EncodeToString(sum[:])}
+		if h.repeated(c, user, *input.request) {
+			return
+		}
+	}
 	if input.SavedJobID != 0 {
 		var job model.JobTemplate
 		err := h.database.WithContext(c.Request.Context()).Where(teams.Visible(model.SharedJob, user.ID)).First(&job, input.SavedJobID).Error
@@ -545,7 +569,7 @@ func (h handler) create(c *gin.Context) {
 			return
 		}
 		if len(job.Steps) > 0 {
-			h.startRollout(c, user, job, input.Answers, start)
+			h.startRollout(c, user, job, input, start)
 			return
 		}
 		command, playbook, problem := survey.Apply(job, input.Answers)
@@ -593,7 +617,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	record := audit.From(c)
-	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
+	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook, Request: input.request}
 	if input.SavedJobID != 0 {
 		job.SavedJobID = &input.SavedJobID
 	}
@@ -611,6 +635,9 @@ func (h handler) create(c *gin.Context) {
 	// The job adds its ID to this entry later.
 	record.Save()
 	run, err := h.service.Start(c.Request.Context(), user, job, token, master, record.ID())
+	if errors.Is(err, runs.ErrRepeated) && h.repeated(c, user, *input.request) {
+		return
+	}
 	if err != nil {
 		fail(c, "start", err)
 		return
@@ -621,11 +648,32 @@ func (h handler) create(c *gin.Context) {
 	c.JSON(http.StatusAccepted, shown)
 }
 
-func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any, start runs.Start) {
+// repeated answers a request that started a run before, and returns whether it did.
+func (h handler) repeated(c *gin.Context, user model.AuthUser, request runs.Request) bool {
+	var run model.JobRun
+	err := h.database.WithContext(c.Request.Context()).Preload("User").
+		Where("user_id = ? AND request_key = ?", user.ID, request.Key).First(&run).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return false
+	case err != nil:
+		fail(c, "start", err)
+	case run.RequestHash != request.Hash:
+		httputil.NewError(c, http.StatusUnprocessableEntity, "This Idempotency-Key was used for a different request.")
+	default:
+		audit.From(c).Describe("%s, repeated request for run %d", run.Name, run.ID)
+		shown := ToRun(run)
+		shown.Manageable = true
+		c.JSON(http.StatusOK, shown)
+	}
+	return true
+}
+
+func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, input Input, start runs.Start) {
 	record := audit.From(c)
 	record.SetAction("rollout.run")
 	record.Describe("%s, %d steps", job.Name, len(job.Steps))
-	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, answers, start)
+	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, input.Answers, start)
 	if err != nil {
 		fail(c, "start", err)
 		return
@@ -639,7 +687,10 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 		httputil.NewError(c, http.StatusForbidden, sentence(runs.ErrMasterDenied))
 		return
 	}
-	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps)
+	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps, input.request)
+	if errors.Is(err, runs.ErrRepeated) && h.repeated(c, user, *input.request) {
+		return
+	}
 	if err != nil {
 		fail(c, "start", err)
 		return
