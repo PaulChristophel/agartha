@@ -43,8 +43,10 @@ var actions = map[string]string{
 	"POST /api/v1/salt_keys/minion_keys/accept": "key.accept",
 	"POST /api/v1/salt_keys/minion_keys/reject": "key.reject",
 	"POST /api/v1/salt_keys/minion_keys/delete": "key.delete",
-	"DELETE /api/v1/salt_keys/bank/:bank":       "key.delete",
-	"DELETE /api/v1/salt_keys/:bank/*key":       "key.delete",
+	// Looking up fingerprints only reads.
+	"POST /api/v1/salt_keys/minion_keys/fingerprints": "",
+	"DELETE /api/v1/salt_keys/bank/:bank":             "key.delete",
+	"DELETE /api/v1/salt_keys/:bank/*key":             "key.delete",
 
 	"POST /api/v1/playbooks":              "playbook.create",
 	"POST /api/v1/playbooks/import":       "playbook.import",

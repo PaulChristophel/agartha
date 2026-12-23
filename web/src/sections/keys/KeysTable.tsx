@@ -1,6 +1,8 @@
 import React from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
+import Link from '@mui/material/Link';
 import Chip from '@mui/material/Chip';
 import Table from '@mui/material/Table';
 import Paper from '@mui/material/Paper';
@@ -23,6 +25,7 @@ import TableContainer from '@mui/material/TableContainer';
 import TableSortLabel from '@mui/material/TableSortLabel';
 import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
+import FingerprintIcon from '@mui/icons-material/Fingerprint';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
 import { KEY_STATES, type KeyState } from './keyStates.ts';
@@ -52,6 +55,7 @@ interface KeysTableProps {
   /** Shows only the keys in this state, or all without one. */
   state: KeyState | '';
   onStateChange: (state: KeyState | '') => void;
+  onShowFingerprints: () => void;
   onAcceptKeys: () => void;
   onDeleteKeys: () => void;
   onRejectKeys: () => void;
@@ -83,6 +87,7 @@ export default function KeysTable({
   onFilterTextChange,
   state,
   onStateChange,
+  onShowFingerprints,
   onAcceptKeys,
   onDeleteKeys,
   onRejectKeys,
@@ -117,6 +122,17 @@ export default function KeysTable({
         </Typography>
         {selected.length ? (
           <>
+            <Tooltip title="Show fingerprints">
+              <span>
+                <IconButton
+                  aria-label="Show fingerprints"
+                  onClick={onShowFingerprints}
+                  disabled={busy}
+                >
+                  <FingerprintIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
             <Tooltip title="Accept">
               <span>
                 <IconButton aria-label="Accept" onClick={onAcceptKeys} disabled={busy}>
@@ -234,7 +250,18 @@ export default function KeysTable({
                     />
                   </TableCell>
                   <TableCell component="th" id={labelId} scope="row" padding="none">
-                    {row.name}
+                    {row.state === 'accepted' ? (
+                      <Link
+                        component={RouterLink}
+                        to={`/minion/${encodeURIComponent(row.name)}`}
+                        // A click elsewhere in the row selects it.
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {row.name}
+                      </Link>
+                    ) : (
+                      row.name
+                    )}
                   </TableCell>
                   <TableCell>
                     <Chip

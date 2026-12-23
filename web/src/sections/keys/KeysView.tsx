@@ -17,6 +17,7 @@ import { usePreferences } from 'src/api/preferences.ts';
 import NameList from 'src/components/NameList.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
+import FingerprintsDialog from './FingerprintsDialog.tsx';
 import { KEY_STATES, type KeyState } from './keyStates.ts';
 import KeysTable, { type Order, type KeyRow } from './KeysTable.tsx';
 
@@ -106,6 +107,7 @@ export default function KeysView() {
   const [confirming, setConfirming] = React.useState<{ action: KeyAction; rows: KeyRow[] } | null>(
     null
   );
+  const [inspecting, setInspecting] = React.useState<KeyRow[] | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const { minions, minionsDenied, minionsPre, minionsRejected, isLoading, error } = useKeys();
@@ -231,6 +233,7 @@ export default function KeysView() {
           );
           setPage(0);
         }}
+        onShowFingerprints={() => setInspecting(selectedRows)}
         onAcceptKeys={handleAccept}
         onDeleteKeys={() => setConfirming({ action: 'delete', rows: selectedRows })}
         onRejectKeys={() => setConfirming({ action: 'reject', rows: selectedRows })}
@@ -254,6 +257,7 @@ export default function KeysView() {
           setPage(0);
         }}
       />
+      {inspecting && <FingerprintsDialog rows={inspecting} onClose={() => setInspecting(null)} />}
       {confirming && (
         <ConfirmDialog
           title={`${actionLabels[confirming.action]} ${countKeys(confirming.rows.length)}?`}
