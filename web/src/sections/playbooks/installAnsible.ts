@@ -1,3 +1,5 @@
+import { apiClient } from 'src/api/client.ts';
+
 import { start, command } from './salt.ts';
 
 // Salt fills in the grains. Sets dir to the folder where its pip puts commands.
@@ -52,9 +54,10 @@ const script = (code: string) => code.replace(/^(?=.)/gm, ' '.repeat(10));
  * systemd drop-in adds it to the path of the minion's service, which then restarts. Where the folder
  * is on the path already, reloading the modules is enough. Steps that fail stop the run. The order is
  * explicit, because Salt doesn't keep that of states that come from a string, and 3008 crashes when a
- * requisite of such a state fails.
+ * requisite of such a state fails. The server makes sure that the address of the package index is safe
+ * to put in a state.
  */
-export const INSTALL_STATES = `{% if grains['os_family'] == 'Windows' %}
+export const installStates = (pipIndex: string) => `{% if grains['os_family'] == 'Windows' %}
 install_ansible:
   test.fail_without_changes:
     - name: Salt can't run Ansible playbooks on Windows.
@@ -62,7 +65,11 @@ install_ansible:
 install_ansible:
   pip.installed:
     - name: ansible
-    - upgrade: True
+    - upgrade: True${
+      pipIndex &&
+      `
+    - index_url: "${pipIndex}"`
+    }
     - order: 1
     - failhard: True
 
@@ -93,12 +100,13 @@ ${script(RESTART)}
 
 /** Starts the installation and returns its job ID. It can take minutes. */
 export async function installAnsible(minions: string[]): Promise<string> {
+  const { data } = await apiClient.get<{ pip_index: string }>('/api/v1/playbooks/package_index');
   const { jid } = await start(
     command({
       tgt: minions.join(','),
       tgtType: 'list',
       fun: 'state.template_str',
-      args: [INSTALL_STATES],
+      args: [installStates(data.pip_index)],
     })
   );
   if (!jid) throw new Error('Salt did not start the installation.');

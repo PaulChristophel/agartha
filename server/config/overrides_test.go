@@ -113,3 +113,23 @@ func TestSettingsHideChannelAddresses(t *testing.T) {
 	}
 	t.Fatal("notifications.channels is missing")
 }
+
+func TestMirrorAddresses(t *testing.T) {
+	withFile(t, "")
+	for _, address := range []string{"", "https://mirror.example.com", "https://mirror.example.com:8443/repository/pypi/simple/", "https://10.0.0.4/api/galaxy/content/published/"} {
+		c, err := Preview(map[string]any{"playbooks.pip_index": address, "playbooks.galaxy_server": address})
+		require.NoError(t, err, address)
+		require.Equal(t, address, c.Playbooks.PipIndex)
+		require.Equal(t, address, c.Playbooks.GalaxyServer)
+	}
+	for _, address := range []string{
+		"http://mirror.example.com", "mirror.example.com", "https://", "https://user:secret@mirror.example.com/",
+		"https://mirror.example.com/'; reboot; '", "https://mirror.example.com/{{ grains }}", "https://mirror.example.com/a\nb",
+		"https://mirror.example.com/?a=b", "https://mirror.example.com/$(id)", "--server",
+	} {
+		for _, key := range []string{"playbooks.pip_index", "playbooks.galaxy_server"} {
+			_, err := Preview(map[string]any{key: address})
+			require.ErrorContains(t, err, key, address)
+		}
+	}
+}

@@ -92,8 +92,9 @@ const CapableMinions: React.FC<{ tgt: string; tgtType: string }> = ({ tgt, tgtTy
         >
           <Typography sx={{ overflowWrap: 'anywhere' }}>{installing.join(', ')}</Typography>
           <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
-            Salt’s own pip installs the latest version from PyPI, or from the index set on the
-            minion. It takes about 600 MB of disk space on each minion.
+            Salt’s own pip installs the latest version from the package index in Agartha’s settings.
+            If none is set, it uses the one set on the minion, or PyPI. It takes about 600 MB of
+            disk space on each minion.
           </Typography>
           <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
             A systemd drop-in then adds Ansible to the path of the salt-minion service. The service

@@ -23,6 +23,7 @@ func lobby() model.PlaybookJob {
 func TestStartOnRunner(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, session, salt := newTestService(t, map[string]string{"runner1": `true`}, map[string]string{"runner1": `{}`})
+		service.GalaxyServer = func() string { return "https://galaxy.example.com/" }
 		got, err := service.startOnRunner(t.Context(), session, single, lobby(), credentials.Bundle{}, false)
 		require.NoError(t, err)
 		require.Equal(t, launch{jid: "2", minions: []string{"runner1"}}, got)
@@ -39,6 +40,7 @@ func TestStartOnRunner(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(object(command["kwarg"])["stdin"].(string)), &job))
 		require.Equal(t, map[string]any{"pi1": []any{"ssh-ed25519 AAAA"}}, job["host_keys"])
 		require.Equal(t, []any{"pi1", false, nil}, []any{job["limit"], job["test"], job["credentials"]})
+		require.Equal(t, "https://galaxy.example.com/", job["galaxy_server"])
 		require.JSONEq(t, `{"all":{"hosts":{"pi1":{"ansible_host":"192.0.2.1"}},"vars":{},"children":{}}}`, asJSON(t, job["inventory"]))
 	})
 }

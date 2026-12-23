@@ -402,10 +402,11 @@ try:
             with concurrent.futures.ThreadPoolExecutor(SCANS) as pool:
                 scanned = dict(zip(found, pool.map(scan, found.values())))
     folder = os.path.dirname(job["entry"]) or "."
+    server = ["--server", job["galaxy_server"]] if job.get("galaxy_server") else []
     for item in job["requirements"]:
         kind = item["type"]
         status, output = run(
-            ["ansible-galaxy", kind, "install", "-r", item["file"], "-p", os.path.join(folder, kind + "s")],
+            ["ansible-galaxy", kind, "install", *server, "-r", item["file"], "-p", os.path.join(folder, kind + "s")],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",

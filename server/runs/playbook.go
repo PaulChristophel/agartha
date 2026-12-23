@@ -310,8 +310,12 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 
 // requirementsScript installs roles and collections next to the playbook, where Ansible always looks
 // and where they can't affect other playbooks. A finished installation is kept for the next runs of
-// this version.
-func requirementsScript(playbook playbooks.Detail) string {
+// this version. The configuration makes sure that the address of the server needs no quoting.
+func requirementsScript(playbook playbooks.Detail, galaxyServer string) string {
+	server := ""
+	if galaxyServer != "" {
+		server = " --server '" + galaxyServer + "'"
+	}
 	target := path.Dir(playbook.Entry)
 	done := "'" + target + "/.agartha-requirements'"
 	lines := []string{
@@ -322,13 +326,13 @@ func requirementsScript(playbook playbooks.Detail) string {
 		"unset LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION",
 	}
 	for _, item := range playbook.Requirements {
-		lines = append(lines, fmt.Sprintf("ansible-galaxy %s install -r '%s' -p '%s/%ss' </dev/null", item.Type, item.File, target, item.Type))
+		lines = append(lines, fmt.Sprintf("ansible-galaxy %s install%s -r '%s' -p '%s/%ss' </dev/null", item.Type, server, item.File, target, item.Type))
 	}
 	return strings.Join(append(lines, "touch "+done), "\n")
 }
 
 func (c *copying) installRequirements(ctx context.Context, playbook playbooks.Detail, minions []string) ([]string, error) {
-	started, err := c.salt.Start(ctx, onMinions(minions, "cmd.run_all", []any{requirementsScript(playbook)}, map[string]any{
+	started, err := c.salt.Start(ctx, onMinions(minions, "cmd.run_all", []any{requirementsScript(playbook, c.service.galaxyServer())}, map[string]any{
 		"cwd": pathOf(playbook), "shell": "/bin/sh", "python_shell": true,
 	}))
 	if err != nil {

@@ -38,6 +38,10 @@ const HELP: Record<string, string> = {
   'notifications.email.username': 'The user to sign in to the mail server as, if it needs one.',
   'notifications.email.password':
     'The password of the mail server. It isn’t shown again; reset the setting to remove it.',
+  'playbooks.galaxy_server':
+    'Your own Ansible Galaxy server, such as https://mirror.example.com/api/galaxy/. The roles and collections in the requirements.yml of projects then come from there instead of the public Galaxy. Requirements that name a Git repository or another address aren’t affected. Leave it empty to follow the configuration of Ansible on each machine.',
+  'playbooks.pip_index':
+    'Your own Python package index, such as https://mirror.example.com/pypi/simple. Installing Ansible on minions and runners then uses it instead of PyPI. Leave it empty to follow the configuration of pip on each machine.',
   'notifications.channels':
     'Where people can send notifications of scheduled jobs. Addresses of webhooks stay secret: leave one empty to keep it.',
 };

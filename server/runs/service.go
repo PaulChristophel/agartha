@@ -52,6 +52,9 @@ type Service struct {
 	pollInterval time.Duration
 	// credentials is nil when the credential store is off.
 	credentials *credentials.Box
+	// GalaxyServer returns where to install requirements from. Without it, or if it returns nothing,
+	// the configuration of Ansible decides. Set it before jobs start.
+	GalaxyServer func() string
 
 	work    context.Context
 	cancel  context.CancelFunc
@@ -65,6 +68,13 @@ func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier
 		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(saltURL), notifier: notifier, log: log,
 		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
 	}
+}
+
+func (s *Service) galaxyServer() string {
+	if s.GalaxyServer == nil {
+		return ""
+	}
+	return s.GalaxyServer()
 }
 
 // Run starts what is due and watches what runs, until the context ends. Jobs that Salt doesn't have

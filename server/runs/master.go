@@ -192,6 +192,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 }
 
 func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any) (string, error) {
+	input["galaxy_server"] = s.galaxyServer()
 	stdin, err := json.Marshal(input)
 	if err != nil {
 		return "", fmt.Errorf("encode the playbook: %w", err)

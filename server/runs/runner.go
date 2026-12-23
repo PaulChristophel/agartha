@@ -63,6 +63,7 @@ func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runne
 		}
 		input["credentials"] = secrets
 	}
+	input["galaxy_server"] = s.galaxyServer()
 	stdin, err := json.Marshal(input)
 	if err != nil {
 		return launch{}, fmt.Errorf("encode the playbook: %w", err)

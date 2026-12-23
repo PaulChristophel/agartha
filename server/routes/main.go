@@ -335,13 +335,14 @@ func addServerRoutes(router *gin.Engine) {
 	transfer.AddRoutes(saltOperational, db.DB)
 	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
+	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
 	playbookSyncer = playbooks.NewSyncer(follower)
-	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer)
+	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer, func() string { return config.Current().Playbooks.PipIndex })
 	validate.AddRoutes(grpV1)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())
