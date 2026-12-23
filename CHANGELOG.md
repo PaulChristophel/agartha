@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.63.0](https://github.com/PaulChristophel/agartha/compare/v0.62.0...v0.63.0) (2026-12-23)
+
+
+### Features
+
+* alert when functions fail far more often than usual ([9281931](https://github.com/PaulChristophel/agartha/commit/928193186ccea9d10f509ffd05218a670068e0a5))
+* alert when functions fail far more often than usual ([a9f0328](https://github.com/PaulChristophel/agartha/commit/a9f03283bccd13c457facadb19601e650463c564))
+* API tokens that only read, or only run chosen jobs ([56eb42c](https://github.com/PaulChristophel/agartha/commit/56eb42cb513e79a611f860b173f34ef265a4d338))
+* API tokens that only read, or only run chosen jobs ([dcf7073](https://github.com/PaulChristophel/agartha/commit/dcf7073a70da57bf8a0f705bee3a200201d12d72))
+* delete many minions at once ([cd12239](https://github.com/PaulChristophel/agartha/commit/cd122392d89148e8794f16c4d5a6c333c57eb043))
+* delete many minions at once ([13a45c1](https://github.com/PaulChristophel/agartha/commit/13a45c15c1f5391f3c642c39f04ea86fab05e7b9))
+* follow events and runs live ([ed8a2e2](https://github.com/PaulChristophel/agartha/commit/ed8a2e22aaa66fa2e2daad259a9be22cbf67af0f))
+* follow events and runs live ([0eb4a5c](https://github.com/PaulChristophel/agartha/commit/0eb4a5c373662208f415822004ad44e40365f08c))
+* list open problems ([ccfe33d](https://github.com/PaulChristophel/agartha/commit/ccfe33d6652f132d606439c2998e4569db2039f9))
+* list open problems ([2742c2b](https://github.com/PaulChristophel/agartha/commit/2742c2b390ae75eeee7629770139855f7082cacf))
+* metrics for Prometheus ([ecf1454](https://github.com/PaulChristophel/agartha/commit/ecf1454e5dfee83196dd66d823dd7af7c1173b31))
+* metrics for Prometheus ([9096fee](https://github.com/PaulChristophel/agartha/commit/9096fee4456d7e444d82abf75a9775adad7432d9))
+* open the returns behind the Functions chart ([8f7011a](https://github.com/PaulChristophel/agartha/commit/8f7011a441899604f9c043da61dfee78a8e2ee3b))
+* open the returns behind the Functions chart ([aa1cbb2](https://github.com/PaulChristophel/agartha/commit/aa1cbb2ca6518109b86b138a8166b02d5eec16e3))
+* read a single saved job, schedule or team ([bc1ce37](https://github.com/PaulChristophel/agartha/commit/bc1ce37061a02d7de26a22fcbc34345157592ed0))
+* read a single saved job, schedule or team ([7d1d426](https://github.com/PaulChristophel/agartha/commit/7d1d4269492a049e068d9e9d3b8bfc829989f5c2))
+* repeat a request for a run without starting it twice ([0195892](https://github.com/PaulChristophel/agartha/commit/019589210d55749d9388e220ab3439565ddd446a))
+* repeat a request for a run without starting it twice ([86dc418](https://github.com/PaulChristophel/agartha/commit/86dc4188085edf093b667df6118576ba28dd944c))
+* show the most common failing states ([f3c9eef](https://github.com/PaulChristophel/agartha/commit/f3c9eef6b63d57c7d552868487fcc78f8626b036))
+* show the most common failing states ([91fc5bb](https://github.com/PaulChristophel/agartha/commit/91fc5bb71cf2e64d8dc0ec2778104358c9ca27b8))
+* wait for the end of a run in one request ([28ed514](https://github.com/PaulChristophel/agartha/commit/28ed5149e625a501a0f36e97ad4130f95afdb9f0))
+* wait for the end of a run in one request ([4fba3c7](https://github.com/PaulChristophel/agartha/commit/4fba3c7bdb9055f7f13f65b4808f517173b532b1))
+* watch events as they arrive ([82e8bc6](https://github.com/PaulChristophel/agartha/commit/82e8bc68adae38ef8f23928d3429c7ca5ddc71cf))
+* watch events as they arrive ([9095a20](https://github.com/PaulChristophel/agartha/commit/9095a209f8104f951839455a14c1a94ec91e7d2a))
+
+
+### Bug Fixes
+
+* keep long lists of minions out of the address of the Run page ([8d7d37f](https://github.com/PaulChristophel/agartha/commit/8d7d37f5ec1e3c95575d18e392df4c086f551550))
+* keep long lists of minions out of the address of the Run page ([fdb9529](https://github.com/PaulChristophel/agartha/commit/fdb95294f28a44a47811d1076b968b86df3e41fe))
+* show runs of salt.cmd with a failed command as failed ([ffadaf3](https://github.com/PaulChristophel/agartha/commit/ffadaf353f4d4699fafcafdd2f89ee3783383c70))
+* show runs of salt.cmd with a failed command as failed ([08dc1fe](https://github.com/PaulChristophel/agartha/commit/08dc1fef29889ab297e96156f9830467502f418f))
+
 ## [0.62.0](https://github.com/PaulChristophel/agartha/compare/v0.61.1...v0.62.0) (2026-12-23)
 
 
