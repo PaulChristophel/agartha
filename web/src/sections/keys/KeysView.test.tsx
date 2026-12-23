@@ -2,6 +2,7 @@ import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import KeysView from './KeysView.tsx';
 
@@ -9,9 +10,11 @@ const mocks = vi.hoisted(() => ({
   acceptKeys: vi.fn(),
   deleteKeys: vi.fn(),
   rejectKeys: vi.fn(),
+  executeWheel: vi.fn(),
   keys: {} as Record<string, unknown>,
 }));
 
+vi.mock('src/api/salt.ts', () => ({ executeWheel: mocks.executeWheel }));
 vi.mock('src/hooks/netapi/wheel/useKeys.ts', () => ({ default: () => mocks.keys }));
 vi.mock('src/hooks/netapi/wheel/useAcceptKeyDict.ts', () => ({
   default: () => ({ acceptKeys: mocks.acceptKeys }),
@@ -23,10 +26,13 @@ vi.mock('src/hooks/netapi/wheel/useRejectKeyDict.ts', () => ({
   default: () => ({ rejectKeys: mocks.rejectKeys }),
 }));
 
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const page = (path = '/keys') => (
-  <MemoryRouter initialEntries={[path]}>
-    <KeysView />
-  </MemoryRouter>
+  <QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[path]}>
+      <KeysView />
+    </MemoryRouter>
+  </QueryClientProvider>
 );
 const show = (path?: string) => render(page(path));
 
@@ -134,6 +140,43 @@ describe('KeysView', () => {
     await userEvent.click(screen.getByLabelText('State'));
     await userEvent.click(screen.getByRole('option', { name: 'All' }));
     expect(screen.getByText('web1')).toBeInTheDocument();
+  });
+
+  it('shows the fingerprints of the selected keys and keeps them selected', async () => {
+    mocks.executeWheel.mockResolvedValue({
+      minions_pre: { 'pending-minion': '0c:67:e3' },
+      minions_denied: { old1: ['aa:bb'] },
+    });
+    show();
+    await select('pending-minion');
+    await select('old1');
+    await press('Show fingerprints');
+    expect(
+      await screen.findByRole('row', { name: 'pending-minion pending 0c:67:e3' })
+    ).toBeInTheDocument();
+    // The fingerprint of another key of the same minion doesn't count.
+    expect(screen.getByRole('row', { name: 'old1 rejected Not found' })).toBeInTheDocument();
+    expect(mocks.executeWheel.mock.calls[0][0]).toEqual({
+      fun: 'key.finger',
+      match: ['pending-minion', 'old1'],
+    });
+    await press('Close');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+  });
+
+  it('says why the fingerprints did not load', async () => {
+    mocks.executeWheel.mockRejectedValue(new Error('No permission'));
+    show();
+    await select('web1');
+    await press('Show fingerprints');
+    expect(await screen.findByText(/fingerprints: No permission/)).toBeInTheDocument();
+  });
+
+  it('links accepted minions to their page', () => {
+    show();
+    expect(screen.getByRole('link', { name: 'web1' })).toHaveAttribute('href', '/minion/web1');
+    expect(screen.queryByRole('link', { name: 'pending-minion' })).not.toBeInTheDocument();
   });
 
   it('shows a loading failure and an empty filter result', async () => {

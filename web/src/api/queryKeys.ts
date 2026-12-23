@@ -13,6 +13,7 @@ export const queryKeys = {
   saltKeys: {
     all: () => ['salt-keys'] as const,
     detail: (id: string) => ['salt-keys', id] as const,
+    fingerprints: (names: string[]) => ['salt-key-fingerprints', names] as const,
   },
   saltMinions: {
     all: () => ['salt-minions'] as const,
