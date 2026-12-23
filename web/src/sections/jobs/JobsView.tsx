@@ -26,7 +26,7 @@ const COLUMNS: Column[] = [
 const SEARCHES_ALL = 6;
 
 const JobsView: React.FC = () => {
-  const filters = useListFilters(['filter']);
+  const filters = useListFilters(['filter', 'fun', 'args']);
   const { get, set, page, limit, orderBy } = filters;
   const text = get('load_query');
   // The form drops unapplied changes whenever this object changes.
@@ -35,6 +35,8 @@ const JobsView: React.FC = () => {
   const { jids, totalCount, isLoading, isUpdating, error } = useJidPaginated(
     {
       filter: get('filter'),
+      fun: get('fun'),
+      args: get('args'),
       load_summary: true,
       since: get('since'),
       until: get('until'),
@@ -55,6 +57,10 @@ const JobsView: React.FC = () => {
       <JobsSearch
         filterName={filters.typed.filter}
         setFilterName={(value) => filters.type('filter', value)}
+        fun={filters.typed.fun}
+        setFun={(value) => filters.type('fun', value)}
+        args={filters.typed.args}
+        setArgs={(value) => filters.type('args', value)}
         since={get('since')}
         setSince={(value) => set('since', value)}
         until={get('until')}

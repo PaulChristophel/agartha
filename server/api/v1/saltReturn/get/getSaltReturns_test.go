@@ -211,6 +211,18 @@ func TestFunctionsOfOneCommandStayTogether(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestGetSaltReturnsFiltersByArguments(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "salt_returns" WHERE EXISTS .*"full_ret" -> 'fun_args'.* AND EXISTS .* AND fun LIKE \$3 AND alter_time >= \$4`).
+		WithArgs("gtad", "test=True", "state.apply%", sqlmock.AnyArg()).
+		WillReturnError(errors.New("stop here"))
+
+	query := url.Values{"fun": {"state.apply*"}, "args": {"gtad test=True"}}
+	serveSaltReturnRequest("/salt_return?" + query.Encode())
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBuildReturnQueryClause(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -246,8 +258,10 @@ func TestBuildReturnQueryClause(t *testing.T) {
 				Operator: "icontains", Value: "kernel", ValueType: "string",
 			},
 			wantPredicate: `EXISTS (SELECT 1 FROM (SELECT jsonb_extract_path("return", ?, ?, ?) AS value) AS return_target ` +
-				`WHERE jsonb_typeof(return_target.value) = 'string' AND ` +
-				`strpos(lower((return_target.value #>> '{}')), lower(?)) > 0)`,
+				`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(return_target.value) ` +
+				`WHEN 'array' THEN return_target.value WHEN 'string' THEN jsonb_build_array(return_target.value) ` +
+				`ELSE '[]'::jsonb END) AS item(value) WHERE jsonb_typeof(item.value) = 'string' AND ` +
+				`strpos(lower((item.value #>> '{}')), lower(?)) > 0))`,
 			wantArgs: []any{"an-object-key", "changes", "diff", "kernel"},
 		},
 		{
@@ -256,7 +270,7 @@ func TestBuildReturnQueryClause(t *testing.T) {
 				Scope: "root", Operator: "regex", Value: "(?i)exception", ValueType: "string",
 			},
 			wantPredicate: `EXISTS (SELECT 1 FROM (SELECT "return" AS value) AS return_target ` +
-				`WHERE jsonb_typeof(return_target.value) = 'string' AND (return_target.value #>> '{}') ~ ?)`,
+				`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(return_target.value) WHEN 'array' THEN return_target.value WHEN 'string' THEN jsonb_build_array(return_target.value) ELSE '[]'::jsonb END) AS item(value) WHERE jsonb_typeof(item.value) = 'string' AND (item.value #>> '{}') ~ ?))`,
 			wantArgs: []any{"(?i)exception"},
 		},
 		{

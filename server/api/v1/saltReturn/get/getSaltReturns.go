@@ -16,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/saltfilter"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -40,6 +41,7 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 //	@Param			id					query	string	false	"Filter items by minion id (Supports wildcards * and ? for single char matches.)"
 //	@Param			jid					query	string	false	"Filter items by jid (Supports wildcards * and ? for single char matches.)"
 //	@Param			fun					query	string	false	"Filter items by function (Supports wildcards * and ? for single char matches.)"
+//	@Param			args				query	string	false	"Filter items by words that the arguments contain, in any order and case. Keyword arguments read as name=value, such as test=True."
 //	@Param			success				query	bool	false	"Filter items by success status (true/false)."
 //	@Param			load_return			query	bool	false	"Load the return field. This defaults to false for performance reasons"
 //	@Param			load_full_ret		query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
@@ -49,7 +51,7 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 //	@Param			return_field		query	string	false	"Field immediately below return_key used by key_field_equals."
 //	@Param			return_value		query	string	false	"Value used by key_field_equals."
 //	@Param			return_value_type	query	string	false	"Type of return_value used by key_field_equals."	Enums(string,bool,int,float,null)
-//	@Param			return_query		query	string	false	"JSON return query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; a nested path; and eq, ne, gt, gte, lt, lte, contains, icontains, regex, exists, or not_exists."
+//	@Param			return_query		query	string	false	"JSON return query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; a nested path; and eq, ne, gt, gte, lt, lte, contains, icontains, regex, includes, exists, or not_exists. For a list, contains, icontains and regex look at its items, and includes finds a whole item."
 //	@Param			since				query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until				query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			per_page			query	int		false	"restrict to X results"
@@ -157,6 +159,13 @@ func GetSaltReturns(c *gin.Context) {
 	filterQuery, err = applyAdvancedReturnFilter(filterQuery, returnQuery, hasReturnQuery, useJSONB)
 	if err != nil {
 		log.Debug("Invalid advanced return filter", zap.Error(err))
+		httputil.NewError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	filterQuery, err = saltfilter.Arguments(filterQuery, saltfilter.ReturnArguments, c.Query("args"), useJSONB)
+	if err != nil {
+		log.Debug("Invalid filter for what ran", zap.Error(err))
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}

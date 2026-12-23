@@ -29,7 +29,7 @@ const parseSuccess = (success: string): boolean | undefined => {
 };
 
 const ReturnsView: React.FC = () => {
-  const filters = useListFilters(['jid', 'id']);
+  const filters = useListFilters(['jid', 'id', 'args']);
   const { get, set, page, limit, orderBy } = filters;
   const text = get('return_query');
   // The form drops unapplied changes whenever this object changes.
@@ -40,6 +40,7 @@ const ReturnsView: React.FC = () => {
       id: get('id'),
       jid: get('jid'),
       fun: get('fun'),
+      args: get('args'),
       success: parseSuccess(get('success')),
       load_return: false,
       load_full_ret: false,
@@ -66,6 +67,8 @@ const ReturnsView: React.FC = () => {
         setJidString={(value) => filters.type('jid', value)}
         fun={get('fun')}
         setFun={(value) => set('fun', value)}
+        args={filters.typed.args}
+        setArgs={(value) => filters.type('args', value)}
         success={get('success')}
         setSuccess={(value) => set('success', value)}
         since={get('since')}

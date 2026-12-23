@@ -22,7 +22,7 @@ const COLUMNS: Column[] = [
 ];
 
 const EventsView: React.FC = () => {
-  const filters = useListFilters(['tag', 'master_id']);
+  const filters = useListFilters(['tag', 'master_id', 'fun', 'args']);
   const { get, set, page, limit, orderBy } = filters;
   const text = get('data_query');
   // The form drops unapplied changes whenever this object changes.
@@ -31,6 +31,8 @@ const EventsView: React.FC = () => {
   const { events, totalCount, isLoading, isUpdating, error } = useEventPaginated(
     {
       tag: get('tag'),
+      fun: get('fun'),
+      args: get('args'),
       master_id: get('master_id'),
       since: get('since'),
       until: get('until'),
@@ -53,6 +55,10 @@ const EventsView: React.FC = () => {
         setMasterID={(value) => filters.type('master_id', value)}
         tag={filters.typed.tag}
         setTag={(value) => filters.type('tag', value)}
+        fun={filters.typed.fun}
+        setFun={(value) => filters.type('fun', value)}
+        args={filters.typed.args}
+        setArgs={(value) => filters.type('args', value)}
         since={get('since')}
         setSince={(value) => set('since', value)}
         until={get('until')}

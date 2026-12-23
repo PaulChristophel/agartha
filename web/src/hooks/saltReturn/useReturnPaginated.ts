@@ -21,6 +21,8 @@ interface QueryParams {
   minion?: string;
   jid?: string;
   fun?: string;
+  /** Words that the arguments contain. */
+  args?: string;
   success?: boolean;
   load_return?: boolean;
   load_full_ret?: boolean;
@@ -33,7 +35,7 @@ interface QueryParams {
 const startsWith = (text?: string) => (text ? `${text}*` : undefined);
 
 const useReturnPaginated = (
-  { id, minion, jid, fun, since, until, order_by, ...others }: QueryParams,
+  { id, minion, jid, fun, args, since, until, order_by, ...others }: QueryParams,
   page = 1,
   per_page = 10,
   options?: PageOptions
@@ -43,6 +45,7 @@ const useReturnPaginated = (
     id: minion || startsWith(id),
     jid: startsWith(jid),
     fun: startsWith(fun),
+    args: args || undefined,
     since: toTime(since),
     until: toTime(until),
     order_by: order_by || undefined,

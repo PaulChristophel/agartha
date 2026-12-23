@@ -140,6 +140,39 @@ describe('the job, return and event lists', () => {
     expect(lastRequest()).toMatchObject({ fun: 'test.ping,{state.sls,cmd.run}*' });
   });
 
+  it.each(['/jobs', '/events'])('filters %s by function and arguments', async (path) => {
+    mocks.get.mockResolvedValue(page([]));
+    const router = show(path);
+    await userEvent.type(screen.getByLabelText('Function'), 'state.apply');
+    await userEvent.type(screen.getByLabelText('Arguments'), 'gtad test=True');
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ fun: 'state.apply*', args: 'gtad test=True' })
+    );
+    expect(router.state.location.search).toBe('?fun=state.apply&args=gtad+test%3DTrue');
+  });
+
+  it('filters returns by arguments along with the function', async () => {
+    mocks.get.mockResolvedValue(page([]));
+    show('/returns?fun=state.apply');
+    await userEvent.type(screen.getByLabelText('Arguments'), 'gtad');
+    await waitFor(() => expect(lastRequest()).toMatchObject({ fun: 'state.apply*', args: 'gtad' }));
+  });
+
+  it('offers to look for an item of a list', async () => {
+    mocks.get.mockResolvedValue(page([]));
+    const clause = {
+      scope: 'root',
+      path: ['tgt'],
+      operator: 'includes',
+      value: 'web1',
+      value_type: 'string',
+    };
+    const query = JSON.stringify({ logic: 'and', clauses: [clause] });
+    show(`/jobs?load_query=${encodeURIComponent(query)}`);
+    expect(await screen.findByText('list includes')).toBeInTheDocument();
+    expect(JSON.parse(lastRequest().load_query)).toEqual({ logic: 'and', clauses: [clause] });
+  });
+
   it('returns to the first page when events are sorted', async () => {
     mocks.get.mockResolvedValue(
       page([{ id: 7, tag: 'salt/auth', master_id: 'm1', alter_time: '2026-12-22T12:00:00Z' }], 100)
