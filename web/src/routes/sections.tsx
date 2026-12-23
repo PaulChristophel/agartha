@@ -10,6 +10,7 @@ export const CompareMinionsPage = lazy(() => import('src/pages/compareMinions'))
 export const JobsPage = lazy(() => import('src/pages/jobs'));
 export const JobDetailsPage = lazy(() => import('src/pages/jobDetails'));
 export const EventsPage = lazy(() => import('src/pages/events'));
+export const LiveEventsPage = lazy(() => import('src/pages/liveEvents'));
 export const EventDetailsPage = lazy(() => import('src/pages/eventDetails'));
 export const LoginPage = lazy(() => import('src/pages/login'));
 export const ReturnDetailsPage = lazy(() => import('src/pages/returnDetails'));
@@ -57,6 +58,7 @@ export default function Router() {
         { path: 'jobs', element: <JobsPage /> },
         { path: 'job/:jid', element: <JobDetailsPage /> },
         { path: 'events', element: <EventsPage /> },
+        { path: 'events/live', element: <LiveEventsPage /> },
         { path: 'event/:id', element: <EventDetailsPage /> },
         { path: 'returns', element: <ReturnsPage /> },
         { path: 'return/:jid/:id', element: <ReturnDetailsPage /> },
