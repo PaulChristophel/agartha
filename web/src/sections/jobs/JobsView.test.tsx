@@ -26,7 +26,13 @@ const page = (results: object[], count = results.length) => ({
 const job = {
   jid: '20261222000000000001',
   alter_time: '2026-12-22T12:00:00Z',
-  load: { fun: 'state.apply', user: 'ann', tgt: ['web1', 'web2', 'web3'], tgt_count: 5 },
+  load: {
+    fun: 'state.apply',
+    arguments: 'gtad test=True',
+    user: 'ann',
+    tgt: ['web1', 'web2', 'web3'],
+    tgt_count: 5,
+  },
 };
 
 const show = (path: string) => {
@@ -66,6 +72,7 @@ describe('the job, return and event lists', () => {
   it('shows what each job ran, where and for whom', async () => {
     show('/jobs');
     expect(await screen.findByText('state.apply')).toBeInTheDocument();
+    expect(screen.getByText('gtad test=True')).toBeInTheDocument();
     expect(screen.getByText('web1, web2, web3 and 2 more')).toBeInTheDocument();
     expect(screen.getByText('ann')).toBeInTheDocument();
   });

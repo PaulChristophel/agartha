@@ -45,6 +45,7 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 //	@Param			success				query	bool	false	"Filter items by success status (true/false)."
 //	@Param			load_return			query	bool	false	"Load the return field. This defaults to false for performance reasons"
 //	@Param			load_full_ret		query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
+//	@Param			load_arguments		query	bool	false	"Add the arguments as one line of text, shortened and without what looks like a secret. Needs JSONB database tables."
 //	@Param			return_match		query	string	false	"Match operation for the JSONB return field."	Enums(key_exists,string_equals,key_field_equals)
 //	@Param			return_filter		query	string	false	"Object key used by key_exists or root string used by string_equals."
 //	@Param			return_key			query	string	false	"Top-level object key used by key_field_equals."
@@ -275,6 +276,14 @@ func GetSaltReturns(c *gin.Context) {
 		log.Error("Failed to load salt returns", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
 		return
+	}
+
+	if wanted, _ := strconv.ParseBool(c.Query("load_arguments")); wanted && useJSONB {
+		if err := addArguments(saltReturns); err != nil {
+			log.Error("Failed to load the arguments of salt returns", zap.Error(err))
+			httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
+			return
+		}
 	}
 
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltReturns)))

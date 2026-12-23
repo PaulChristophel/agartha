@@ -9,6 +9,8 @@ import type { Job, JobSummary } from 'src/hooks/jid/useJidPaginated.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 
+import FunctionCell from 'src/components/FunctionCell.tsx';
+
 import JobDetailsPanel from './JobDetailsPanel.tsx';
 
 interface RowProps {
@@ -50,7 +52,7 @@ export default function Row({ row }: RowProps) {
         <TableCell component="th" scope="row">
           <Link to={`/job/${encodeURIComponent(row.jid)}`}>{row.jid}</Link>
         </TableCell>
-        <TableCell sx={{ overflowWrap: 'anywhere' }}>{functions(row.load?.fun)}</TableCell>
+        <FunctionCell fun={functions(row.load?.fun)} args={row.load?.arguments} />
         <TableCell sx={{ overflowWrap: 'anywhere', maxWidth: 320 }}>
           {describeTarget(row.load)}
         </TableCell>

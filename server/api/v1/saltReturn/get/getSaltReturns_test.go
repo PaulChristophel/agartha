@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -423,4 +424,21 @@ func serveSaltReturnRequest(requestURL string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	return response
+}
+
+func TestGetSaltReturnsAddsArguments(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(`SELECT "fun","jid","id","success","alter_time" FROM "salt_returns"`).
+		WillReturnRows(sqlmock.NewRows([]string{"fun", "jid", "id", "success"}).
+			AddRow("state.apply", "1", "web1", "true").AddRow("test.ping", "1", "web2", "true"))
+	mock.ExpectQuery(`SELECT jid, id, .*fun_args.* FROM "salt_returns" WHERE \(jid, id\) IN \(\(\$1,\$2\),\(\$3,\$4\)\)`).
+		WithArgs("1", "web1", "1", "web2").
+		WillReturnRows(sqlmock.NewRows([]string{"jid", "id", "arguments"}).
+			AddRow("1", "web2", []byte(`[]`)).AddRow("1", "web1", []byte(`["gtad",{"test":true,"token":"abc"}]`)))
+	response := serveSaltReturnRequest("/salt_return?load_arguments=true")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"arguments":"gtad test=True token=[hidden]"`)
+	require.Equal(t, 1, strings.Count(response.Body.String(), `"arguments"`))
+	require.NoError(t, mock.ExpectationsWereMet())
 }

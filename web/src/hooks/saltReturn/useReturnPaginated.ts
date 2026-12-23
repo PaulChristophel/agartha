@@ -8,6 +8,8 @@ export interface Return {
   alter_time: string;
   full_ret: Record<string, unknown>;
   fun: string;
+  /** One line of text, if asked for: shortened and without secrets. */
+  arguments?: string;
   id: string;
   jid: string;
   return: Record<string, unknown>;
@@ -26,6 +28,7 @@ interface QueryParams {
   success?: boolean;
   load_return?: boolean;
   load_full_ret?: boolean;
+  load_arguments?: boolean;
   since?: string;
   until?: string;
   order_by?: string;

@@ -6,6 +6,8 @@ import usePage, { type PageOptions } from '../usePage.ts';
 
 export interface JobSummary {
   fun?: string;
+  /** One line of text, shortened and without secrets. */
+  arguments?: string;
   user?: string;
   /** Only the first few targets if they are a list. */
   tgt?: string | string[];
