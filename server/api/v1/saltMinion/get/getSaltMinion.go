@@ -233,13 +233,21 @@ func GetSaltMinion(c *gin.Context) {
 
 	// Get total count for pagination metadata before applying pagination
 	var totalCount int64
-	baseQuery.Count(&totalCount)
+	if err := baseQuery.Count(&totalCount).Error; err != nil {
+		log.Error("Failed to count minions", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to count minions.")
+		return
+	}
 
 	// Setup pagination for the query
 	paginatedQuery := baseQuery.Offset((page - 1) * perPage).Limit(perPage)
 
 	// Execute the query to find results
-	paginatedQuery.Find(&saltMinions)
+	if err := paginatedQuery.Find(&saltMinions).Error; err != nil {
+		log.Error("Failed to retrieve minions", zap.Error(err))
+		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve minions.")
+		return
+	}
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltMinions)))
 
 	// Generate pagination links

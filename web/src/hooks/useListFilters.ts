@@ -9,7 +9,10 @@ import useDebounce from './useDebounce.ts';
  * Keeps the filters, page and order of a list in the address, so that links, reloads and the Back
  * button work. Filters that people type are applied after a pause, without adding to the history.
  */
-export default function useListFilters<Name extends string>(typedNames: readonly Name[]) {
+export default function useListFilters<Name extends string>(
+  typedNames: readonly Name[],
+  defaultLimit = 25
+) {
   const { rows_per_page: preferredRows } = usePreferences();
   const [params, setParams] = useSearchParams();
 
@@ -58,6 +61,8 @@ export default function useListFilters<Name extends string>(typedNames: readonly
     typed,
     type: (name: Name, value: string) => setDraft(JSON.stringify({ ...typed, [name]: value })),
     set: (name: string, value: string) => update({ [name]: value }),
+    /** Changes several at once. Setting them one by one would lose all but the last. */
+    setAll: (values: Record<string, string>) => update(values),
     isFiltered: [...params.keys()].some((name) => !['page', 'limit', 'order_by'].includes(name)),
     clear: () => {
       const empty = read(new URLSearchParams());
@@ -73,7 +78,7 @@ export default function useListFilters<Name extends string>(typedNames: readonly
       });
     },
     page: Math.max(1, Math.floor(Number(params.get('page'))) || 1),
-    limit: Math.max(1, Math.floor(Number(params.get('limit'))) || preferredRows || 25),
+    limit: Math.max(1, Math.floor(Number(params.get('limit'))) || preferredRows || defaultLimit),
     orderBy: params.get('order_by') ?? '',
   };
 }

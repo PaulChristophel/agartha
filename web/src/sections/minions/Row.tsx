@@ -14,8 +14,8 @@ interface RowProps {
   row: {
     id: string;
     minion_id?: string;
-    grains?: Record<string, unknown>;
-    pillar?: Record<string, unknown>;
+    grains?: Record<string, unknown> | null;
+    pillar?: Record<string, unknown> | null;
     alter_time: string;
   };
   selected: boolean;
