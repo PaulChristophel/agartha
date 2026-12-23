@@ -109,6 +109,22 @@ func TestSavedJobs(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantBody: "A name is required.",
 		},
 		{
+			name: "gets a job of someone else without editing it", method: http.MethodGet, path: "/saved_jobs/3",
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(templateRow(8, true))
+				expectOwner(mock, 8)
+				expectShares(mock, "")
+			},
+			wantStatus: http.StatusOK, wantBody: `"name":"Ping"`,
+		},
+		{
+			name: "gets no hidden job", method: http.MethodGet, path: "/saved_jobs/3",
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			},
+			wantStatus: http.StatusNotFound,
+		},
+		{
 			name: "hides jobs that the caller can't see", method: http.MethodDelete, path: "/saved_jobs/3",
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))

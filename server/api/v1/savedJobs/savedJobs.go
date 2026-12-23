@@ -128,6 +128,26 @@ func (h handler) list(c *gin.Context) {
 	c.JSON(http.StatusOK, jobs)
 }
 
+// get retrieves one saved job.
+//
+//	@Summary		Get a saved job.
+//	@Description	Returns one of the caller's saved jobs, or one that others share with the caller, as the list has it.
+//	@Tags			SavedJobs
+//	@Produce		json
+//	@Param			id	path		int	true	"Saved job ID"
+//	@Success		200	{object}	SavedJob
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	if _, template, access, ok := h.find(c); ok {
+		c.JSON(http.StatusOK, toSavedJob(template, access))
+	}
+}
+
 // create saves a job.
 //
 //	@Summary		Save a job.
@@ -403,8 +423,8 @@ func (h handler) resolve(c *gin.Context) {
 	c.JSON(http.StatusOK, Resolved{Command: command, Playbook: playbook})
 }
 
-// findEditable loads the requested job. A job that the caller can't see looks like a missing one.
-func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
+// find loads the requested job with its teams. One that the caller can't see looks like a missing one.
+func (h handler) find(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
 	var template model.JobTemplate
 	var access teams.Access
 	user, ok := currentUser(c)
@@ -427,14 +447,22 @@ func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		httputil.NewError(c, http.StatusNotFound, "Saved job not found.")
+		return user, template, access, false
 	case err != nil:
 		fail(c, "load", err)
-	case !access.CanEdit(template.ID, template.UserID):
-		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this saved job.")
-	default:
-		return user, template, access, true
+		return user, template, access, false
 	}
-	return user, template, access, false
+	return user, template, access, true
+}
+
+// findEditable is find for jobs that the caller may change.
+func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
+	user, template, access, ok := h.find(c)
+	if ok && !access.CanEdit(template.ID, template.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this saved job.")
+		ok = false
+	}
+	return user, template, access, ok
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {

@@ -29,16 +29,20 @@ var (
 	// runRoutes are for starting and following jobs.
 	runRoutes = map[string]bool{
 		"GET /api/v1/saved_jobs":              true,
+		"GET /api/v1/saved_jobs/:id":          true,
 		"POST /api/v1/saved_jobs/:id/resolve": true,
 		"GET /api/v1/runs":                    true,
 		"POST /api/v1/runs":                   true,
 		"GET /api/v1/runs/:id":                true,
 		"GET /api/v1/jobs/:jid":               true,
 		"GET /api/v1/schedules":               true,
+		"GET /api/v1/schedules/:id":           true,
 		"POST /api/v1/schedules/:id/run":      true,
 	}
 	// readRoutes only read. Events, the cache, keys, credentials and users aren't among them.
 	readRoutes = map[string]bool{
+		"GET /api/v1/saved_jobs/:id":                       true,
+		"GET /api/v1/schedules/:id":                        true,
 		"GET /api/v1/saved_jobs":                           true,
 		"GET /api/v1/schedules":                            true,
 		"GET /api/v1/runs":                                 true,
@@ -70,6 +74,7 @@ var (
 	// handlers of the others ask TokenJobs.
 	jobRoutes = map[string]bool{
 		"GET /api/v1/saved_jobs":              true,
+		"GET /api/v1/saved_jobs/:id":          true,
 		"POST /api/v1/saved_jobs/:id/resolve": true,
 		"GET /api/v1/runs":                    true,
 		"POST /api/v1/runs":                   true,
@@ -178,7 +183,7 @@ func reachesJob(c *gin.Context, database *gorm.DB, route string, jobs []uint) (b
 	switch route {
 	case "GET /api/v1/saved_jobs", "GET /api/v1/runs", "POST /api/v1/runs":
 		return true, nil
-	case "POST /api/v1/saved_jobs/:id/resolve":
+	case "GET /api/v1/saved_jobs/:id", "POST /api/v1/saved_jobs/:id/resolve":
 		id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 		return err == nil && slices.Contains(jobs, uint(id)), nil
 	case "GET /api/v1/runs/:id":
