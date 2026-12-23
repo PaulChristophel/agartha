@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.61.0](https://github.com/PaulChristophel/agartha/compare/v0.60.0...v0.61.0) (2026-12-23)
+
+
+### Features
+
+* check what a runner has and lacks ([4e34c0f](https://github.com/PaulChristophel/agartha/commit/4e34c0f1b24dd7dea6e8513ed68b5f7cd4176a1f))
+* check what a runner has and lacks ([69787da](https://github.com/PaulChristophel/agartha/commit/69787da1927ee87cff44a76f54e3216aba668290))
+* install Ansible content and packages from own mirrors ([75c2886](https://github.com/PaulChristophel/agartha/commit/75c288691fb8b3d882e9a0c34303966ded24d74d))
+* install Ansible content and packages from own mirrors ([646c7a4](https://github.com/PaulChristophel/agartha/commit/646c7a489f675e9d0bbc65e3e5229076dee5d50e))
+
 ## [0.60.0](https://github.com/PaulChristophel/agartha/compare/v0.59.1...v0.60.0) (2026-12-23)
 
 
