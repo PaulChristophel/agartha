@@ -19,6 +19,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Credential | [Credential](/credentials) | Never shown again once it is saved |
 | Credential type | Credential type on [Administration](/admin) | Fields, then variables, environment variables and files with `{{ field }}` templates |
 | Execution node | **Runner** | An ordinary Salt minion that has Ansible |
+| Execution environment | The Ansible on the runner | Each group can have a runner with the version it needs |
 | Organization, team | [Team](/teams) | Shares things, but grants no access to machines |
 | Ad hoc command | **Run a command** on a device list | For minions, run Salt commands on the Run page instead |
 | Relaunch on failed hosts | **Retry** on the page of a job | Works for Salt commands too |
@@ -29,7 +30,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 - **Salt decides who may run what where.** Sharing a job with someone doesn't let them run it on machines that Salt keeps from them. See [Permissions](/help/permissions).
 - **There are two ways to reach a machine.** With a Salt minion on it, you need no SSH keys at all. Without one, a runner connects to it over SSH, as Tower does.
 - **A cleanup step doesn't hide a failure.** In Tower, a workflow counts a failure as handled when any step follows it. Here, only a step that runs *because of* the failure does that.
-- **Execution environments don't exist yet.** A playbook uses the Ansible that is installed where it runs. Collections and roles in its `requirements.yml` are installed for each project.
+- **The runner takes the place of execution environments.** A playbook uses the Ansible that is installed where it runs. A group that needs another version, even an old one, [sets up its own runner](/help/devices#set-up-a-runner) and installs that version there. If it needs several versions, it uses several runners, each with its own device list. Collections and roles in the `requirements.yml` of a project are installed for each project.
 
 ## Move a project over
 
