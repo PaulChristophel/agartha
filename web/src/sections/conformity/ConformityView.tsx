@@ -1,93 +1,103 @@
-import { useLocation, useNavigate } from 'react-router-dom';
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import React, { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import CircularProgress from '@mui/material/CircularProgress';
 
-import usePostConformity from 'src/hooks/conformity/usePostConformity.ts';
-import useConformityStatus from 'src/hooks/conformity/useConformityStatus.ts';
-import useConformityPaginated from 'src/hooks/conformity/useConformityPaginated.ts';
+import useDebounce from 'src/hooks/useDebounce.ts';
+import useConformityRefresh from 'src/hooks/conformity/useConformityRefresh.ts';
+import { useConformities, fetchAllConformities } from 'src/hooks/conformity/useConformities.ts';
+
+import { downloadBlob } from 'src/utils/downloadBlob.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { usePreferences } from 'src/api/preferences.ts';
 
 import AccessNote from 'src/components/AccessNote.tsx';
 
 import ConformityTable from './ConformityTable.tsx';
-import SearchConformity from './ConformitySearch.tsx';
+import ConformitySearch from './ConformitySearch.tsx';
 
-function useQuery() {
-  return new URLSearchParams(useLocation().search);
-}
+const DEFAULT_ORDER = 'false_count desc';
 
-const parseSuccess = (success: string | null): boolean | undefined => {
+const parseSuccess = (success: string): boolean | undefined => {
   if (success === 'true') return true;
   if (success === 'false') return false;
   return undefined;
 };
 
+/** Turns the local time from an input into UTC. */
+const toTime = (local: string | null) => {
+  const time = new Date(local ?? '');
+  return Number.isNaN(time.getTime()) ? undefined : time.toISOString();
+};
+
+/** Searches match the start of an ID. Older links may end in any number of wildcards. */
+const withoutTrailingWildcards = (id: string | null) => (id ?? '').trim().replace(/\*+$/, '');
+
 const ConformityView: React.FC = () => {
-  const query = useQuery();
-  const navigate = useNavigate();
-  const { postConformity } = usePostConformity();
-
-  const [minionID, setMinionID] = useState(query.get('id') || '');
-  const [success, setSuccess] = useState(query.get('success') || '');
-  const [since, setSince] = useState(query.get('since') || '');
-  const [until, setUntil] = useState(query.get('until') || '');
   const { rows_per_page: preferredRows } = usePreferences();
-  const [limit, setLimit] = useState<number>(Number(query.get('limit')) || preferredRows || 50);
-  const [page, setPage] = useState<number>(Number(query.get('page')) || 1);
-  const [orderBy, setOrderBy] = useState<string>(query.get('order_by') || '');
+  const [params, setParams] = useSearchParams();
+  const { refresh, isRefreshing, error: refreshError } = useConformityRefresh();
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<unknown>(null);
 
-  const parsedSuccess = useMemo(() => parseSuccess(success), [success]);
+  // The address holds all filters, so that links, reloads and the Back button work.
+  const id = withoutTrailingWildcards(params.get('id'));
+  const success = parseSuccess(params.get('success') ?? '');
+  const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+  const limit = Math.max(1, Math.floor(Number(params.get('limit'))) || preferredRows || 50);
+  const orderBy = params.get('order_by') || DEFAULT_ORDER;
 
-  const { isPending, getConformity } = useConformityStatus(); // Destructure isPending and getConformity here
+  const update = (values: Record<string, string>, replace = false) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (!('page' in values)) next.delete('page');
+        Object.entries(values).forEach(([name, value]) => {
+          if (value) next.set(name, value);
+          else next.delete(name);
+        });
+        return next;
+      },
+      { replace }
+    );
 
-  const queryParams = useMemo(
-    () => ({
-      id: minionID,
-      success: parsedSuccess,
-      since,
-      until,
-      limit,
-      page,
-      order_by: orderBy,
-    }),
-    [minionID, parsedSuccess, since, until, limit, page, orderBy]
-  );
-
-  const handleSetLimit = useCallback((newLimit: number) => {
-    setLimit(newLimit);
-  }, []);
-
-  const handleSetPage = useCallback((newPage: number) => {
-    setPage(newPage);
-  }, []);
-
-  const handleSetOrderBy = useCallback((newOrderBy: string) => {
-    setOrderBy(newOrderBy);
-  }, []);
-
+  const [search, setSearch] = useState(id);
+  const wanted = withoutTrailingWildcards(useDebounce(search, 300));
+  const written = useRef(id);
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (minionID) params.set('id', minionID.concat('*'));
-    if (success) params.set('success', success);
-    if (since) params.set('since', since);
-    if (until) params.set('until', until);
-    if (limit) params.set('limit', limit.toString());
-    if (page) params.set('page', page.toString());
-    if (orderBy) params.set('order_by', orderBy);
-    navigate({ search: params.toString() });
-  }, [minionID, success, since, until, limit, page, orderBy, navigate]);
+    if (wanted === written.current) return;
+    written.current = wanted;
+    // Typing doesn't add to the history.
+    update({ id: wanted }, true);
+    // Only typing changes the address here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+  useEffect(() => {
+    if (id === written.current) return;
+    // The ID changed by other means than typing, such as the Back button.
+    written.current = id;
+    setSearch(id);
+  }, [id]);
 
-  const { fetchAllData } = useConformityPaginated(queryParams, page, limit);
+  const filter = {
+    id: id ? `${id}*` : undefined,
+    success,
+    since: toTime(params.get('since')),
+    until: toTime(params.get('until')),
+    order_by: orderBy,
+  };
+  const { data, error, isPending } = useConformities({ ...filter, page, limit });
 
   const exportToCSV = async () => {
-    const data = await fetchAllData();
-    const csvRows = [
-      ['Minion ID', 'Successes', 'Failures', 'Changed', 'Unchanged', 'Conforming', 'Alter Time'], // Header row
-      ...data.map((row) => [
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      const rows = (await fetchAllConformities(filter)).map((row) => [
         row.id,
         row.true_count,
         row.false_count,
@@ -95,21 +105,24 @@ const ConformityView: React.FC = () => {
         row.unchanged_count,
         row.success,
         row.alter_time,
-      ]),
-    ];
-
-    const csvContent = `data:text/csv;charset=utf-8,${csvRows.map((e) => e.join(',')).join('\n')}`;
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'conformity_data.csv');
-    document.body.appendChild(link);
-    link.click();
+      ]);
+      const header = [
+        'Minion ID',
+        'Successes',
+        'Failures',
+        'Changed',
+        'Unchanged',
+        'Conforming',
+        'Alter Time',
+      ];
+      const csv = [header, ...rows].map((row) => row.join(',')).join('\n');
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'conformity_data.csv');
+    } catch (failure) {
+      setExportError(failure);
+    } finally {
+      setIsExporting(false);
+    }
   };
-
-  useEffect(() => {
-    getConformity(); // Call getConformity when the component mounts
-  }, [getConformity]);
 
   return (
     <Box>
@@ -117,36 +130,54 @@ const ConformityView: React.FC = () => {
         Conformity
       </Typography>
       <AccessNote of="jobs" />
-      <Button variant="contained" onClick={exportToCSV} sx={{ mb: 2 }}>
-        Export to CSV
-      </Button>
       <Button
-        variant="outlined"
-        onClick={() => {
-          postConformity();
-          getConformity(); // Call getConformity when the button is clicked
-        }}
-        sx={{ mb: 2, ml: 1 }}
-        disabled={isPending}
+        variant="contained"
+        onClick={() => void exportToCSV()}
+        disabled={isExporting}
+        sx={{ mb: 2 }}
       >
-        {isPending ? 'Refreshing...' : 'Refresh Table'}
+        {isExporting ? 'Exporting...' : 'Export to CSV'}
       </Button>
-      <SearchConformity
-        minionID={minionID}
-        setMinionID={setMinionID}
-        success={success}
-        setSuccess={setSuccess}
-        since={since}
-        setSince={setSince}
-        until={until}
-        setUntil={setUntil}
+      <Button variant="outlined" onClick={refresh} sx={{ mb: 2, ml: 1 }} disabled={isRefreshing}>
+        {isRefreshing ? 'Refreshing...' : 'Refresh Table'}
+      </Button>
+      {refreshError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Couldn’t refresh the table: {errorMessage(refreshError)}
+        </Alert>
+      )}
+      {exportError !== null && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Couldn’t export the table: {errorMessage(exportError)}
+        </Alert>
+      )}
+      <ConformitySearch
+        minionID={search}
+        setMinionID={setSearch}
+        success={success === undefined ? '' : String(success)}
+        since={params.get('since') ?? ''}
+        until={params.get('until') ?? ''}
+        setFilter={(name, value) => update({ [name]: value })}
+        onClear={() => {
+          setSearch('');
+          written.current = '';
+          update({ id: '', success: '', since: '', until: '' });
+        }}
       />
-      <ConformityTable
-        queryParams={queryParams}
-        setLimit={handleSetLimit}
-        setPage={handleSetPage}
-        setOrderBy={handleSetOrderBy}
-      />
+      {isPending && <CircularProgress color="success" />}
+      {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+      {data && !error && (
+        <ConformityTable
+          rows={data.results}
+          count={data.paging.count}
+          page={page}
+          limit={limit}
+          orderBy={orderBy}
+          setPage={(next) => update({ page: String(next) })}
+          setLimit={(next) => update({ limit: String(next) })}
+          setOrderBy={(next) => update({ order_by: next })}
+        />
+      )}
     </Box>
   );
 };

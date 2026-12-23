@@ -2,6 +2,7 @@ package conformity
 
 import (
 	"net/http"
+	"sync/atomic"
 
 	_ "github.com/PaulChristophel/agartha/server/httputil"
 
@@ -12,7 +13,7 @@ import (
 )
 
 var (
-	isRefreshing *bool
+	isRefreshing *atomic.Bool
 )
 
 type RefreshStatus struct {
@@ -42,7 +43,7 @@ func Refresh(c *gin.Context) {
 	var status RefreshStatus
 	log := logger.GetLogger()
 
-	if *isRefreshing {
+	if isRefreshing.Load() {
 		status = RefreshStatus{
 			Status:  "pending",
 			Message: "Materialized view refresh is already in progress",
@@ -58,6 +59,6 @@ func Refresh(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
-func SetOptions(refreshing *bool) {
+func SetOptions(refreshing *atomic.Bool) {
 	isRefreshing = refreshing
 }
