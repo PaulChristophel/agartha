@@ -109,7 +109,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({ minions, listID, onChange, 
       ]);
       setNotice({
         severity: 'success',
-        text: `Asked ${countMinions(minionIds.length)} for new grains and pillar. Reload the list in a moment to see them.`,
+        text: `Asked ${countMinions(minionIds.length)} for new grains and pillar. Refresh the list in a moment to see them.`,
       });
       setSelectedIds([]);
       setSelectAll(false);

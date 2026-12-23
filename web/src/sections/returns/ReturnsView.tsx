@@ -3,11 +3,13 @@ import React, { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
 import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
@@ -30,6 +32,7 @@ const parseSuccess = (success: string): boolean | undefined => {
 
 const ReturnsView: React.FC = () => {
   const filters = useListFilters(['jid', 'id', 'args']);
+  const auto = useAutoRefresh();
   const { get, set, page, limit, orderBy } = filters;
   // Links from a minion ask for its whole ID, so that web1 doesn't show web10 too.
   const minion = get('minion');
@@ -37,7 +40,7 @@ const ReturnsView: React.FC = () => {
   // The form drops unapplied changes whenever this object changes.
   const returnFilter = useMemo(() => parseReturnFilter(text || null), [text]);
 
-  const { returns, totalCount, isLoading, isUpdating, error } = useReturnPaginated(
+  const { returns, totalCount, isLoading, isUpdating, refreshing, error } = useReturnPaginated(
     {
       id: get('id'),
       minion,
@@ -55,7 +58,7 @@ const ReturnsView: React.FC = () => {
     },
     page,
     limit,
-    { keepPrevious: true }
+    { keepPrevious: true, interval: auto.interval }
   );
 
   return (
@@ -92,7 +95,9 @@ const ReturnsView: React.FC = () => {
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
         onSince={(since) => filters.setAll({ since, until: '' })}
-      />
+      >
+        <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
+      </ListNote>
       <PagedTable
         label="Returns"
         columns={COLUMNS}

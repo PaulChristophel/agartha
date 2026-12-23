@@ -11,6 +11,8 @@ interface Page<Row> {
 export interface PageOptions {
   /** Shows the old rows until the new ones arrive. Only for lists that stay the same list. */
   keepPrevious?: boolean;
+  /** Loads the rows again after this many milliseconds, while the page is in front. */
+  interval?: number | false;
 }
 
 export async function fetchPage<Row>(
@@ -37,15 +39,17 @@ export default function usePage<Row>(
   queryKey: QueryKey,
   url: string,
   params: object,
-  { keepPrevious = false }: PageOptions = {}
+  { keepPrevious = false, interval = false }: PageOptions = {}
 ) {
-  const { data, isPending, isPlaceholderData, error } = useQuery({
-    queryKey,
-    // These lists grow all the time, so opening one again always asks for new rows.
-    staleTime: 0,
-    placeholderData: keepPrevious ? keepPreviousData : undefined,
-    queryFn: ({ signal }) => fetchPage<Row>(url, params, signal),
-  });
+  const { data, isPending, isPlaceholderData, isFetching, dataUpdatedAt, error, refetch } =
+    useQuery({
+      queryKey,
+      // These lists grow all the time, so opening one again always asks for new rows.
+      staleTime: 0,
+      refetchInterval: interval,
+      placeholderData: keepPrevious ? keepPreviousData : undefined,
+      queryFn: ({ signal }) => fetchPage<Row>(url, params, signal),
+    });
 
   return {
     rows: data?.results ?? NOTHING,
@@ -53,6 +57,12 @@ export default function usePage<Row>(
     isLoading: isPending,
     /** The rows are still those of the last filter or page. */
     isUpdating: isPlaceholderData,
+    /** What the refresh controls need. */
+    refreshing: {
+      updatedAt: dataUpdatedAt,
+      isRefreshing: isFetching,
+      onRefresh: () => void refetch(),
+    },
     error,
   };
 }

@@ -3,10 +3,12 @@ import React, { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
 import useEventPaginated from 'src/hooks/saltEvent/useEventPaginated.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
+import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
@@ -23,12 +25,13 @@ const COLUMNS: Column[] = [
 
 const EventsView: React.FC = () => {
   const filters = useListFilters(['tag', 'master_id', 'fun', 'args']);
+  const auto = useAutoRefresh();
   const { get, set, page, limit, orderBy } = filters;
   const text = get('data_query');
   // The form drops unapplied changes whenever this object changes.
   const dataFilter = useMemo(() => parseDataFilter(text || null), [text]);
 
-  const { events, totalCount, isLoading, isUpdating, error } = useEventPaginated(
+  const { events, totalCount, isLoading, isUpdating, refreshing, error } = useEventPaginated(
     {
       tag: get('tag'),
       fun: get('fun'),
@@ -41,7 +44,7 @@ const EventsView: React.FC = () => {
     },
     page,
     limit,
-    { keepPrevious: true }
+    { keepPrevious: true, interval: auto.interval }
   );
 
   return (
@@ -72,7 +75,9 @@ const EventsView: React.FC = () => {
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
         onSince={(since) => filters.setAll({ since, until: '' })}
-      />
+      >
+        <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
+      </ListNote>
       <PagedTable
         label="Events"
         columns={COLUMNS}

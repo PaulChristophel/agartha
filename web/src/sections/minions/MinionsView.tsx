@@ -5,6 +5,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
+import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
 import useMinionPaginated, {
   fetchAllMinions,
@@ -16,6 +17,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import RefreshControls from 'src/components/RefreshControls.tsx';
 
 import MinionsTable from './MinionsTable.tsx';
 import MinionsSearch from './MinionsSearch.tsx';
@@ -23,6 +25,7 @@ import { toCSV, parseKeys, parseList, toKeyParam, toFilterParam } from './minion
 
 const MinionsView: React.FC = () => {
   const filters = useListFilters(['minion_id'], 50);
+  const auto = useAutoRefresh();
   const { get, set, setAll, page, limit, orderBy } = filters;
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
@@ -42,11 +45,11 @@ const MinionsView: React.FC = () => {
     until: get('until'),
     order_by: orderBy,
   };
-  const { minions, totalCount, isLoading, isUpdating, error } = useMinionPaginated(
+  const { minions, totalCount, isLoading, isUpdating, refreshing, error } = useMinionPaginated(
     query,
     page,
     limit,
-    { keepPrevious: true }
+    { keepPrevious: true, interval: auto.interval }
   );
 
   const exportToCSV = async () => {
@@ -104,7 +107,9 @@ const MinionsView: React.FC = () => {
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
         onSince={(since) => filters.setAll({ since, until: '' })}
-      />
+      >
+        <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
+      </ListNote>
       <MinionsTable
         minions={minions}
         listID={JSON.stringify([query, page, limit])}

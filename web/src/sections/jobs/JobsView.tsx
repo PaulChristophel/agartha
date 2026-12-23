@@ -3,12 +3,14 @@ import React, { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
 import useJobCounts from 'src/hooks/jid/useJobCounts.ts';
 import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
@@ -29,12 +31,13 @@ const SEARCHES_ALL = 6;
 
 const JobsView: React.FC = () => {
   const filters = useListFilters(['filter', 'fun', 'args']);
+  const auto = useAutoRefresh();
   const { get, set, page, limit, orderBy } = filters;
   const text = get('load_query');
   // The form drops unapplied changes whenever this object changes.
   const loadFilter = useMemo(() => parseDataFilter(text || null), [text]);
 
-  const { jids, totalCount, isLoading, isUpdating, error } = useJidPaginated(
+  const { jids, totalCount, isLoading, isUpdating, refreshing, error } = useJidPaginated(
     {
       filter: get('filter'),
       fun: get('fun'),
@@ -47,10 +50,13 @@ const JobsView: React.FC = () => {
     },
     page,
     limit,
-    { keepPrevious: true }
+    { keepPrevious: true, interval: auto.interval }
   );
 
-  const counts = useJobCounts(jids.map((job) => job.jid));
+  const counts = useJobCounts(
+    jids.map((job) => job.jid),
+    refreshing.updatedAt
+  );
 
   return (
     <Box>
@@ -78,7 +84,9 @@ const JobsView: React.FC = () => {
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
         onSince={(since) => filters.setAll({ since, until: '' })}
-      />
+      >
+        <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
+      </ListNote>
       <PagedTable
         label="Jobs"
         columns={COLUMNS}
