@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Fab from '@mui/material/Fab';
@@ -9,6 +9,7 @@ import Grid from '@mui/material/Grid';
 import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import RedoIcon from '@mui/icons-material/Redo';
 import Typography from '@mui/material/Typography';
@@ -36,6 +37,7 @@ import NetworkDetails from './NetworkDetails.tsx';
 import HardwareDetails from './HardwareDetails.tsx';
 import AnsibleFactsView from './AnsibleFactsView.tsx';
 import HighstatePreview from './HighstatePreview.tsx';
+import { comparePath } from '../compareMinions/comparePath.ts';
 import ConformityDetailsView from './ConformityDetailsView.tsx';
 import {
   type Outcome,
@@ -256,6 +258,9 @@ const MinionDetails: React.FC<{ minionID: string }> = ({ minionID }) => {
       <Typography variant="h4" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
         {minionID}
       </Typography>
+      <Button component={Link} to={comparePath(minionID)} size="small" sx={{ mb: 2 }}>
+        Compare with another minion
+      </Button>
       {running && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {running === 'preview' ? 'The preview is running.' : 'The highstate is running.'}

@@ -55,6 +55,10 @@ Each card shows only what you may see. **Arrange** hides cards and changes their
 
 “From” and “To” are left out unless you tick their box, because the dates would stay the same.
 
+## Compare two minions
+
+When a state works on one minion but not on another, compare them: tick both on [Minions](/minions) and choose **Compare two minions**, or choose **Compare with another minion** on the page of one. It shows where their grains, their pillar and their last highstates differ. Of lists, it shows only the items that one of them lacks.
+
 ## When something fails
 
 - [Jobs](/jobs) lists what ran. Open a job to see the output of each minion.
