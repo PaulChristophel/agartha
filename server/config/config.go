@@ -40,6 +40,7 @@ type Config struct {
 	Cleanup       CleanupOptions      `mapstructure:"cleanup" yaml:"cleanup"`
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
+	Metrics       MetricsOptions      `mapstructure:"metrics" yaml:"metrics"`
 }
 
 func NewConfig() *Config {
@@ -210,6 +211,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.Forward.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Metrics.validate(); err != nil {
 		errs = append(errs, err)
 	}
 

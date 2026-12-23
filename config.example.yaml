@@ -185,6 +185,13 @@ cleanup:
   # Events of the Salt master.
   events_days: 0
 
+# Numbers for Prometheus at /metrics. They cover all minions, so they need a token of their own, which
+# the monitoring system sends as a bearer token: at least 32 characters, such as from
+# "openssl rand -hex 32". Set it through AGARTHA_METRICS_TOKEN in production. Without it, there are no
+# metrics.
+metrics:
+  token: ""
+
 # Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
 # systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.
 # Results leave out the output of jobs, which can hold secrets. Leave everything empty to turn it off.

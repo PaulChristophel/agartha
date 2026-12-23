@@ -66,6 +66,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/forward"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/metrics"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/overrides"
@@ -342,6 +343,7 @@ func addServerRoutes(router *gin.Engine) {
 	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
+	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
 	alerts.AddRoutes(saltOperational, db.DB, upkeepService)
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
