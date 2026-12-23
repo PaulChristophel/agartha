@@ -58,7 +58,7 @@ func ListSaltReturnFuns(c *gin.Context) {
 	selection := []string{"fun"}
 
 	// Construct the base query with filters
-	filterQuery := db.Distinct(selection)
+	filterQuery := db.Distinct(selection).Order("fun")
 
 	if since != "" {
 		fromTime, err := time.Parse(time.RFC3339, since)

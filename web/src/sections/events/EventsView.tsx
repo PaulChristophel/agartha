@@ -44,7 +44,7 @@ const EventsView: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
+      <Typography variant="h4" gutterBottom>
         Events
       </Typography>
 

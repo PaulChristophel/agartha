@@ -106,7 +106,7 @@ export default function KeysTable({
         }}
       >
         <Typography sx={{ flex: '1 1 100%' }} variant={selected.length ? 'subtitle1' : 'h6'}>
-          {selected.length ? `${selected.length} selected` : 'Keys'}
+          {selected.length ? `${selected.length} selected` : 'Select keys to manage them'}
         </Typography>
         {selected.length ? (
           <>

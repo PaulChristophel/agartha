@@ -214,6 +214,9 @@ const MinionDetailsView: React.FC = () => {
 
   return (
     <Box sx={{ padding: 2 }}>
+      <Typography variant="h4" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
+        {minionID}
+      </Typography>
       {highstateRunning && (
         <Alert severity="info" sx={{ mb: 2 }}>
           The highstate is running.

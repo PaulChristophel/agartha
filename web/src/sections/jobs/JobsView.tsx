@@ -48,7 +48,7 @@ const JobsView: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
+      <Typography variant="h4" gutterBottom>
         Jobs
       </Typography>
       <AccessNote of="jobs" />

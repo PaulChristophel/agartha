@@ -55,7 +55,7 @@ const ReturnsView: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
+      <Typography variant="h4" gutterBottom>
         Returns
       </Typography>
       <AccessNote of="jobs" />

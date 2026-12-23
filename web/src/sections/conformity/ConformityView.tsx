@@ -161,7 +161,7 @@ const ConformityView: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
+      <Typography variant="h4" gutterBottom>
         Conformity
       </Typography>
       <AccessNote of="jobs" />
