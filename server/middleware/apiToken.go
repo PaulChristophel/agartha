@@ -34,6 +34,7 @@ var (
 		"GET /api/v1/runs":                    true,
 		"POST /api/v1/runs":                   true,
 		"GET /api/v1/runs/:id":                true,
+		"GET /api/v1/runs/:id/stream":         true,
 		"GET /api/v1/jobs/:jid":               true,
 		"GET /api/v1/schedules":               true,
 		"GET /api/v1/schedules/:id":           true,
@@ -49,6 +50,7 @@ var (
 		"GET /api/v1/schedules":                            true,
 		"GET /api/v1/runs":                                 true,
 		"GET /api/v1/runs/:id":                             true,
+		"GET /api/v1/runs/:id/stream":                      true,
 		"GET /api/v1/jobs/counts":                          true,
 		"GET /api/v1/jobs/:jid":                            true,
 		"GET /api/v1/jid":                                  true,
@@ -81,6 +83,7 @@ var (
 		"GET /api/v1/runs":                    true,
 		"POST /api/v1/runs":                   true,
 		"GET /api/v1/runs/:id":                true,
+		"GET /api/v1/runs/:id/stream":         true,
 		"GET /api/v1/jobs/:jid":               true,
 	}
 )
@@ -188,7 +191,7 @@ func reachesJob(c *gin.Context, database *gorm.DB, route string, jobs []uint) (b
 	case "GET /api/v1/saved_jobs/:id", "POST /api/v1/saved_jobs/:id/resolve":
 		id, err := strconv.ParseUint(c.Param("id"), 10, 63)
 		return err == nil && slices.Contains(jobs, uint(id)), nil
-	case "GET /api/v1/runs/:id":
+	case "GET /api/v1/runs/:id", "GET /api/v1/runs/:id/stream":
 		if _, err := strconv.ParseUint(c.Param("id"), 10, 63); err != nil {
 			return false, nil
 		}

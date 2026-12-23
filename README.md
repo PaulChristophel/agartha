@@ -299,6 +299,8 @@ curl "https://agartha.example.com/api/v1/runs/<id>?wait=50" -H "Authorization: B
 
 With `wait`, the answer comes once the run ended, or after that many seconds (60 at most). Ask again while `finished_at` is null.
 
+To follow a run instead, `GET /api/v1/runs/<id>/stream` sends it as a server-sent event whenever it changes, until it ended. `curl -N` shows them as they come. Streams end after 10 minutes at the latest; connect again to go on. A proxy in front of Agartha must not buffer or cut off these answers.
+
 To repeat a request safely after a timeout, send a header such as `Idempotency-Key: deploy-4711` with the POST. The same request with the same key returns the run that it started before instead of starting another.
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
