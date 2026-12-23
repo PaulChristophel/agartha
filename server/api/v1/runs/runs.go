@@ -123,6 +123,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.POST("/runs/test", h.test)
 	rg.POST("/runs/adhoc", h.adHoc)
 	rg.GET("/runs/:id", h.detail)
+	rg.GET("/runs/:id/stream", h.stream)
 	rg.POST("/runs/:id/stop", h.stopRollout)
 	rg.POST("/runs/:id/approve", h.approve)
 	rg.POST("/runs/master/:run/stop", h.stop)
@@ -342,32 +343,41 @@ func (h handler) detail(c *gin.Context) {
 			return
 		}
 	}
-	found, err := h.show(c, user, []model.JobRun{run})
+	shown, err := h.whole(c, user, run)
 	if err != nil {
 		fail(c, "load", err)
 		return
 	}
+	c.JSON(http.StatusOK, shown)
+}
+
+// whole returns a run as the user sees it, with the runs of its steps.
+func (h handler) whole(c *gin.Context, user model.AuthUser, run model.JobRun) (Run, error) {
+	found, err := h.show(c, user, []model.JobRun{run})
+	if err != nil {
+		return Run{}, err
+	}
 	shown := found[0]
-	if len(run.Steps) > 0 {
-		var steps []model.JobRun
-		if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
-			fail(c, "load", err)
-			return
-		}
-		for _, step := range steps {
-			if step.Step < len(shown.Steps) {
-				started := ToRun(step)
-				if step.UserID != user.ID {
-					started.hideMinions(saltaccess.From(c))
-				}
-				shown.Steps[step.Step].Run = &started
+	if len(run.Steps) == 0 {
+		return shown, nil
+	}
+	var steps []model.JobRun
+	if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
+		return Run{}, err
+	}
+	for _, step := range steps {
+		if step.Step < len(shown.Steps) {
+			started := ToRun(step)
+			if step.UserID != user.ID {
+				started.hideMinions(saltaccess.From(c))
 			}
-		}
-		for i, standing := range runs.Standings(run, steps) {
-			shown.Steps[i].State, shown.Steps[i].Due, shown.Steps[i].AskedAt = standing.State, standing.Due, standing.AskedAt
+			shown.Steps[step.Step].Run = &started
 		}
 	}
-	c.JSON(http.StatusOK, shown)
+	for i, standing := range runs.Standings(run, steps) {
+		shown.Steps[i].State, shown.Steps[i].Due, shown.Steps[i].AskedAt = standing.State, standing.Due, standing.AskedAt
+	}
+	return shown, nil
 }
 
 // waitForEnd returns once the run ended, the time is up, the client went away or Agartha stops.

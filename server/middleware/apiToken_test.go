@@ -114,6 +114,8 @@ func TestAPITokenAccess(t *testing.T) {
 		{access: "run", jobs: "[3,5]", method: "GET", route: "/runs/:id", path: "/runs/x"},
 		{access: "run", jobs: "[3,5]", method: "GET", route: "/runs/:id", path: "/runs/9", found: 1, want: true},
 		{access: "run", jobs: "[3,5]", method: "GET", route: "/runs/:id", path: "/runs/8", found: -1},
+		{access: "run", jobs: "[3,5]", method: "GET", route: "/runs/:id/stream", path: "/runs/9/stream", found: 1, want: true},
+		{access: "run", jobs: "[3,5]", method: "GET", route: "/runs/:id/stream", path: "/runs/8/stream", found: -1},
 		{access: "run", jobs: "[3,5]", method: "GET", route: "/jobs/:jid", path: "/jobs/2026", found: 1, want: true},
 		{access: "run", jobs: "[3,5]", method: "GET", route: "/jobs/:jid", path: "/jobs/2025", found: -1},
 	} {
