@@ -1,5 +1,6 @@
 import type { Minion } from 'src/hooks/saltMinion/useMinionPaginated.ts';
 
+import { toCsv } from 'src/utils/csv.ts';
 import { toColonNotation, toJSONPathNotation } from 'src/utils/grainKeys.ts';
 
 /** Reads a list from the address, where commas separate its items. */
@@ -27,12 +28,6 @@ const toFilterPath = (filter: string) => {
 export const toFilterParam = (filters: string[]) =>
   filters.map(toFilterPath).filter(Boolean).join(',');
 
-const csvCell = (value: unknown) => {
-  if (value === null || value === undefined) return '';
-  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-};
-
 /** Not every minion has every value, so the columns come from all rows. */
 const keysOf = (rows: Minion[], field: 'grains' | 'pillar') => [
   ...new Set(rows.flatMap((row) => Object.keys(row[field] ?? {}))),
@@ -41,7 +36,7 @@ const keysOf = (rows: Minion[], field: 'grains' | 'pillar') => [
 export function toCSV(rows: Minion[]): string {
   const grains = keysOf(rows, 'grains');
   const pillar = keysOf(rows, 'pillar');
-  return [
+  return toCsv([
     [
       'minion_id',
       'alter_time',
@@ -54,7 +49,5 @@ export function toCSV(rows: Minion[]): string {
       ...grains.map((key) => row.grains?.[key]),
       ...pillar.map((key) => row.pillar?.[key]),
     ]),
-  ]
-    .map((cells) => cells.map(csvCell).join(','))
-    .join('\n');
+  ]);
 }

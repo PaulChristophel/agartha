@@ -5,16 +5,20 @@ import Typography from '@mui/material/Typography';
 
 import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
-import useJobCounts from 'src/hooks/jid/useJobCounts.ts';
-import useJidPaginated from 'src/hooks/jid/useJidPaginated.ts';
+import useJobCounts, { fetchAllCounts } from 'src/hooks/jid/useJobCounts.ts';
+import useJidPaginated, { fetchJobs } from 'src/hooks/jid/useJidPaginated.ts';
+
+import { plainText } from 'src/utils/csv.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import ExportButton from 'src/components/ExportButton.tsx';
 import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
 import JobsSearch from './JobsSearch.tsx';
+import { text, functions, describeTarget } from './jobText.ts';
 import { parseDataFilter, serializeDataFilter } from '../events/dataFilter.ts';
 
 const COLUMNS: Column[] = [
@@ -33,21 +37,22 @@ const JobsView: React.FC = () => {
   const filters = useListFilters(['filter', 'fun', 'args']);
   const auto = useAutoRefresh();
   const { get, set, page, limit, orderBy } = filters;
-  const text = get('load_query');
+  const loadQuery = get('load_query');
   // The form drops unapplied changes whenever this object changes.
-  const loadFilter = useMemo(() => parseDataFilter(text || null), [text]);
+  const loadFilter = useMemo(() => parseDataFilter(loadQuery || null), [loadQuery]);
 
+  const query = {
+    filter: get('filter'),
+    fun: get('fun'),
+    args: get('args'),
+    load_summary: true,
+    since: get('since'),
+    until: get('until'),
+    order_by: orderBy,
+    load_query: serializeDataFilter(loadFilter),
+  };
   const { jids, totalCount, isLoading, isUpdating, refreshing, error } = useJidPaginated(
-    {
-      filter: get('filter'),
-      fun: get('fun'),
-      args: get('args'),
-      load_summary: true,
-      since: get('since'),
-      until: get('until'),
-      order_by: orderBy,
-      load_query: serializeDataFilter(loadFilter),
-    },
+    query,
     page,
     limit,
     { keepPrevious: true, interval: auto.interval }
@@ -58,12 +63,42 @@ const JobsView: React.FC = () => {
     refreshing.updatedAt
   );
 
+  const exportJobs = async () => {
+    const jobs = await fetchJobs(query);
+    const results = await fetchAllCounts(jobs.map((job) => job.jid));
+    return [
+      [
+        'Job ID',
+        'Function',
+        'Arguments',
+        'Target',
+        'User',
+        'Succeeded',
+        'Failed',
+        'No answer',
+        'Job recorded',
+      ],
+      ...jobs.map(({ jid, load, alter_time }) => [
+        jid,
+        plainText(functions(load?.fun)),
+        plainText(load?.arguments),
+        plainText(describeTarget(load)),
+        plainText(text(load?.user)),
+        results[jid]?.successful,
+        results[jid]?.failed,
+        results[jid]?.pending,
+        alter_time,
+      ]),
+    ];
+  };
+
   return (
     <Box>
       <Typography variant="h4" gutterBottom>
         Jobs
       </Typography>
       <AccessNote of="jobs" />
+      <ExportButton of="jobs" count={totalCount} load={exportJobs} />
       <JobsSearch
         filterName={filters.typed.filter}
         setFilterName={(value) => filters.type('filter', value)}
