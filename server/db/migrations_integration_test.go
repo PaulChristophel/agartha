@@ -55,7 +55,7 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	_, err = verificationDB.Exec(`INSERT INTO user_settings (user_id, token) VALUES (1, 'old hash'), (2, '')`)
 	require.NoError(t, err)
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 5)
+	requireMigrationVersion(t, migrator, 6)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
@@ -64,6 +64,11 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	var kept int
 	require.NoError(t, verificationDB.QueryRow(`SELECT count(*) FROM user_settings WHERE token <> ''`).Scan(&kept))
 	require.Zero(t, kept, "hashes of old Salt passwords remain")
+
+	require.NoError(t, migrator.Steps(-1))
+	requireMigrationVersion(t, migrator, 5)
+	_, err = verificationDB.Exec(`SELECT status FROM mat_conformity`)
+	require.NoError(t, err)
 
 	require.NoError(t, migrator.Steps(-1))
 	requireMigrationVersion(t, migrator, 4)
@@ -81,8 +86,8 @@ func TestSQLMigrationsSaltCacheCompatibility(t *testing.T) {
 	requireMigrationVersion(t, migrator, 1)
 	requireLegacyViewAfterDown(t, verificationDB)
 
-	require.NoError(t, migrator.Steps(4))
-	requireMigrationVersion(t, migrator, 5)
+	require.NoError(t, migrator.Steps(5))
+	requireMigrationVersion(t, migrator, 6)
 	requireMinionFixtures(t, verificationDB)
 	requireMaterializedKeys(t, verificationDB)
 }
@@ -121,7 +126,7 @@ func TestSQLMigrationsInApplicationSchema(t *testing.T) {
 	})
 
 	require.NoError(t, migrator.Up())
-	requireMigrationVersion(t, migrator, 5)
+	requireMigrationVersion(t, migrator, 6)
 	requireLatestHighstateIgnoresRunningCollision(t, verificationDB)
 	requireConformityUsesCacheWithoutKeyTable(t, verificationDB)
 	requireConformityUsesAcceptedDatabaseKeys(t, verificationDB)
@@ -467,6 +472,10 @@ func requireConformityUsesCacheWithoutKeyTable(t *testing.T, database *sql.DB) {
 func requireConformityUsesAcceptedDatabaseKeys(t *testing.T, database *sql.DB) {
 	t.Helper()
 
+	const refreshedAt = `SELECT max(refreshed_at) FROM mat_conformity`
+	var before, after time.Time
+	require.NoError(t, database.QueryRow(refreshedAt).Scan(&before))
+
 	_, err := database.Exec(`
 		CREATE TABLE salt_keys (
 			bank text NOT NULL,
@@ -490,6 +499,8 @@ func requireConformityUsesAcceptedDatabaseKeys(t *testing.T, database *sql.DB) {
 		REFRESH MATERIALIZED VIEW CONCURRENTLY mat_conformity;
 	`)
 	require.NoError(t, err)
+	require.NoError(t, database.QueryRow(refreshedAt).Scan(&after))
+	require.True(t, after.After(before), "the refresh must update its time")
 
 	requireConformity(t, database, []string{
 		"broken-one failed_to_run false 0 0 0 0",

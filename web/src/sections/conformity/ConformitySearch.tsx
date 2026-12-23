@@ -14,6 +14,8 @@ interface ConformitySearchProps {
   since: string;
   until: string;
   setFilter: (name: 'status' | 'since' | 'until', value: string) => void;
+  /** Whether filters outside of this form apply. */
+  isFiltered: boolean;
   onClear: () => void;
 }
 
@@ -24,6 +26,7 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
   since,
   until,
   setFilter,
+  isFiltered,
   onClear,
 }) => (
   <Box
@@ -76,7 +79,7 @@ const ConformitySearch: React.FC<ConformitySearchProps> = ({
       slotProps={{ inputLabel: { shrink: true } }}
       sx={{ flex: '1 1 220px' }}
     />
-    <Button onClick={onClear} disabled={!minionID && !status && !since && !until}>
+    <Button onClick={onClear} disabled={!isFiltered && !minionID && !status && !since && !until}>
       Clear filters
     </Button>
   </Box>

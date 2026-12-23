@@ -9,6 +9,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import useDebounce from 'src/hooks/useDebounce.ts';
 import useConformityRefresh from 'src/hooks/conformity/useConformityRefresh.ts';
+import { useConformitySummary } from 'src/hooks/conformity/useConformitySummary.ts';
 import {
   useConformities,
   fetchAllConformities,
@@ -22,6 +23,8 @@ import { usePreferences } from 'src/api/preferences.ts';
 
 import AccessNote from 'src/components/AccessNote.tsx';
 
+import DataAge from './DataAge.tsx';
+import SummaryBar from './SummaryBar.tsx';
 import ConformityTable from './ConformityTable.tsx';
 import { STATUSES, STATUS_NAMES } from './status.ts';
 import ConformitySearch from './ConformitySearch.tsx';
@@ -34,6 +37,16 @@ const parseStatus = (params: URLSearchParams): ConformityStatus | undefined => {
   if (!params.has('status') && params.get('success') === 'true') return 'conforming';
   if (!params.has('status') && params.get('success') === 'false') return 'non_conforming';
   return STATUS_NAMES.find((name) => name === params.get('status'));
+};
+
+const NO_FILTERS = {
+  id: '',
+  status: '',
+  success: '',
+  changed: '',
+  stale: '',
+  since: '',
+  until: '',
 };
 
 /** Turns the local time from an input into UTC. */
@@ -55,6 +68,8 @@ const ConformityView: React.FC = () => {
   // The address holds all filters, so that links, reloads and the Back button work.
   const id = withoutTrailingWildcards(params.get('id'));
   const status = parseStatus(params);
+  const changed = params.get('changed') === 'true' || undefined;
+  const stale = params.get('stale') === 'true' || undefined;
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
   const limit = Math.max(1, Math.floor(Number(params.get('limit'))) || preferredRows || 50);
   const orderBy = params.get('order_by') || DEFAULT_ORDER;
@@ -94,11 +109,22 @@ const ConformityView: React.FC = () => {
   const filter = {
     id: id ? `${id}*` : undefined,
     status,
+    changed,
+    stale,
     since: toTime(params.get('since')),
     until: toTime(params.get('until')),
     order_by: orderBy,
   };
   const { data, error, isPending } = useConformities({ ...filter, page, limit });
+
+  const { data: summary, error: summaryError } = useConformitySummary();
+
+  /** Replaces all filters at once. */
+  const filterBy = (values: Partial<typeof NO_FILTERS>) => {
+    setSearch('');
+    written.current = '';
+    update({ ...NO_FILTERS, ...values });
+  };
 
   const exportToCSV = async () => {
     setIsExporting(true);
@@ -160,6 +186,25 @@ const ConformityView: React.FC = () => {
           Couldn’t export the table: {errorMessage(exportError)}
         </Alert>
       )}
+      {summaryError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Couldn’t load the summary: {errorMessage(summaryError)}
+        </Alert>
+      )}
+      {summary?.refreshed_at && <DataAge refreshedAt={summary.refreshed_at} />}
+      {summary && (
+        <SummaryBar
+          summary={summary}
+          current={{ status, changed, stale }}
+          onSelect={(selected) =>
+            filterBy({
+              status: selected.status ?? '',
+              changed: selected.changed ? 'true' : '',
+              stale: selected.stale ? 'true' : '',
+            })
+          }
+        />
+      )}
       <ConformitySearch
         minionID={search}
         setMinionID={setSearch}
@@ -169,17 +214,15 @@ const ConformityView: React.FC = () => {
         setFilter={(name, value) =>
           update({ [name]: value, ...(name === 'status' && { success: '' }) })
         }
-        onClear={() => {
-          setSearch('');
-          written.current = '';
-          update({ id: '', status: '', success: '', since: '', until: '' });
-        }}
+        isFiltered={Boolean(changed || stale)}
+        onClear={() => filterBy({})}
       />
       {isPending && <CircularProgress color="success" />}
       {error && <Alert severity="error">{errorMessage(error)}</Alert>}
       {data && !error && (
         <ConformityTable
           rows={data.results}
+          summary={summary}
           count={data.paging.count}
           page={page}
           limit={limit}

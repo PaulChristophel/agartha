@@ -46,6 +46,8 @@ var orderExpression = strings.NewReplacer(
 //	@Param			id			query	string	false	"Filter items by minion id (Supports wildcards * and ? for single char matches.)"
 //	@Param			success		query	boolean	false	"Filter items by success status (true/false). This can be null so it's a string in the database."
 //	@Param			status		query	string	false	"Filter items by status. Only conforming minions have success true."	Enums(conforming, non_conforming, failed_to_run, no_highstate)
+//	@Param			changed		query	boolean	false	"Filter items by whether states made changes"
+//	@Param			stale		query	boolean	false	"Filter items by whether the last check-in was more than 7 days before the data was refreshed"
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			limit		query	int		false	"Number of items per page"
@@ -106,6 +108,19 @@ func GetConformities(c *gin.Context) {
 			return
 		}
 		filterQuery = filterQuery.Where("status = ?", status)
+	}
+
+	for name, condition := range map[string]string{"changed": isChanged, "stale": isStale} {
+		value := c.Query(name)
+		if value == "" {
+			continue
+		}
+		wanted, err := strconv.ParseBool(value)
+		if err != nil {
+			httputil.NewError(c, http.StatusBadRequest, "invalid "+name+" parameter")
+			return
+		}
+		filterQuery = filterQuery.Where("("+condition+") = ?", wanted)
 	}
 
 	if since != "" {
