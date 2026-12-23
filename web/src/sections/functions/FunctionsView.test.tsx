@@ -5,7 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import FunctionsView from './FunctionsView.tsx';
-import { chooses, fillDays, firstDay, failedShare } from './history.ts';
+import { chooses, fillDays, firstDay, failedShare, returnsPath } from './history.ts';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
@@ -93,6 +93,18 @@ describe('history', () => {
     expect(chooses(['runner.*'], 'runner.state.orch')).toBe(true);
     expect(chooses(['state.apply'], 'state.apply_x')).toBe(false);
     expect(chooses([], 'anything')).toBe(true);
+  });
+
+  it('links to the returns of a day', () => {
+    const link = (...given: Parameters<typeof returnsPath>) =>
+      Object.fromEntries(new URLSearchParams(returnsPath(...given).split('?')[1]));
+    expect(link(['runner.*', '{a.b,c.d}'], '2026-12-31', '2026-12-31', true)).toEqual({
+      fun: 'runner.*,{a.b,c.d}',
+      since: '2026-12-31T00:00',
+      until: '2027-01-01T00:00',
+      success: 'false',
+    });
+    expect(link([], '2026-12-01')).toEqual({ since: '2026-12-01T00:00' });
   });
 
   it('never rounds failures away', () => {

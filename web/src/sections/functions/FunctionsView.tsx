@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSearchParams, Link as RouterLink } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
 
 import Link from '@mui/material/Link';
 import Alert from '@mui/material/Alert';
@@ -25,7 +25,15 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 import DayBars from './DayBars.tsx';
-import { chooses, firstDay, fillDays, byFailures, failedShare, ALL_RUNNERS } from './history.ts';
+import {
+  chooses,
+  firstDay,
+  fillDays,
+  byFailures,
+  failedShare,
+  returnsPath,
+  ALL_RUNNERS,
+} from './history.ts';
 
 const PERIODS = [30, 90, 365];
 const ROWS = 25;
@@ -34,6 +42,7 @@ const nameOf = (fun: string) => (fun === ALL_RUNNERS ? 'All runners' : functionL
 
 /** Shows how often functions ran and failed over time, to notice when more of them fail. */
 const FunctionsView: React.FC = () => {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [page, setPage] = useState(0);
   const chosen = params.getAll('fun');
@@ -118,12 +127,14 @@ const FunctionsView: React.FC = () => {
             days={filled}
             value={(day) => day.failed}
             color="error"
+            onPick={(day) => navigate(returnsPath(chosen, day, day, true))}
           />
           <DayBars
             title={`All runs: ${runs.toLocaleString()}`}
             days={filled}
             value={(day) => day.succeeded + day.failed}
             color="primary"
+            onPick={(day) => navigate(returnsPath(chosen, day, day))}
           />
           <Paper variant="outlined">
             <TableContainer>
@@ -150,7 +161,19 @@ const FunctionsView: React.FC = () => {
                           {functionLabel(row.fun)}
                         </Link>
                       </TableCell>
-                      <TableCell align="right">{row.failed.toLocaleString()}</TableCell>
+                      <TableCell align="right">
+                        {row.failed > 0 ? (
+                          <Link
+                            component={RouterLink}
+                            to={returnsPath([row.fun], firstDay(days), '', true)}
+                            aria-label={`${row.failed.toLocaleString()} failed returns of ${functionLabel(row.fun)}`}
+                          >
+                            {row.failed.toLocaleString()}
+                          </Link>
+                        ) : (
+                          0
+                        )}
+                      </TableCell>
                       {comparable && (
                         <TableCell align="right">{row.failed_before.toLocaleString()}</TableCell>
                       )}
@@ -161,7 +184,7 @@ const FunctionsView: React.FC = () => {
                       <TableCell align="right">
                         <Link
                           component={RouterLink}
-                          to={`/returns?${new URLSearchParams({ fun: row.fun }).toString()}`}
+                          to={returnsPath([row.fun], firstDay(days))}
                           aria-label={`Returns of ${functionLabel(row.fun)}`}
                         >
                           Returns

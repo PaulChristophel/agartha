@@ -41,3 +41,17 @@ export const failedShare = (succeeded: number, failed: number) => {
   const share = (failed / runs) * 100;
   return share > 0 && share < 0.1 ? '<0.1%' : `${Math.round(share * 10) / 10}%`;
 };
+
+const nextDay = (day: string) => {
+  const date = new Date(`${day}T00:00:00`);
+  return dayText(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
+};
+
+/** Links to the returns behind a number, of all functions if none are given. */
+export function returnsPath(functions: string[], since: string, until = '', onlyFailed = false) {
+  const params = new URLSearchParams({ since: `${since}T00:00` });
+  if (until) params.set('until', `${nextDay(until)}T00:00`);
+  if (functions.length > 0) params.set('fun', functions.join(','));
+  if (onlyFailed) params.set('success', 'false');
+  return `/returns?${params.toString()}`;
+}
