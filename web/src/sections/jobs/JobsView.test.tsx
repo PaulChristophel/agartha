@@ -61,7 +61,10 @@ const show = (path: string) => {
   );
   return router;
 };
-const requests = () => mocks.get.mock.calls.map(([, options]) => options.params);
+const requests = () =>
+  mocks.get.mock.calls
+    .filter(([url]) => url !== '/api/v1/jobs/counts')
+    .map(([, options]) => options.params);
 const lastRequest = () => requests().at(-1);
 
 describe('the job, return and event lists', () => {
@@ -75,6 +78,23 @@ describe('the job, return and event lists', () => {
     expect(screen.getByText('gtad test=True')).toBeInTheDocument();
     expect(screen.getByText('web1, web2, web3 and 2 more')).toBeInTheDocument();
     expect(screen.getByText('ann')).toBeInTheDocument();
+  });
+
+  it('shows how many minions succeeded, failed or have not answered', async () => {
+    mocks.get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/v1/jobs/counts'
+          ? { data: { [job.jid]: { successful: 3, failed: 1, pending: 2 } } }
+          : page([job])
+      )
+    );
+    show('/jobs');
+    expect(await screen.findByText('3 succeeded')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '1 failed' })).toHaveAttribute(
+      'href',
+      `/returns?jid=${job.jid}&success=false`
+    );
+    expect(screen.getByText('2 no answer')).toBeInTheDocument();
   });
 
   it('applies a typed search once, on the first page, and keeps the old rows meanwhile', async () => {

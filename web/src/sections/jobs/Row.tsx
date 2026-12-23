@@ -5,16 +5,20 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { Collapse, TableRow, TableCell, IconButton } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 
+import type { JobCounts } from 'src/hooks/jid/useJobCounts.ts';
 import type { Job, JobSummary } from 'src/hooks/jid/useJidPaginated.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 
 import FunctionCell from 'src/components/FunctionCell.tsx';
 
+import JobResults from './JobResults.tsx';
 import JobDetailsPanel from './JobDetailsPanel.tsx';
 
 interface RowProps {
   row: Job;
+  /** Not there until they are loaded. */
+  counts?: JobCounts;
 }
 
 /** Salt stores whatever a job was started with, so nothing about its values is certain. */
@@ -34,7 +38,7 @@ const describeTarget = (load: JobSummary | null) => {
   return `${load.tgt.map(text).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 };
 
-export default function Row({ row }: RowProps) {
+export default function Row({ row, counts }: RowProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -57,10 +61,11 @@ export default function Row({ row }: RowProps) {
           {describeTarget(row.load)}
         </TableCell>
         <TableCell>{text(row.load?.user)}</TableCell>
+        <TableCell>{counts && <JobResults jid={row.jid} counts={counts} />}</TableCell>
         <TableCell>{formatTime(row.alter_time)}</TableCell>
       </TableRow>
       <TableRow>
-        <TableCell sx={{ py: 0 }} colSpan={6}>
+        <TableCell sx={{ py: 0 }} colSpan={7}>
           <Collapse in={open} timeout="auto" unmountOnExit>
             {open && <JobDetailsPanel jid={row.jid} />}
           </Collapse>
