@@ -139,4 +139,5 @@ Nothing can connect to such a board directly. Add the computer that it is plugge
 | Host key verification failed | [Trust its SSH key](#trust-the-ssh-keys) |
 | Permission denied | Check the user, and that its public key is on the device |
 | Python not found | Install Python on the device, or use the `raw` module, which needs none |
+| Python is too old | Install a newer one on the device, such as `python3.12`. Ansible finds it by itself. The variable `ansible_python_interpreter` can name one in another place |
 | The runner doesn't answer | Try `test.ping` on the runner on the [Run](/run) page |

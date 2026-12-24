@@ -144,33 +144,49 @@ func (c *copying) copyProject(ctx context.Context, playbook playbooks.Detail, mi
 	})
 }
 
-func inventoryFor(groups []string) string {
-	var lines strings.Builder
-	lines.WriteString("localhost ansible_connection=local\n")
-	for _, name := range groups {
-		lines.WriteString("[" + name + "]\nlocalhost\n")
-	}
-	return lines.String()
-}
+// saltPython is a template for the Python that a minion uses for its own tasks. Like Ansible, it prefers
+// a newer Python that has its version in its name. Only without one, it takes the Python that comes with
+// Salt, because the one of the system may be too old for Ansible. The configuration of a project wins.
+// It is read from its file, because lookup('config') returns this variable itself since Ansible 2.20.
+const saltPython = `{% set wanted = lookup('env', 'ANSIBLE_PYTHON_INTERPRETER') or ` +
+	`((lookup('ini', 'interpreter_python', section='defaults', file=ansible_config_file, default='auto') ` +
+	`if ansible_config_file | default('') else 'auto').split(';')[0] | trim) or 'auto' %}` +
+	`{{ wanted if not wanted.startswith('auto') else lookup('pipe', 'for name in ' ~ ` +
+	`(lookup('config', 'INTERPRETER_PYTHON_FALLBACK') | reject('in', ['/usr/bin/python3', 'python3', '/usr/bin/python', 'python']) | join(' ')) ~ ` +
+	`'; do command -v "$name" >/dev/null && echo auto && exit; done; ` +
+	`command -v /opt/saltstack/salt/bin/python3 || echo auto') }}`
+
+// minionGroup holds a minion that runs a playbook on itself.
+const minionGroup = "agartha_minion"
 
 // localInventory is the inventory of a minion that belongs to groups of an inventory. A minion runs the
-// playbook on itself, so it is JSON about localhost.
+// playbook on itself, so it is JSON about localhost. Without an inventory, it has only the groups.
 func localInventory(minion string, groups []string, ansible *model.InventoryAnsible) (string, error) {
 	host := map[string]any{"localhost": map[string]any{"ansible_connection": "local"}}
 	member, children := map[string]any{"localhost": map[string]any{}}, map[string]any{}
 	for _, name := range groups {
 		children[name] = map[string]any{"hosts": member}
 	}
-	for _, group := range ansible.Groups {
-		_, chosen := children[group.Name]
-		if !chosen && !devices.Holds(group, minion) {
-			continue
-		}
-		children[group.Name] = map[string]any{"hosts": member, "vars": group.Variables}
-	}
 	all := map[string]any{"hosts": host, "children": children}
-	if len(ansible.Variables) > 0 {
-		all["vars"] = ansible.Variables
+	// A group of its own, because other devices that a playbook adds must look for Python themselves.
+	// The lowest priority lets all other groups win.
+	children[minionGroup] = map[string]any{"hosts": member, "vars": map[string]any{
+		"ansible_python_interpreter": saltPython, "ansible_group_priority": 0,
+	}}
+	if ansible != nil {
+		if len(ansible.Variables) > 0 {
+			all["vars"] = ansible.Variables
+		}
+		if _, own := ansible.Variables["ansible_python_interpreter"]; own {
+			delete(children, minionGroup)
+		}
+		for _, group := range ansible.Groups {
+			_, chosen := children[group.Name]
+			if !chosen && !devices.Holds(group, minion) {
+				continue
+			}
+			children[group.Name] = map[string]any{"hosts": member, "vars": group.Variables}
+		}
 	}
 	encoded, err := json.Marshal(map[string]any{"all": all})
 	return string(encoded), err
@@ -214,11 +230,15 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	for _, name := range groups {
 		inventory.WriteString("+" + name)
 	}
-	inventory.WriteString(".ini")
+	inventory.WriteString(".json")
 	isProject := len(playbook.Archive) > 0
 
 	copying := copying{service: s, salt: salt}
-	function, args, kwargs := writeFile(inventory.String(), inventoryFor(groups))
+	contents, err := localInventory("", groups, nil)
+	if err != nil {
+		return launch{}, err
+	}
+	function, args, kwargs := writeFile(inventory.String(), contents)
 	// This also creates the folder.
 	ready, err := copying.step(ctx, model.JobCommand{
 		Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs,

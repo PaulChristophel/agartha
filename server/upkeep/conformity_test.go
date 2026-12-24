@@ -41,6 +41,14 @@ func TestRefreshConformity(t *testing.T) {
 	// Without any minions the data has no age, which must not refresh it every time.
 	require.NoError(t, service.refreshConformity(t.Context()))
 	require.NoError(t, mock.ExpectationsWereMet())
+
+	service, mock = newService(t, config.Config{Conformity: config.ConformityOptions{RefreshHours: 24}})
+	expectRefreshCheck(mock, nil)
+	mock.ExpectExec("REFRESH MATERIALIZED VIEW").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+	require.NoError(t, service.refreshConformity(t.Context()))
+	require.NoError(t, service.refreshConformity(t.Context()))
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestRefreshConformityIsLeftToPeople(t *testing.T) {

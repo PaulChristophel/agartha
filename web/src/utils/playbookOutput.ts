@@ -59,6 +59,12 @@ function debugText(result: Dict): string {
   return shown.map(([key, value]) => `${clean(key)}: ${linesOf(value).join('\n')}`).join('\n');
 }
 
+/** What Python or Ansible say if the Python of a machine is too old for this version of Ansible. */
+const OLD_PYTHON =
+  /future feature annotations is not defined|[Aa]nsible(-core)? requires (a minimum of )?Python/;
+const OLD_PYTHON_ADVICE =
+  'The Python on this machine is too old for this version of Ansible. Install a newer one there, or set the variable ansible_python_interpreter to the path of one.';
+
 function formatResult(host: string, result: Dict, item?: string): string[] {
   const label = `[${clean(host)}]${item === undefined ? '' : ` => (item=${item})`}`;
   const lines: string[] = dicts(Array.isArray(result.diff) ? result.diff : [result.diff]).flatMap(
@@ -66,9 +72,16 @@ function formatResult(host: string, result: Dict, item?: string): string[] {
   );
   if (result.unreachable || result.failed) {
     lines.push(red(`${result.unreachable ? 'unreachable' : 'failed'}: ${label}`));
-    [result.msg, result.stderr, result.module_stderr, result.stdout].forEach((text) =>
-      linesOf(text).forEach((line) => lines.push(`    ${red(line)}`))
+    const problems = [result.msg, result.stderr, result.module_stderr, result.stdout];
+    // Gathering facts runs modules of its own, and says only here why they failed.
+    Object.entries(isDict(result.failed_modules) ? result.failed_modules : {}).forEach(
+      ([name, module]) => {
+        if (isDict(module)) problems.push(`${name}:`, module.msg, module.module_stderr);
+      }
     );
+    const shown = problems.flatMap(linesOf);
+    if (shown.some((line) => OLD_PYTHON.test(line))) shown.push(OLD_PYTHON_ADVICE);
+    shown.forEach((line) => lines.push(`    ${red(line)}`));
   } else if (result.skipped) {
     lines.push(cyan(`skipping: ${label}`));
   } else {
