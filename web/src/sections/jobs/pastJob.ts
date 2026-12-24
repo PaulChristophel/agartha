@@ -57,9 +57,8 @@ export function pendingMinions({ targets, returns }: JobDetails): string[] {
   return (targets ?? []).filter((id) => !answered.has(id)).sort();
 }
 
-/** The minions that failed or, when the targets are known, never answered. */
-export function unsuccessfulMinions({ targets, returns }: JobDetails): string[] {
+/** The minions that answered, but without success. */
+export function failedMinions({ returns }: JobDetails): string[] {
   const succeeded = new Set(returns.filter((row) => row.success).map((row) => row.id));
-  const candidates = new Set([...(targets ?? []), ...returns.map((row) => row.id)]);
-  return [...candidates].filter((id) => !succeeded.has(id)).sort();
+  return [...new Set(returns.map((row) => row.id))].filter((id) => !succeeded.has(id)).sort();
 }

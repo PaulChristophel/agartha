@@ -263,7 +263,7 @@ A saved job can ask questions each time it runs. Edit the job and choose **Ask f
 
 ### Retrying failed minions
 
-When a job didn't succeed everywhere, **Retry on N unsuccessful minions** on its job page starts the exact same command again, targeting only those minions as a list. The Run and Saved jobs pages show the same button under results that came back with failures, such as state runs with a failed state. Playbooks that Agartha started run again with the same version and options. For playbooks on the Salt master, the retry targets the hosts that failed or that Ansible couldn't reach.
+When a job didn't succeed everywhere, its job page has a button such as **Retry on 1 failed and 4 without a return…**. It asks first, and can leave out the minions that sent no return, because they may still be running the job. Then it starts the exact same command again, targeting only the chosen minions as a list. The Run and Saved jobs pages show a similar button under results that came back with failures, such as state runs with a failed state. Playbooks that Agartha started run again with the same version and options. For playbooks on the Salt master, the retry targets the hosts that failed or that Ansible couldn't reach.
 
 ### Teams
 

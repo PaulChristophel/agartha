@@ -39,6 +39,7 @@ import { isApiError } from 'src/api/client.ts';
 import SaltOutput from 'src/components/SaltOutput.tsx';
 
 import JobActions from './JobActions.tsx';
+import { pendingMinions } from './pastJob.ts';
 import PlaybookProgress from './PlaybookProgress.tsx';
 
 function timestamp(value: string | null) {
@@ -58,6 +59,14 @@ function Payload({ label, children }: { label: string; children: ReactNode }) {
     </Box>
   );
 }
+
+const statusOf = (row?: JobReturn) => (row ? (row.success ? 'successful' : 'failed') : 'pending');
+
+const STATUS = {
+  successful: { color: 'success', label: 'Successful' },
+  failed: { color: 'error', label: 'Failed' },
+  pending: { color: 'default', label: 'No return' },
+} as const;
 
 /** Loads the output of a minion once it is shown, because jobs can have many large ones. */
 function MinionOutput({
@@ -123,10 +132,17 @@ export default function JobDetailsPanel({
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
-  const rows = (data?.returns ?? []).filter(
-    (row) =>
-      row.id.toLowerCase().includes(search.toLowerCase()) &&
-      (status === 'all' || row.success === (status === 'successful'))
+  // Minions that were targeted but never answered are listed too, without a return.
+  const minions: { id: string; row?: JobReturn }[] = data
+    ? [
+        ...data.returns.map((row) => ({ id: row.id, row })),
+        ...pendingMinions(data).map((id) => ({ id })),
+      ].sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)))
+    : [];
+  const rows = minions.filter(
+    ({ id, row }) =>
+      id.toLowerCase().includes(search.toLowerCase()) &&
+      (status === 'all' || status === statusOf(row))
   );
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1));
 
@@ -265,7 +281,7 @@ export default function JobDetailsPanel({
             <TextField
               select
               size="small"
-              label="Return status"
+              label="Status"
               value={status}
               sx={{ minWidth: 170 }}
               onChange={(event) => {
@@ -273,9 +289,10 @@ export default function JobDetailsPanel({
                 setPage(0);
               }}
             >
-              <MenuItem value="all">All returns</MenuItem>
+              <MenuItem value="all">All minions</MenuItem>
               <MenuItem value="successful">Successful</MenuItem>
               <MenuItem value="failed">Failed</MenuItem>
+              <MenuItem value="pending">No return</MenuItem>
             </TextField>
           </Stack>
           <TableContainer>
@@ -289,33 +306,33 @@ export default function JobDetailsPanel({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.slice(currentPage * 25, (currentPage + 1) * 25).map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell sx={{ overflowWrap: 'anywhere' }}>{row.id}</TableCell>
+                {rows.slice(currentPage * 25, (currentPage + 1) * 25).map(({ id, row }) => (
+                  <TableRow key={id}>
+                    <TableCell sx={{ overflowWrap: 'anywhere' }}>{id}</TableCell>
                     <TableCell>
-                      <Chip
-                        size="small"
-                        color={row.success ? 'success' : 'error'}
-                        label={row.success ? 'Successful' : 'Failed'}
-                      />
+                      <Chip size="small" {...STATUS[statusOf(row)]} />
                     </TableCell>
-                    <TableCell>{timestamp(row.alter_time)}</TableCell>
+                    <TableCell>{row ? timestamp(row.alter_time) : '–'}</TableCell>
                     <TableCell>
-                      <Payload label="Return">
-                        <MinionOutput
-                          jid={jid}
-                          row={row}
-                          field="return"
-                          format={(value) =>
-                            onRunner?.playbook || onRunner?.adHoc
-                              ? formatMasterRun(row.id, { result: value })
-                              : formatMinion(row.id, value, isStateFunction(row.fun))
-                          }
-                        />
-                      </Payload>
-                      <Payload label="Full return">
-                        <MinionOutput jid={jid} row={row} field="full_ret" />
-                      </Payload>
+                      {row && (
+                        <>
+                          <Payload label="Return">
+                            <MinionOutput
+                              jid={jid}
+                              row={row}
+                              field="return"
+                              format={(value) =>
+                                onRunner?.playbook || onRunner?.adHoc
+                                  ? formatMasterRun(row.id, { result: value })
+                                  : formatMinion(row.id, value, isStateFunction(row.fun))
+                              }
+                            />
+                          </Payload>
+                          <Payload label="Full return">
+                            <MinionOutput jid={jid} row={row} field="full_ret" />
+                          </Payload>
+                        </>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -324,7 +341,7 @@ export default function JobDetailsPanel({
           </TableContainer>
           {!rows.length && (
             <Typography>
-              {data.returns.length ? 'No returns match these filters.' : 'No returns received yet.'}
+              {minions.length ? 'No minions match these filters.' : 'No returns received yet.'}
             </Typography>
           )}
           {rows.length > 25 && (
