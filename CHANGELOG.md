@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.64.2](https://github.com/PaulChristophel/agartha/compare/v0.64.1...v0.64.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* don't show jobs with several functions as failed ([4e6b0df](https://github.com/PaulChristophel/agartha/commit/4e6b0df4b8ffa3b689f60009db72803e0d7f675d))
+* don't show jobs with several functions as failed ([cd1d5ab](https://github.com/PaulChristophel/agartha/commit/cd1d5ab7105b39079d50b49d7f57a2c1fc94ad40))
+* show which minions a job retry covers, and ask first ([ab18501](https://github.com/PaulChristophel/agartha/commit/ab185011dc9f9dd5c4476e2f5458f91a03ecd635))
+* show which minions a job retry covers, and ask first ([03977b4](https://github.com/PaulChristophel/agartha/commit/03977b4eb940521658775008c7703dbaddf8b961))
+
 ## [0.64.1](https://github.com/PaulChristophel/agartha/compare/v0.64.0...v0.64.1) (2026-12-24)
 
 
