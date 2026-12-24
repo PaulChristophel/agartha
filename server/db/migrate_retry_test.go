@@ -32,6 +32,7 @@ func TestRetryTemporary(t *testing.T) {
 	}{
 		"succeeds at once":            {errs: []error{nil}},
 		"lock timeout":                {errs: []error{lockTimeout, nil}, delays: []time.Duration{time.Second}},
+		"statement timeout":           {errs: []error{&pgconn.PgError{Code: "57014"}, nil}, delays: []time.Duration{time.Second}},
 		"too many connections":        {errs: []error{fmt.Errorf("lock: %w", &pq.Error{Code: "53300"}), nil}, delays: []time.Duration{time.Second}},
 		"network":                     {errs: []error{&net.OpError{Op: "dial", Err: errors.New("refused")}, nil}, delays: []time.Duration{time.Second}},
 		"changed by another session":  {errs: []error{&pgconn.PgError{Code: "XX000", Message: "tuple concurrently updated"}, nil}, delays: []time.Duration{time.Second}},
@@ -91,4 +92,21 @@ func TestEnsureAlterTime(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func TestAgarthaTablesHaveTheirOwnTimeouts(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	mockDB, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{})
+	require.NoError(t, err)
+	originalDB := DB
+	DB = mockDB
+	t.Cleanup(func() { DB = originalDB; _ = sqlDB.Close() })
+
+	mock.ExpectBegin()
+	mock.ExpectExec("SET LOCAL lock_timeout = '5s'").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SET LOCAL statement_timeout = '60s'").WillReturnError(errors.New("stop here"))
+	mock.ExpectRollback()
+	require.ErrorContains(t, migrateAgarthaTables(), "stop here")
+	require.NoError(t, mock.ExpectationsWereMet())
 }
