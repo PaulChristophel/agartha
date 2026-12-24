@@ -39,6 +39,7 @@ func isTemporary(err error) bool {
 	if errors.As(err, &state) {
 		code := state.SQLState()
 		return code == "55P03" || // a lock was not available in time
+			code == "57014" || // a statement took too long, often because it waited for a lock
 			strings.HasPrefix(code, "08") || // connection failure
 			strings.HasPrefix(code, "40") || // deadlock or serialization failure
 			strings.HasPrefix(code, "53") || // too many connections or other resources

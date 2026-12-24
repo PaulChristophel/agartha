@@ -9,12 +9,19 @@ import (
 // wait meanwhile, so it must stay short.
 const lockTimeout = "5s"
 
+// statementTimeout is how long a single change may take. Waiting for a lock counts too, so it must be
+// longer than lockTimeout.
+const statementTimeout = "60s"
+
 // migrateAgarthaTables creates Agartha's own tables. They don't depend on how Salt's tables store
-// JSON, so every kind of migration uses this. The database or a connection pooler may set a lock timeout
-// that is too short for this, so the transaction has its own, which doesn't outlast it.
+// JSON, so every kind of migration uses this. The database or a connection pooler may set timeouts that
+// are too short for this, so the transaction has its own, which don't outlast it.
 func migrateAgarthaTables() error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SET LOCAL lock_timeout = '" + lockTimeout + "'").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("SET LOCAL statement_timeout = '" + statementTimeout + "'").Error; err != nil {
 			return err
 		}
 		return tx.AutoMigrate(agarthaTables()...)
