@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.64.3](https://github.com/PaulChristophel/agartha/compare/v0.64.2...v0.64.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* use the Python of Salt where the one of the system is too old for Ansible ([d8d44e6](https://github.com/PaulChristophel/agartha/commit/d8d44e619f80a4ef3f8d0d8835146948a1cc1e05))
+* use the Python of Salt where the one of the system is too old for Ansible ([0a494da](https://github.com/PaulChristophel/agartha/commit/0a494da213aa976a2c61119e908bb1b8f574021b))
+
 ## [0.64.2](https://github.com/PaulChristophel/agartha/compare/v0.64.1...v0.64.2) (2026-12-24)
 
 
