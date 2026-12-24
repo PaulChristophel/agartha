@@ -203,6 +203,31 @@ def ssh_devices(inventory):
     return found
 
 
+# The Python that comes with Salt.
+SALT_PYTHON = "/opt/saltstack/salt/bin/python3"
+
+
+def with_salt_python():
+    """Returns where Ansible looks for Python on a device, with the Python of Salt before the one of the
+    system, which may be too old for Ansible. Ansible tries newer versions of Python by name before, and
+    passes over what a device lacks. Older versions of Ansible know older versions of Python by name."""
+    status, output = run(
+        ["ansible-config", "dump", "--format", "json"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        places = [
+            item["value"] for item in json.loads(output) if item.get("name") == "INTERPRETER_PYTHON_FALLBACK"
+        ][0]
+        places.insert(places.index("/usr/bin/python3"), SALT_PYTHON)
+    except (AttributeError, IndexError, ValueError):
+        return None
+    return None if status else places
+
+
 def scan(device):
     """Returns the SSH keys that a device shows."""
     address, port = device
@@ -356,10 +381,6 @@ try:
         # The inventory wins, so that some devices can have another user.
         everyone = job["inventory"]["all"]["vars"]
         job["inventory"]["all"]["vars"] = {**login, **everyone}
-    for name in ("inventory", "variables"):
-        with open(os.path.join(base, name + ".json"), "w", encoding="utf-8") as file:
-            json.dump(job[name], file)
-
     os.environ.update(
         AGARTHA_RUN=base,
         # Ansible leaves files there when it is stopped.
@@ -368,6 +389,14 @@ try:
         ANSIBLE_NOCOLOR="1",
         ANSIBLE_RETRY_FILES_ENABLED="0",
     )
+    places = None if job.get("lookup") else with_salt_python()
+    if places:
+        # The inventory wins here too.
+        everyone = job["inventory"]["all"].setdefault("vars", {})
+        everyone.setdefault("ansible_interpreter_python_fallback", places)
+    for name in ("inventory", "variables"):
+        with open(os.path.join(base, name + ".json"), "w", encoding="utf-8") as file:
+            json.dump(job[name], file)
     if job.get("lookup"):
         look_up(job["lookup"], secrets)
         sys.exit(0)
@@ -396,7 +425,7 @@ try:
         os.environ["ANSIBLE_HOST_KEY_CHECKING"] = "1"
         # The reporter needs Salt, which the Python of Ansible may not have.
         os.environ["AGARTHA_PYTHON"] = next(
-            (path for path in ("/opt/saltstack/salt/bin/python3",) if os.path.exists(path)), ""
+            (path for path in (SALT_PYTHON,) if os.path.exists(path)), ""
         )
         if job["test"]:
             with concurrent.futures.ThreadPoolExecutor(SCANS) as pool:

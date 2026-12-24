@@ -24,7 +24,7 @@ func (s *Service) refreshConformity(ctx context.Context) error {
 	}
 	return s.alone(ctx, refreshLock, func(tx *gorm.DB) error {
 		var refreshed *time.Time
-		if err := tx.Raw("SELECT MAX(refreshed_at) FROM mat_conformity").Scan(&refreshed).Error; err != nil {
+		if err := tx.Raw("SELECT MAX(refreshed_at) FROM mat_conformity").Row().Scan(&refreshed); err != nil {
 			return err
 		}
 		if refreshed != nil && time.Since(*refreshed) < time.Duration(hours)*time.Hour {

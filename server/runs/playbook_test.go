@@ -112,15 +112,16 @@ func TestStartOnMinionsCopiesThenRuns(t *testing.T) {
 		inventory := salt.sent[0]
 		require.Equal(t, "local_async", inventory["client"])
 		require.Equal(t, "web*", inventory["tgt"])
-		require.Equal(t, []any{folder + "/inventory+db+web.ini"}, inventory["arg"])
+		require.Equal(t, []any{folder + "/inventory+db+web.json"}, inventory["arg"])
 		written := object(inventory["kwarg"])
-		require.Equal(t, "localhost ansible_connection=local\n[db]\nlocalhost\n[web]\nlocalhost\n", written["contents"])
+		require.JSONEq(t, `{"all":{"hosts":{"localhost":{"ansible_connection":"local"}},
+			"children":{"agartha_minion":{"hosts":{"localhost":{}},"vars":{"ansible_group_priority":0,"ansible_python_interpreter":`+asJSON(t, saltPython)+`}},"db":{"hosts":{"localhost":{}}},"web":{"hosts":{"localhost":{}}}}}}`, written["contents"].(string))
 		require.Equal(t, "0600", written["mode"])
 		require.Equal(t, "0700", written["dir_mode"])
 		require.Equal(t, []any{"web1", "web2"}, salt.sent[1]["tgt"])
 		require.Equal(t, single.Content, object(salt.sent[1]["kwarg"])["contents"])
 		require.JSONEq(t, `{"client":"local_async","fun":"ansible.playbooks","tgt":["web1"],"tgt_type":"list","arg":["`+base+`.yml"],
-			"kwarg":{"inventory":"`+folder+`/inventory+db+web.ini","extra_vars":{"who":"me"},"tags":"a,b","check":true,"diff":true}}`, asJSON(t, salt.sent[2]))
+			"kwarg":{"inventory":"`+folder+`/inventory+db+web.json","extra_vars":{"who":"me"},"tags":"a,b","check":true,"diff":true}}`, asJSON(t, salt.sent[2]))
 	})
 }
 
@@ -142,7 +143,7 @@ func TestStartOnMinionsSendsProjectsOnlyWhereMissing(t *testing.T) {
 		require.Equal(t, []any{"web1", "web2"}, salt.sent[3]["tgt"])
 		require.Equal(t, []any{base + ".zip", base}, salt.sent[3]["arg"])
 		require.Equal(t, []any{base + "/plays/site.yml"}, salt.sent[4]["arg"])
-		require.JSONEq(t, `{"inventory":"`+folder+`/inventory.ini","rundir":"`+base+`"}`, asJSON(t, salt.sent[4]["kwarg"]))
+		require.JSONEq(t, `{"inventory":"`+folder+`/inventory.json","rundir":"`+base+`"}`, asJSON(t, salt.sent[4]["kwarg"]))
 	})
 }
 
