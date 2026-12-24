@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.64.1](https://github.com/PaulChristophel/agartha/compare/v0.64.0...v0.64.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep trying when a database timeout stops the migration ([759b171](https://github.com/PaulChristophel/agartha/commit/759b17143b4edf5ee04799b567222443d726c295))
+* keep trying when a database timeout stops the migration ([4d98837](https://github.com/PaulChristophel/agartha/commit/4d9883749d051e80595e6895c5f0fea24fc7b1f5))
+
 ## [0.64.0](https://github.com/PaulChristophel/agartha/compare/v0.63.0...v0.64.0) (2026-12-23)
 
 
