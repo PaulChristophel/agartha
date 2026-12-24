@@ -2,23 +2,27 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 
-import { Alert, Stack, Button } from '@mui/material';
+import { Stack, Button } from '@mui/material';
 
 import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 import { findRun, type Run, startRun } from 'src/hooks/runs/useRuns.ts';
 
-import { errorMessage } from 'src/utils/errorMessage.ts';
 import { masterRunOf, runnerRunOf, unsuccessfulHosts } from 'src/utils/playbookOutput.ts';
 
 import { runPath } from '../run/form.ts';
+import RetryDialog from './RetryDialog.tsx';
 import { start } from '../playbooks/salt.ts';
 import StopJobDialog from './StopJobDialog.tsx';
 import type { RunCommand } from '../run/command.ts';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
 import { playbookFromPath } from '../playbooks/minions.ts';
-import { pendingMinions, commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
+import { failedMinions, pendingMinions, commandFromLoad } from './pastJob.ts';
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** Such as "1 failed and 4 without a return". */
+const describe = (failed: number, pending: number) =>
+  [failed && `${failed} failed`, pending && `${pending} without a return`]
+    .filter(Boolean)
+    .join(' and ');
 
 /** Starts a job again on some of its targets, as the run that started it if there is one. */
 async function startRetry(
@@ -49,6 +53,7 @@ async function startRetry(
 export default function JobActions({ job }: { job: JobDetails }) {
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   // The minions to ask stay the same while the dialog is open, even if some answer meanwhile.
   const [stopping, setStopping] = useState<string[]>();
   // Only Agartha can run a playbook on devices again, because Salt doesn’t keep its credentials.
@@ -74,25 +79,27 @@ export default function JobActions({ job }: { job: JobDetails }) {
 
   const pending = command ? pendingMinions(job) : [];
   // A playbook on the master reaches the minions through Ansible, whose recap names the failures.
-  let unsuccessful: string[] = [];
-  if (masterRun) unsuccessful = run?.playbook ? unsuccessfulHosts(masterRun) : [];
+  let failed: string[] = [];
+  if (masterRun) failed = run?.playbook ? unsuccessfulHosts(masterRun) : [];
   else if (runnerRun && run?.playbook) {
-    unsuccessful = unsuccessfulHosts({ result: job.returns[0]?.return });
-  } else if (command) unsuccessful = unsuccessfulMinions(job);
+    failed = unsuccessfulHosts({ result: job.returns[0]?.return });
+  } else if (command) failed = failedMinions(job);
+  const silent = masterRun || runnerRun ? [] : pending;
+  const canRetry = failed.length + silent.length > 0;
   return (
     <Stack spacing={1}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-        {unsuccessful.length > 0 && (
+        {canRetry && (
           <Button
             size="small"
             variant="contained"
             color="warning"
-            disabled={retry.isPending}
-            onClick={() => retry.mutate(unsuccessful)}
+            onClick={() => {
+              retry.reset();
+              setRetrying(true);
+            }}
           >
-            {retry.isPending
-              ? 'Starting…'
-              : `Retry on ${plural(unsuccessful.length, masterRun || runnerRun ? 'failed host' : 'unsuccessful minion')}`}
+            Retry on {describe(failed.length, silent.length)}…
           </Button>
         )}
         {command && (
@@ -126,7 +133,16 @@ export default function JobActions({ job }: { job: JobDetails }) {
           </Button>
         )}
       </Stack>
-      {retry.error && <Alert severity="error">{errorMessage(retry.error)}</Alert>}
+      {retrying && canRetry && (
+        <RetryDialog
+          failed={failed}
+          pending={silent}
+          busy={retry.isPending}
+          error={retry.error}
+          onRetry={(targets) => retry.mutate(targets)}
+          onClose={() => setRetrying(false)}
+        />
+      )}
       {stopping && (
         <StopJobDialog jid={job.jid} minions={stopping} onClose={() => setStopping(undefined)} />
       )}
