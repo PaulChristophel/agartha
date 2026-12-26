@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -14,7 +15,9 @@ vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob: mocks.downloadBlob }
 const show = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TransferButtons />
+      <MemoryRouter>
+        <TransferButtons />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 
@@ -64,9 +67,33 @@ describe('TransferButtons', () => {
       content: 'agartha: 1',
       update: true,
       check: true,
+      runner: '',
     });
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
     expect(await screen.findByText('Added')).toBeInTheDocument();
     expect(mocks.post.mock.calls[2][1]).toMatchObject({ check: false });
+  });
+
+  it('asks for a runner and shows what an export of Tower leaves out', async () => {
+    const data = {
+      items: [{ kind: 'inventory', name: 'Lobby', action: 'create' }],
+      problems: [],
+      tower: true,
+      left: [{ text: 'There is no credential called Pi.', names: ['Saved job A', 'Saved job B'] }],
+      notes: [{ text: 'Left out hosts that are turned off.', names: ['Inventory Lobby'] }],
+    };
+    mocks.post
+      .mockResolvedValueOnce({ data: { ...data, stored: false } })
+      .mockResolvedValueOnce({ data: { ...data, stored: true } });
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Import file' }));
+    await userEvent.upload(screen.getByLabelText('File'), new File(['{}'], 'tower.json'));
+    expect(await screen.findByText('Will be left out')).toBeVisible();
+    expect(screen.getByText('Saved job A, Saved job B')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /Runner/ }), 'runner1');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('Left out')).toBeVisible();
+    expect(mocks.post.mock.lastCall?.[1]).toMatchObject({ check: false, runner: 'runner1' });
   });
 });

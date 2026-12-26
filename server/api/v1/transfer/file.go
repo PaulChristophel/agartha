@@ -175,25 +175,38 @@ func restyle(node *yaml.Node, quoted bool) {
 	}
 }
 
-// decode reads a file. Its errors are for the user.
+// decode reads a file of Agartha. Its errors are for the user.
 func decode(text string) (File, error) {
-	var file File
+	fields, err := read(text)
+	if err != nil {
+		return File{}, err
+	}
+	return fileOf(fields)
+}
+
+// read returns the fields of a file, either of Agartha or of Tower. Its errors are for the user.
+func read(text string) (map[string]any, error) {
 	var content any
 	reader := yaml.NewDecoder(strings.NewReader(text))
 	if err := reader.Decode(&content); err != nil {
 		if errors.Is(err, io.EOF) {
-			return file, errors.New("the file is empty")
+			return nil, errors.New("the file is empty")
 		}
-		return file, fmt.Errorf("the file is not valid YAML: %w", err)
+		return nil, fmt.Errorf("the file is not valid YAML: %w", err)
 	}
 	if err := reader.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return file, errors.New("the file holds more than one YAML document")
+		return nil, errors.New("the file holds more than one YAML document")
 	}
 	fields, ok := content.(map[string]any)
-	if _, known := fields["agartha"]; !ok || !known {
-		return file, errors.New("this is not an export of Agartha")
+	if _, known := fields["agartha"]; !ok || (!known && !isTower(fields)) {
+		return nil, errors.New("this is not an export of Agartha, Tower or AWX")
 	}
-	encoded, err := json.Marshal(content)
+	return fields, nil
+}
+
+func fileOf(fields map[string]any) (File, error) {
+	var file File
+	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return file, errors.New("the file holds values that Agartha can't store")
 	}

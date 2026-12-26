@@ -57,6 +57,7 @@ func TestDecodeExplainsMistakes(t *testing.T) {
 		"":                              "empty",
 		"a: [":                          "not valid YAML",
 		"- a":                           "not an export",
+		"job_templates: []":             "unknown field",
 		"name: x":                       "not an export",
 		"agartha: 2":                    "format 2",
 		"agartha: 1\n---\na: b":         "more than one",

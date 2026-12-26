@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/devices"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -27,6 +28,9 @@ type Input struct {
 	Update bool `json:"update"`
 	// Check only tells what would happen.
 	Check bool `json:"check"`
+	// Runner is the ID of the minion from which Ansible reaches the hosts of an export of Tower. Lists
+	// that exist keep their own. With check, it can be missing.
+	Runner string `json:"runner" example:"runner1"`
 }
 
 // Result tells what an import did, or what is wrong. If there are problems, nothing was stored.
@@ -34,6 +38,13 @@ type Result struct {
 	Items    []Item   `json:"items"`
 	Problems []string `json:"problems"`
 	Stored   bool     `json:"stored"`
+	// Tower tells that the file is an export of Ansible Tower or AWX. Such an import leaves out what has
+	// problems and stores the rest.
+	Tower bool `json:"tower"`
+	// Left tells what was left out of an export of Tower, and why.
+	Left []Note `json:"left"`
+	// Notes tell what works differently from Tower, or is left to do.
+	Notes []Note `json:"notes"`
 }
 
 type handler struct {
@@ -132,7 +143,7 @@ var errNotStored = errors.New("not stored")
 // load reads a file.
 //
 //	@Summary		Import saved jobs, playbooks and inventories.
-//	@Description	Stores the contents of an export as things of the caller. Those with the name of something that the caller owns change it if update is set, and keep with whom it is shared. Playbooks get a new version if they changed. Either all is stored or, if there are problems, nothing. With check, it only tells what would happen.
+//	@Description	Stores the contents of an export as things of the caller. Those with the name of something that the caller owns change it if update is set, and keep with whom it is shared. Playbooks get a new version if they changed. Either all is stored or, if there are problems, nothing. With check, it only tells what would happen. The file can also be what "awx export" writes. Its inventories become device lists, and its job templates become saved jobs of the playbooks here that follow the same files in Git. What has problems is left out then, and the rest is stored.
 //	@Tags			Transfer
 //	@Accept			json
 //	@Produce		json
@@ -158,16 +169,41 @@ func (h handler) load(c *gin.Context) {
 	if input.Check {
 		audit.From(c).Skip()
 	}
-	file, err := decode(input.Content)
+	fields, err := read(input.Content)
+	var file File
+	fromTower := err == nil && isTower(fields)
+	if err == nil && !fromTower {
+		file, err = fileOf(fields)
+	}
+	if err == nil && fromTower {
+		input.Runner = strings.TrimSpace(input.Runner)
+		if input.Runner == "" && input.Check {
+			input.Runner = "runner"
+		}
+		if !devices.ValidRunner(input.Runner) {
+			err = errors.New("the runner must be the ID of one minion")
+		}
+	}
 	if err != nil {
 		httputil.NewError(c, http.StatusBadRequest, sentence(err))
 		return
 	}
-	result := Result{}
+	result := Result{Tower: fromTower, Left: []Note{}, Notes: []Note{}}
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		importer := newImporter(c.Request.Context(), tx, user, input.Update)
+		if fromTower {
+			followed, err := followedPlaybooks(importer.tx, user.ID)
+			if err != nil {
+				return err
+			}
+			importer.tower = convertTower(fields, input.Runner, followed)
+			importer.playbooks, file = importer.tower.playbooks, importer.tower.file
+		}
 		if err := importer.run(file); err != nil {
 			return err
+		}
+		if fromTower {
+			result.Left, result.Notes = importer.tower.outcome()
 		}
 		result.Items, result.Problems = importer.items, importer.problems
 		if input.Check || len(result.Problems) > 0 {
