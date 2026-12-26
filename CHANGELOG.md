@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.6](https://github.com/PaulChristophel/agartha/compare/v0.64.5...v0.64.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([121b3f1](https://github.com/PaulChristophel/agartha/commit/121b3f15ed0bb2d154789cd0214fcec1c30805c2))
+
 ## [0.64.5](https://github.com/PaulChristophel/agartha/compare/v0.64.4...v0.64.5) (2026-12-25)
 
 
