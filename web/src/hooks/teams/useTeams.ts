@@ -1,7 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { apiClient } from 'src/api/client.ts';
+import { isDict } from 'src/utils/ansi.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { apiClient, isApiError } from 'src/api/client.ts';
 
 export type TeamRole = 'use' | 'edit';
 
@@ -74,6 +77,64 @@ export const useKnownUsers = () =>
     queryFn: async ({ signal }) =>
       (await apiClient.get<KnownUser[]>(`${URL}/users`, { signal })).data,
   });
+
+export interface SaltGroup {
+  name: string;
+  /** What the group may run, as written in Salt's configuration. */
+  rules: unknown;
+}
+
+/** The groups in Salt's external_auth, which marks them with a % at the end of the name. */
+export const useSaltGroups = () =>
+  useQuery({
+    queryKey: queryKeys.teams.saltGroups(),
+    queryFn: async ({ signal }): Promise<SaltGroup[]> => {
+      try {
+        const { data } = await apiClient.post<{ return: unknown[] }>(
+          '/api/v1/netapi/',
+          // Salt only reads the arguments of runners if both keys are there.
+          [{ client: 'runner', fun: 'config.get', arg: ['external_auth:agartha'], kwarg: {} }],
+          { signal }
+        );
+        const [rules] = data.return;
+        // Without this section, the answer is empty. Any other text is a problem.
+        if (rules === '') return [];
+        if (!isDict(rules)) throw new Error('Salt didn’t return its external_auth.');
+        return Object.entries(rules)
+          .filter(([name]) => name.endsWith('%'))
+          .map(([name, value]) => ({ name: name.replace(/%+$/, ''), rules: value }))
+          .filter(({ name }) => name)
+          .sort((a, b) => a.name.localeCompare(b.name));
+      } catch (error) {
+        if (isApiError(error) && error.status === 401) {
+          throw new Error('Your Salt permissions don’t let you use the runner config.get.', {
+            cause: error,
+          });
+        }
+        throw error;
+      }
+    },
+    retry: false,
+  });
+
+/** Creates a team for each LDAP group. One that fails doesn't keep the others from being created. */
+export const useAddTeams = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (groups: string[]) => {
+      const problems: string[] = [];
+      for (const group of groups) {
+        try {
+          await apiClient.post(URL, { name: group, description: '', groups: [group] });
+        } catch (error) {
+          problems.push(`${group}: ${errorMessage(error)}`);
+        }
+      }
+      if (problems.length > 0) throw new Error(problems.join('\n'));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['teams'] }),
+  });
+};
 
 function useTeamChange<T>(change: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient();

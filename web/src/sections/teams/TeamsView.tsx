@@ -26,6 +26,8 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import TeamDialog from './TeamDialog.tsx';
 import MembersDialog from './MembersDialog.tsx';
+import SaltGroupsDialog from './SaltGroupsDialog.tsx';
+import SaltPermissionsDialog from './SaltPermissionsDialog.tsx';
 
 const TeamsView: React.FC = () => {
   const superuser = useSession().authUser?.is_superuser === true;
@@ -34,6 +36,8 @@ const TeamsView: React.FC = () => {
   const remove = useDeleteTeam();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Team | 'new' | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [inspecting, setInspecting] = useState<Team | null>(null);
   const [members, setMembers] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Team | null>(null);
   // The list changes while the dialog is open.
@@ -53,9 +57,12 @@ const TeamsView: React.FC = () => {
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Teams</Typography>
         {superuser && (
-          <Button variant="contained" onClick={() => setEditing('new')}>
-            New team
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={() => setAdding(true)}>Add from Salt</Button>
+            <Button variant="contained" onClick={() => setEditing('new')}>
+              New team
+            </Button>
+          </Stack>
         )}
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -129,6 +136,11 @@ const TeamsView: React.FC = () => {
                         </Button>
                       </>
                     )}
+                    {superuser && team.groups.length > 0 && (
+                      <Button size="small" onClick={() => setInspecting(team)}>
+                        Salt permissions
+                      </Button>
+                    )}
                     {superuser && (
                       <Button size="small" color="error" onClick={() => setDeleting(team)}>
                         Delete
@@ -146,6 +158,10 @@ const TeamsView: React.FC = () => {
           team={editing === 'new' ? undefined : editing}
           onClose={() => setEditing(null)}
         />
+      )}
+      {adding && <SaltGroupsDialog onClose={() => setAdding(false)} />}
+      {inspecting && (
+        <SaltPermissionsDialog team={inspecting} onClose={() => setInspecting(null)} />
       )}
       {open && <MembersDialog team={open} onClose={() => setMembers(null)} />}
       {deleting && (

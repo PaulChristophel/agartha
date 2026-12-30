@@ -67,6 +67,67 @@ describe('teams', () => {
     });
   });
 
+  it('adds teams for the groups in Salt', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockImplementation(async (url: string, body: { name: string }) => {
+      if (url === '/api/v1/netapi/') {
+        return {
+          data: {
+            return: [{ 'ops%': ['.*'], megaman: ['test.ping'], 'Web-Admins%': [], 'db%': [] }],
+          },
+        };
+      }
+      if (body.name === 'ops') throw new Error('There is already a team with this name.');
+      return {};
+    });
+    wrapped(<TeamsView />);
+    await user.click(await screen.findByRole('button', { name: 'Add from Salt' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'ops' }));
+    expect(screen.getByText('All minions:').closest('li')).toHaveTextContent('All minions: .*');
+    await user.click(screen.getByRole('checkbox', { name: 'db' }));
+    expect(screen.getAllByRole('checkbox', { name: /./ }).length).toBe(2);
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/netapi/',
+      [{ client: 'runner', fun: 'config.get', arg: ['external_auth:agartha'], kwarg: {} }],
+      expect.anything()
+    );
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(
+      await screen.findByText('ops: There is already a team with this name.')
+    ).toBeInTheDocument();
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/teams', {
+      name: 'db',
+      description: '',
+      groups: ['db'],
+    });
+  });
+
+  it('shows what the groups of a team may run', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockResolvedValue({
+      data: [{ ...team, groups: ['CN=Web-Admins,DC=example', 'old'] }],
+    });
+    mocks.post.mockResolvedValue({
+      data: { return: [{ 'web-admins%': [{ 'web*': ['state.*', 'test.ping'] }] }] },
+    });
+    wrapped(<TeamsView />);
+    await user.click(await screen.findByRole('button', { name: 'Salt permissions' }));
+    expect((await screen.findByText('web*:')).closest('li')).toHaveTextContent(
+      'web*: state.*, test.ping'
+    );
+    expect(screen.getByText('Not in Salt’s external_auth')).toBeInTheDocument();
+  });
+
+  it('tells when Salt fails', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValue({
+      data: { return: ['Exception occurred in runner config.get'] },
+    });
+    wrapped(<TeamsView />);
+    await user.click(await screen.findByRole('button', { name: 'Add from Salt' }));
+    expect(await screen.findByText(/didn’t return its external_auth/)).toBeInTheDocument();
+  });
+
   it('finds teams by their members', async () => {
     const user = userEvent.setup();
     wrapped(<TeamsView />);

@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -21,7 +22,9 @@ const renderView = () =>
     <QueryClientProvider client={new QueryClient()}>
       <ThemeProvider>
         <Mode />
-        <PreferencesView />
+        <MemoryRouter>
+          <PreferencesView />
+        </MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>
   );
