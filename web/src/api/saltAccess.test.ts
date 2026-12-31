@@ -9,6 +9,7 @@ const all = {
   targets: [],
   pillar_targets: [],
   master_commands: false,
+  cache_flush: true,
 };
 
 it('keeps events for users who can read all minions, jobs and pillar', () => {

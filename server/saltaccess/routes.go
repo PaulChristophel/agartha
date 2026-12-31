@@ -18,6 +18,8 @@ type Response struct {
 	// AllPillar tells whether the user can read the pillar of all minions that they can read.
 	AllPillar     bool     `json:"all_pillar"`
 	PillarTargets []string `json:"pillar_targets" example:"web*"`
+	// CacheFlush tells whether the user may delete from Salt's cache.
+	CacheFlush bool `json:"cache_flush"`
 }
 
 func AddRoutes(rg *gin.RouterGroup) {
@@ -27,7 +29,7 @@ func AddRoutes(rg *gin.RouterGroup) {
 // get returns what the signed-in user can read.
 //
 //	@Summary		Get which minions and jobs the signed-in user can read, and whether they can run commands on the master.
-//	@Description	Follows the permissions that Salt returned at the last sign-in. targets lists the minion matchers that apply if all_minions or all_jobs is false. master_commands tells whether Salt allows both the runner salt.cmd and any command on all minions, also for staff and superusers. pillar_targets lists the minion matchers whose pillar the user can read if all_pillar is false, which it can only be with salt.restrict_pillar.
+//	@Description	Follows the permissions that Salt returned at the last sign-in. targets lists the minion matchers that apply if all_minions or all_jobs is false. master_commands tells whether Salt allows both the runner salt.cmd and any command on all minions, also for staff and superusers. pillar_targets lists the minion matchers whose pillar the user can read if all_pillar is false, which it can only be with salt.restrict_pillar. cache_flush tells whether the user may delete from Salt's cache.
 //	@Tags			SaltAccess
 //	@Produce		json
 //	@Success		200	{object}	Response
@@ -39,6 +41,6 @@ func get(c *gin.Context) {
 	scope := From(c)
 	c.JSON(http.StatusOK, Response{
 		AllMinions: scope.AllMinions, AllJobs: scope.AllJobs, Targets: append([]string{}, scope.Targets...), MasterCommands: scope.MasterCommands,
-		AllPillar: scope.AllPillar, PillarTargets: append([]string{}, scope.PillarTargets...),
+		AllPillar: scope.AllPillar, PillarTargets: append([]string{}, scope.PillarTargets...), CacheFlush: scope.FlushesCache(),
 	})
 }

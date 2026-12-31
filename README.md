@@ -445,7 +445,7 @@ Agartha shows users the minions that their Salt permissions let them run somethi
 
 - `web*: [test.*]` opens the grains, pillar, conformity, jobs and results of the matching minions. A function without a target, such as `test.ping`, or the target `*` opens all, unless you [restrict minions](#restricting-minions).
 - The runners that show such data count too: `@runner` opens everything and `@jobs` all jobs and results.
-- Events and the raw Salt cache need access to all minions and jobs. Salt's `tokens` and `master_keys` cache banks are never shown.
+- Events need access to all minions and jobs. So does the raw Salt cache, unless Salt's [permissions for the cache](#permissions-for-salts-cache) open it. Salt's `tokens` and `master_keys` cache banks are never shown.
 - Salt stores the token of the user and the master's publisher key with each job. Agartha never shows them, but they stay in Salt's `jids` table.
 - Superusers and staff see everything.
 - Targets can combine names, globs, `L@` lists and `E@` regular expressions with `and`, `or`, `not` and parentheses. Other matchers, such as `G@` or `ldap(...)`, still work for running commands but open nothing for reading; the server log names them.
@@ -463,6 +463,38 @@ Many sites let everyone run `test.ping` everywhere, which by default also lets e
 - Runners such as `@jobs` count as before. Superusers and staff still see everything, and API tokens see what their owner does.
 - Users can still run what Salt allows. They get the answer when they wait for it, but if they can't see any of its minions, they can't open the job or its results later. That also applies to jobs that run in the background.
 
+#### Permissions for Salt's cache
+
+The API for Salt's raw cache (`/api/v1/salt_cache` and `/api/v2/salt_cache`) asks for Salt's own permissions for the runner functions that do the same:
+
+| To do this | Users need | Or |
+| --- | --- | --- |
+| Delete from the cache | `cache.flush` | |
+| Write to the cache | `cache.store` | |
+| Read the cache | `cache.fetch` | access to all minions and jobs, and to all pillar |
+
+- `@cache` and `@runner` include all of them. Someone with only `cache.store` can write, but not delete. Rules that only allow certain arguments don't count.
+- These permissions are enough for the API. The user needs no access to minions besides, just as in Salt.
+- `cache.fetch` opens everything in the cache, also grains and pillar of all minions, whatever `salt.restrict_minions` and `salt.restrict_pillar` say, because the user can get the same from Salt. Salt's `tokens` and `master_keys` banks stay closed.
+- Superusers and staff can do everything.
+- Deleting minions on the Minions page needs `cache.flush`, besides the wheel function `key.delete`.
+
+For example, a service account that isn't a superuser can clean up minions with this:
+
+```yaml
+external_auth:
+  agartha:
+    my-service-account:
+      - '@wheel':
+          - key.delete
+      - '@runner':
+          - cache.flush
+```
+
+Such accounts can then also run these functions in Salt itself. Agartha reads permissions at sign-in, so accounts have to sign in again after a change.
+
+**When you update:** before this setting existed, everyone who could read all minions and run anything, even just `test.ping`, could also delete from the cache and write to it. Grant the functions above to the accounts that need them, or set `salt.restrict_cache: false` (or `AGARTHA_SALT_RESTRICT_CACHE=false`) to keep the old rules.
+
 #### Restricting pillar
 
 By default everyone who can see a minion can read its pillar, even if Salt only lets them run `test.ping` there. Set `salt.restrict_pillar: true` (or `AGARTHA_SALT_RESTRICT_PILLAR=true`) to open pillar only to users who could also get it from Salt:
@@ -471,7 +503,7 @@ By default everyone who can see a minion can read its pillar, even if Salt only 
 - The runners `cache.pillar` and `pillar.show_pillar` open the pillar of all minions, also through `@runner`, `@cache` or `@pillar`.
 - Without that, the pages say that the pillar is hidden. Filters, sorting, exports and the list of pillar keys treat it as missing.
 - Results of `pillar.*` functions and of those two runners are hidden in the same way. Users still see that the job ran and whether it succeeded.
-- Events and the raw Salt cache can contain any pillar, so reading them also needs the pillar of all minions.
+- Events and the raw Salt cache can contain any pillar, so reading them also needs the pillar of all minions, or `cache.fetch` for the cache.
 - API tokens never get more than their owner. Those without **Include pillar** don't get the results of `pillar.*` either, even if their owner is a superuser.
 - Superusers and staff still see everything.
 

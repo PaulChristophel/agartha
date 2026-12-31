@@ -15,6 +15,8 @@ export interface SaltAccess {
   all_pillar: boolean;
   /** The minions whose pillar the user can read if not all, as matchers like "web*". */
   pillar_targets: string[];
+  /** Whether the user may delete the cached data of minions. */
+  cache_flush: boolean;
 }
 
 /** Returns what Salt lets the user read, or undefined until that is known. */

@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   deleteKeys: vi.fn(),
   download: vi.fn(),
-  access: { all_pillar: true, pillar_targets: [] as string[] },
+  access: { all_pillar: true, pillar_targets: [] as string[], cache_flush: true },
 }));
 
 vi.mock('src/api/client.ts', () => ({
@@ -63,7 +63,7 @@ const show = (path = '/minions') => {
 describe('MinionsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.access = { all_pillar: true, pillar_targets: [] };
+    mocks.access = { all_pillar: true, pillar_targets: [], cache_flush: true };
     answer = () =>
       Promise.resolve({
         data: { results: minions, paging: { num_pages: 2, count: 60 } },
@@ -89,7 +89,7 @@ describe('MinionsView', () => {
 
   it('explains hidden pillar and does not look for its keys again', async () => {
     noPillarKeys();
-    mocks.access = { all_pillar: false, pillar_targets: ['db*'] };
+    mocks.access = { all_pillar: false, pillar_targets: ['db*'], cache_flush: true };
     answer = () =>
       Promise.resolve({
         data: {
@@ -131,6 +131,16 @@ describe('MinionsView', () => {
     await waitFor(() => expect(requests().at(-1)).toMatchObject({ page: 1 }));
     expect(mocks.deleteKeys).toHaveBeenCalledWith({ match: { minions: ['web1'] } });
     expect(mocks.delete).toHaveBeenCalledWith('/api/v1/salt_cache/uuid/id-web1');
+  });
+
+  it('does not offer to delete without the permission for the cache', async () => {
+    mocks.access.cache_flush = false;
+    await renderAndSelect();
+    expect(screen.getByRole('button', { name: 'refresh' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+    expect(
+      screen.getByLabelText(/needs Salt’s permission to delete cached data/)
+    ).toBeInTheDocument();
   });
 
   it('keeps the cached data when the key was not deleted', async () => {

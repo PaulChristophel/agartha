@@ -42,6 +42,8 @@ type Scope struct {
 	PillarTargets []string
 	minions       anyOf
 	pillar        anyOf
+	// cache is nil without RestrictCache.
+	cache *cacheRights
 }
 
 // Everything is the scope of administrators for reading. What they can run is up to Salt.

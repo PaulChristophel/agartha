@@ -89,6 +89,10 @@ salt:
   # that shows it, such as pillar.items. Otherwise everyone who can see a minion can read its pillar.
   # See "What users can read" in the README.
   restrict_pillar: false
+  # Asks for Salt's permission for the runner cache.flush to delete from Salt's cache, cache.store to
+  # write to it and cache.fetch to read it. With false, everyone who can see all minions and may run
+  # anything can change the cache. See "Permissions for Salt's cache" in the README.
+  restrict_cache: true
 playbooks:
   # Hosts that the server may read Ansible playbooks and Git repositories from. Add your own Git
   # server here. A name alone allows HTTPS on port 443 and SSH on port 22. Other ports need an entry

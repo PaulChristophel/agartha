@@ -22,6 +22,7 @@ describe('AccessNote', () => {
       all_jobs: true,
       targets: [],
       master_commands: false,
+      cache_flush: true,
       all_pillar: true,
       pillar_targets: [],
     };
@@ -35,6 +36,7 @@ describe('AccessNote', () => {
       all_jobs: false,
       targets: ['web*', 'a', 'b', 'c', 'd', 'e', 'f'],
       master_commands: false,
+      cache_flush: true,
       all_pillar: true,
       pillar_targets: [],
     };
@@ -48,6 +50,7 @@ describe('AccessNote', () => {
       all_jobs: true,
       targets: [],
       master_commands: false,
+      cache_flush: true,
       all_pillar: true,
       pillar_targets: [],
     };

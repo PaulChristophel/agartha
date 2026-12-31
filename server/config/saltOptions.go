@@ -11,4 +11,8 @@ type SaltOptions struct {
 	// RestrictPillar only shows pillar to users whose Salt permissions let them run a function that
 	// shows it, instead of to everyone who can read the minion.
 	RestrictPillar bool `mapstructure:"restrict_pillar" yaml:"restrict_pillar"`
+	// RestrictCache opens Salt's cache for deleting, writing and reading to users whose Salt permissions
+	// let them run the runners cache.flush, cache.store and cache.fetch. Without it, everyone who can
+	// read all minions can also change the cache. It is on by default.
+	RestrictCache bool `mapstructure:"restrict_cache" yaml:"restrict_cache"`
 }
