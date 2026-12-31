@@ -29,8 +29,8 @@ const (
 // superusers are explicit operational overrides; ordinary users are authorized
 // from the effective Salt permissions cached after Salt login.
 //
-// It also sets the minions whose data the handlers may return, and with salt.restrict_pillar those
-// whose pillar they may.
+// It also sets the minions whose data the handlers may return, which salt.restrict_minions limits, and
+// with salt.restrict_pillar those whose pillar they may.
 func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := AuthenticatedUser(c)
@@ -39,10 +39,10 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
-		restrictPillar := config.Current().Salt.RestrictPillar
+		options := config.Current().Salt
 		set := func(scope saltaccess.Scope) {
 			// The job results that hold pillar are hidden from such tokens too then.
-			if restrictPillar && !ReadsPillar(c) {
+			if options.RestrictPillar && !ReadsPillar(c) {
 				scope = scope.WithoutPillar()
 			}
 			saltaccess.Set(c, scope)
@@ -68,7 +68,10 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			return
 		}
 		scope := saltaccess.Parse(permissions)
-		if restrictPillar {
+		if options.RestrictMinions {
+			scope = scope.RestrictMinions(permissions)
+		}
+		if options.RestrictPillar {
 			scope = scope.RestrictPillar(permissions)
 		}
 		set(scope)

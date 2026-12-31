@@ -134,18 +134,21 @@ func TestMirrorAddresses(t *testing.T) {
 	}
 }
 
-func TestPillarIsNotRestrictedByDefault(t *testing.T) {
+func TestReadingIsNotRestrictedByDefault(t *testing.T) {
+	restricted := func() [2]bool { return [2]bool{Current().Salt.RestrictMinions, Current().Salt.RestrictPillar} }
 	withFile(t, "salt:\n  url: https://salt.example.org\n")
 	require.NoError(t, InitConfig())
-	require.False(t, Current().Salt.RestrictPillar)
+	require.Equal(t, [2]bool{false, false}, restricted())
 	// What users may read is up to the operators.
+	require.False(t, IsEditable("salt.restrict_minions"))
 	require.False(t, IsEditable("salt.restrict_pillar"))
 
-	withFile(t, "salt:\n  restrict_pillar: true\n")
+	withFile(t, "salt:\n  restrict_minions: true\n")
 	require.NoError(t, InitConfig())
-	require.True(t, Current().Salt.RestrictPillar)
+	require.Equal(t, [2]bool{true, false}, restricted())
 
-	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "false")
+	t.Setenv("AGARTHA_SALT_RESTRICT_MINIONS", "false")
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "true")
 	require.NoError(t, InitConfig())
-	require.False(t, Current().Salt.RestrictPillar)
+	require.Equal(t, [2]bool{false, true}, restricted())
 }

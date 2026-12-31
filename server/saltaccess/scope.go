@@ -56,7 +56,8 @@ func (s Scope) Full() bool {
 
 // Parse reads the permissions that Salt returns at login.
 //
-//   - A function without a target, such as "test.*", may run everywhere, so it opens all minions.
+//   - A function without a target, such as "test.*", may run everywhere, so it opens all minions,
+//     unless RestrictMinions limits it.
 //   - {"web*": ["test.*"]} opens the matching minions.
 //   - Runners that read from the master open what they can show: jobs.lookup_jid all jobs, and
 //     cache.grains with cache.pillar all minions.
@@ -64,7 +65,7 @@ func (s Scope) Full() bool {
 // The scope opens the pillar of these minions too, unless RestrictPillar limits it.
 func Parse(permissions any) Scope {
 	entries := entriesOf(permissions)
-	scope := parseReading(entries)
+	scope := parseReading(entries, grantsAnything)
 	// Being able to read all minions isn't enough: "test.ping" opens that too.
 	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
 	return scope
@@ -77,8 +78,8 @@ func entriesOf(permissions any) []any {
 	return []any{permissions}
 }
 
-func parseReading(entries []any) Scope {
-	all, targets, minions := matching(entries, grantsAnything)
+func parseReading(entries []any, counts func(functions any) bool) Scope {
+	all, targets, minions := matching(entries, counts)
 	if all {
 		return Everything()
 	}
