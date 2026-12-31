@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.65.1](https://github.com/PaulChristophel/agartha/compare/v0.65.0...v0.65.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* read teams through pg_pool in the Salt module ([660fbf6](https://github.com/PaulChristophel/agartha/commit/660fbf64ba615e47c3ee8cfa15571d8dc6e304c9))
+* read teams through pg_pool in the Salt module ([227bf8e](https://github.com/PaulChristophel/agartha/commit/227bf8e7fd8a75be181560e0b7dc4e43dea4869f))
+* support psycopg 3 and pg_pool in all Salt modules ([361a76f](https://github.com/PaulChristophel/agartha/commit/361a76f3f162c1d2489b9dc86bbd037d3fc36298))
+* support psycopg 3 and pg_pool in all Salt modules ([4166e6b](https://github.com/PaulChristophel/agartha/commit/4166e6bedaa52b72113d5ed470ebd28cae49a396))
+
 ## [0.65.0](https://github.com/PaulChristophel/agartha/compare/v0.64.10...v0.65.0) (2026-12-31)
 
 
