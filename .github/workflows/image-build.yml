@@ -186,9 +186,20 @@ jobs:
       - name: Push image tags
         if: inputs.publish
         run: |
+          mkdir -p "$RUNNER_TEMP/digests"
           while IFS= read -r tag; do
-            podman push "${IMAGE_NAME}:${tag}"
+            podman push --digestfile "$RUNNER_TEMP/digest" "${IMAGE_NAME}:${tag}"
+            printf '%s\n' "$(< "$RUNNER_TEMP/digest")" >> "$RUNNER_TEMP/digests/digests-${{ strategy.job-index }}"
           done < "$TAG_FILE"
+
+      # For image-sign.yml. Development images are not signed.
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish && !inputs.development
+        with:
+          name: digests-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Log out of Docker Hub
         if: ${{ always() && inputs.publish }}
