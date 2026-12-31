@@ -400,7 +400,7 @@ func (i *importer) input(item Job) (savedJobs.Input, error) {
 		}
 		input.Steps = append(input.Steps, model.RolloutStep{
 			JobID: id, Answers: step.Answers, Tgt: tgt, TgtType: step.TgtType, After: after, Any: step.Any, Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit,
-			ApprovalTimeout: step.ApprovalTimeout,
+			ApprovalTimeout: step.ApprovalTimeout, ApprovalByOther: step.ApprovalByOther,
 		})
 	}
 	if item.Playbook == nil {

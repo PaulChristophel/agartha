@@ -92,6 +92,7 @@ describe('helpers', () => {
         {
           name: 'All',
           state: 'approval',
+          approvable: true,
           asked_at: asked,
           approval_timeout: 30,
           command: {} as never,
@@ -103,6 +104,7 @@ describe('helpers', () => {
         {
           name: 'Later',
           state: 'approval',
+          approvable: true,
           asked_at: asked,
           command: {} as never,
           playbook: null,
@@ -117,6 +119,8 @@ describe('helpers', () => {
       // Without a time limit, a step waits 7 days.
       { step: 3, name: 'Later', failsAt: new Date('2026-12-29T10:00:00Z') },
     ]);
+    const others = waiting.steps!.map((step) => ({ ...step, approvable: false }));
+    expect(waitingSteps({ ...waiting, steps: others })).toEqual([]);
   });
 
   it('links runs to their pages', () => {
@@ -136,6 +140,7 @@ describe('cards', () => {
             {
               name: 'All',
               state: 'approval',
+              approvable: true,
               asked_at: ago(1),
               approval_timeout: 30,
               command: {} as never,

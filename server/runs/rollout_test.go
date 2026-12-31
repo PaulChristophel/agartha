@@ -4,8 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 // steps of a rollout that started so far, for the tests below.
@@ -139,6 +143,54 @@ func TestDecideAsksForApproval(t *testing.T) {
 	rollout.WaitingSince, rollout.Deadline = nil, now.Add(time.Hour)
 	rollout.Approvals = []model.Approval{{Step: 1, By: "me"}}
 	require.Equal(t, decision{start: []int{1}}, decide(rollout, first, now))
+}
+
+func TestApprovalByOther(t *testing.T) {
+	steps := []model.RolloutStep{{JobID: 1, TimeLimit: 60}, {JobID: 2, TimeLimit: 60, ApprovalByOther: true}}
+	require.Contains(t, ValidateSteps(steps), "only a step that needs an approval can need it from someone else")
+	steps[1].Approval = true
+	require.Empty(t, ValidateSteps(steps))
+
+	const starter, other = 7, 8
+	rollout := model.JobRun{UserID: starter, Steps: []model.RunStep{{}, {Approval: true}, {Approval: true, ApprovalByOther: true}}}
+	require.True(t, MayApprove(rollout, 1, starter), "the default")
+	require.True(t, MayApprove(rollout, 1, other))
+	require.False(t, MayApprove(rollout, 2, starter))
+	require.True(t, MayApprove(rollout, 2, other))
+
+	now := time.Now()
+	require.False(t, asksOthers(rollout))
+	rollout.Asked = []model.Asked{{Step: 1, At: now.Add(-time.Hour)}, {Step: 2, At: now}}
+	require.True(t, asksOthers(rollout), "only the latest question counts")
+	rollout.Asked[0].At = now
+	require.False(t, asksOthers(rollout))
+}
+
+// The option has to reach the run, however the rollout starts.
+func TestPrepareRolloutKeepsApprovalByOther(t *testing.T) {
+	for name, start := range map[string]Start{"by hand": ByHand, "by token": ByToken, "by schedule": Unattended} {
+		t.Run(name, func(t *testing.T) {
+			sqlDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
+			require.NoError(t, err)
+			for range 3 {
+				mock.ExpectQuery(`FROM "job_templates"`).WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "name", "job"}).
+					AddRow(1, 7, "Ping", []byte(`{"client":"local","tgt":"*","tgtType":"glob","fun":"test.ping"}`)))
+			}
+			rollout := model.JobTemplate{UserID: 7, Steps: []model.RolloutStep{
+				{JobID: 1, TimeLimit: 5}, {JobID: 1, TimeLimit: 5, Approval: true}, {JobID: 1, TimeLimit: 5, Approval: true, ApprovalByOther: true},
+			}}
+			steps, problem, err := PrepareRollout(t.Context(), database, model.AuthUser{ID: 7}, rollout, nil, start)
+			require.NoError(t, err)
+			require.Empty(t, problem)
+			require.Len(t, steps, 3)
+			require.False(t, steps[1].ApprovalByOther)
+			require.True(t, steps[2].Approval && steps[2].ApprovalByOther)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestAnswersOfWebhooks(t *testing.T) {
