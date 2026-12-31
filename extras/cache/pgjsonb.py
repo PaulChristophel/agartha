@@ -19,6 +19,8 @@ postgres installed. This can be easily installed with pip:
 
     pip install psycopg2
 
+psycopg 3 (``pip install psycopg``) works too.
+
 Optionally, depending on the postgres agent configuration, the following values
 could be set in the master config. These are the defaults:
 
@@ -30,6 +32,9 @@ could be set in the master config. These are the defaults:
     cache.pgjsonb.password: None
     cache.pgjsonb.dbname: salt_cache
     cache.pgjsonb.table_name: salt_cache
+
+Without ``cache.pgjsonb.host``, but with ``pg_pool.host``, the module uses the connection pool of
+the ``pg_pool`` utility module, if the master has it.
 
 To use the pgjsonb module as a minion data cache backend, set the master ``cache`` config
 value to ``pgjsonb``:
@@ -73,20 +78,35 @@ To use the plugin with the default table_name, use the following table structure
     EXECUTE PROCEDURE alter_time();
 """
 
-import uuid
 import copy
+import importlib
 import logging
-from contextlib import contextmanager
+import uuid
+from contextlib import closing, contextmanager
 from typing import Any, Union, Tuple, Dict, Generator, Optional
 
 import salt.exceptions
 import salt.utils.json
 
+# Pylint takes the tuples of exceptions below for something else.
+# pylint: disable=catching-non-exception,bad-exception-cause,no-member
+
+# psycopg2 or psycopg 3, whichever the master has.
+DRIVERS = []
+for _name in ("psycopg2", "psycopg"):
+    try:
+        DRIVERS.append(importlib.import_module(_name))
+    except ImportError:
+        pass
+
 try:
-    import psycopg2
-    import psycopg2.extras
+    import pg_pool
 except ImportError:
-    psycopg2 = None
+    pg_pool = None
+
+# The pool uses psycopg 3, even if the module itself would use psycopg2.
+ERRORS = tuple(driver.Error for driver in DRIVERS)
+OPERATIONAL_ERRORS = tuple(driver.OperationalError for driver in DRIVERS)
 
 _DEFAULT_DATABASE_NAME = "salt_cache"
 _DEFAULT_TABLE_NAME = "salt_cache"
@@ -104,7 +124,9 @@ def __virtual__() -> Union[str, Tuple[bool, str]]:
     """
     Confirm that a python postgres client is installed.
     """
-    return "pgjsonb" if psycopg2 else (False, "psycopg2 not installed.")
+    return (
+        "pgjsonb" if DRIVERS else (False, "Neither psycopg2 nor psycopg is installed.")
+    )
 
 
 def _get_options() -> Dict[str, Union[int, str]]:
@@ -127,44 +149,62 @@ def _get_options() -> Dict[str, Union[int, str]]:
     }
 
 
+def _uses_pool() -> bool:
+    """
+    Tell whether to use the connection pool of the pg_pool utility module.
+    """
+    return (
+        pg_pool is not None
+        and "pg_pool.host" in __opts__  # type: ignore
+        and "cache.pgjsonb.host" not in __opts__  # type: ignore
+    )
+
+
 @contextmanager
 def _get_serv(
     commit: bool = False,
-) -> Generator[Tuple[psycopg2.extensions.cursor, Union[int, str]], Any, Any]:
+) -> Generator[Tuple[Any, Union[int, str]], Any, Any]:
     """
     Return a psql cursor.
     """
     _options = _get_options()
+    if _uses_pool():
+        try:
+            name = pg_pool.init_pool_from_master(application_name="salt-cache-pgjsonb")
+            # The pool commits each statement by itself.
+            with pg_pool.get_cursor(pool_name=name) as cursor:
+                yield cursor, _options["table"]
+        except ERRORS as exc:
+            if isinstance(exc, OPERATIONAL_ERRORS) and not exc.sqlstate:
+                raise salt.exceptions.SaltMasterError(
+                    f"pgjsonb cache could not connect to database: {exc}"
+                ) from exc
+            raise
+        return
+
     try:
-        conn = psycopg2.connect(
+        conn = DRIVERS[0].connect(
             host=_options.get("host"),
             user=_options.get("user"),
             password=_options.get("password"),
-            database=_options.get("dbname"),
+            dbname=_options.get("dbname"),
             port=_options.get("port"),
         )
-
-    except psycopg2.OperationalError as exc:
+    except OPERATIONAL_ERRORS as exc:
         raise salt.exceptions.SaltMasterError(
             f"pgjsonb cache could not connect to database: {exc}"
-        )
+        ) from exc
 
-    cursor = conn.cursor()
-
-    try:
-        yield cursor, _options["table"]
-    except psycopg2.DatabaseError as err:
-        error = err.args
-        log.error(error)
-        cursor.execute("ROLLBACK")
-        raise
-    else:
+    # Closing the connection without a commit undoes the changes.
+    with closing(conn):
+        with conn.cursor() as cursor:
+            try:
+                yield cursor, _options["table"]
+            except ERRORS as err:
+                log.error(err.args)
+                raise
         if commit:
-            cursor.execute("COMMIT")
-        else:
-            cursor.execute("ROLLBACK")
-    finally:
-        conn.close()
+            conn.commit()
 
 
 # The agartha ext_pillar hands credentials for playbook runs to minions. Salt keeps the pillar of
@@ -197,21 +237,15 @@ def store(bank: str, key: str, data: Any) -> None:
     data = _without_credentials(bank, key, data)
     with _get_serv(commit=True) as cursor:
         cur, table = cursor
-        data = psycopg2.extras.Json(data, salt.utils.json.dumps)
         query = f"""INSERT INTO {table} (bank, psql_key, data)
                     VALUES (%s, %s, %s)
                     ON CONFLICT (bank, psql_key) DO UPDATE
                       SET data = EXCLUDED.data"""
         log.debug(query)
         try:
-            cur.execute(query, (bank, key, data))
+            cur.execute(query, (bank, key, salt.utils.json.dumps(data)))
             log.debug(query)
-        except (
-            TypeError,
-            psycopg2.DataError,
-            psycopg2.IntegrityError,
-            psycopg2.Error,
-        ) as err:
+        except (TypeError, *ERRORS) as err:
             # https://github.com/saltstack/salt/issues/22171
             log.error(err)
             log.error("table: %s", table)
@@ -258,11 +292,11 @@ def flush(bank: str, key: Union[str, None] = None) -> bool:
         if key:
             query += " AND psql_key = %s"
             params.append(key)
-        log.debug(f"{__name__}: {query}")
+        log.debug("%s: %s", __name__, query)
         try:
             cur.execute(query, tuple(params))
             return True
-        except psycopg2.Error as err:
+        except ERRORS as err:
             log.error(err)
             log.error("table: %s", table)
             log.error("bank: %s", bank)
@@ -342,7 +376,8 @@ def id_(bank: str, key: str) -> Optional[uuid.UUID]:
         try:
             return_data = data[0][0]
             log.debug(return_data)
-            return uuid.UUID(return_data)
+            # psycopg 3 returns a UUID, and psycopg2 its text.
+            return uuid.UUID(str(return_data))
         except IndexError as err:
             log.error(err)
             log.error("table: %s", table)

@@ -15,7 +15,7 @@ Enable Agartha authentication.
         paul:
           - test.*
 
-:depends:   - psycopg2, or the pg_pool utility module when master_job_cache is pg_pool.
+:depends:   - psycopg2 or psycopg, or the pg_pool utility module when master_job_cache is pg_pool.
 """
 
 from __future__ import absolute_import
@@ -90,7 +90,11 @@ except ImportError:
     HAS_MYSQL = False
 
 try:
-    import psycopg2
+    try:
+        import psycopg2
+    except ImportError:
+        # What this module uses is the same in psycopg 3.
+        import psycopg as psycopg2
 
     HAS_POSTGRES = True
 except ImportError:
@@ -617,7 +621,7 @@ def _get_serv():
                 host=_options.get("host"),
                 user=_options.get("user"),
                 password=_options.get("passwd"),
-                database=_options.get("db"),
+                dbname=_options.get("db"),
                 port=_options.get("port"),
             )
 

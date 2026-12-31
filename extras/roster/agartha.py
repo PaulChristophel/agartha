@@ -24,17 +24,30 @@ settings of the ``pg_pool`` cache and returner, the ``pgupsert`` returner or the
 returner, in that order, like the agartha ext_pillar. The master's database user needs SELECT on
 ``inventories``.
 
-:depends: psycopg2
+With ``pg_pool`` as ``cache`` or ``master_job_cache``, it uses the connection pool of the
+``pg_pool`` utility module, unless ``agartha.db.*`` is set.
+
+:depends: psycopg2 or psycopg
 """
 
 import logging
+from contextlib import closing
 
 try:
-    import psycopg2
+    try:
+        import psycopg2
+    except ImportError:
+        # What this module uses is the same in psycopg 3.
+        import psycopg as psycopg2
 
     HAS_DEPENDENCIES = True
 except ImportError:
     HAS_DEPENDENCIES = False
+
+try:
+    import pg_pool
+except ImportError:
+    pg_pool = None
 
 import salt.key
 
@@ -46,7 +59,7 @@ __virtualname__ = "agartha"
 def __virtual__():
     if HAS_DEPENDENCIES:
         return __virtualname__
-    return False, "The agartha roster needs psycopg2"
+    return False, "The agartha roster needs psycopg2 or psycopg"
 
 
 # Where Agartha's database is in the master configuration: an explicit agartha.db section, or
@@ -60,7 +73,7 @@ SETTINGS = (
 
 
 def connection_settings(opts):
-    """Returns the arguments of psycopg2.connect for Agartha's database."""
+    """Returns the arguments to connect to Agartha's database."""
     for prefix, names in SETTINGS:
         if prefix + ".host" in opts:
             return _section(opts, prefix, names)
@@ -80,6 +93,34 @@ def _section(opts, prefix, names):
         for name, value in values.items()
         if value is not None or not name.startswith("ssl")
     }
+
+
+def _uses_pool(opts):
+    """Tells whether to use the connection pool that other modules of the master share."""
+    return (
+        pg_pool is not None
+        and "agartha.db.host" not in opts
+        and "pg_pool.host" in opts
+        and "pg_pool" in (opts.get("master_job_cache"), opts.get("cache"))
+    )
+
+
+def _query(settings, sql, values=()):
+    """Returns the rows of a query, through the pool or a connection of its own."""
+    if _uses_pool(__opts__):
+        name = pg_pool.init_pool_from_master(application_name="salt-agartha")
+        with pg_pool.get_cursor(pool_name=name) as cursor:
+            cursor.execute(sql, values)
+            return cursor.fetchall()
+    with closing(psycopg2.connect(**settings)) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, values)
+            return cursor.fetchall()
+
+
+def _refused(error):
+    """Tells whether the database answered with an error, rather than not at all."""
+    return bool(getattr(error, "sqlstate", None) or getattr(error, "pgcode", None))
 
 
 def hosts(lists, minions):
@@ -118,23 +159,18 @@ def _offered():
         )
         return []
     try:
-        connection = psycopg2.connect(**settings)
-    except psycopg2.Error as error:
-        log.error("agartha roster can't connect to the database: %s", error)
+        return _query(
+            settings,
+            "SELECT name, devices FROM inventories"
+            " WHERE salt_ssh AND devices IS NOT NULL ORDER BY id",
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        if _refused(error):
+            # Before Agartha added the column, or without access to the table.
+            log.error("agartha roster can't read the device lists: %s", error)
+        else:
+            log.error("agartha roster can't connect to the database: %s", error)
         return []
-    try:
-        with connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT name, devices FROM inventories"
-                " WHERE salt_ssh AND devices IS NOT NULL ORDER BY id"
-            )
-            return cursor.fetchall()
-    except psycopg2.Error as error:
-        # Before Agartha added the column, or without access to the table.
-        log.error("agartha roster can't read the device lists: %s", error)
-        return []
-    finally:
-        connection.close()
 
 
 def _minions():

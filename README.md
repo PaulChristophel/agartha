@@ -307,7 +307,7 @@ A superuser then gives the group to a team, under **Salt permissions** on the Te
 - Users still have to be in the directory that the master asks.
 - If the master can't read the teams, users keep what they have through `external_auth` and LDAP. The master's log tells why.
 
-This needs the current [extras/auth/agartha.py](extras/auth/agartha.py) on the master. It connects with the settings in `returner.pgupsert`, or through a `pg_pool` utility module if the master has one and `master_job_cache` is `pg_pool`. The database user needs SELECT on `auth_user`, `user_settings`, `team_members`, `team_groups`, `team_salt_groups` and `directory_groups`. Update Agartha before the module, because it creates the table `team_salt_groups`.
+This needs the current [extras/auth/agartha.py](extras/auth/agartha.py) on the master. It needs psycopg2 or psycopg 3, and connects with the settings in `returner.pgupsert`, or through a `pg_pool` utility module if the master has one and `master_job_cache` is `pg_pool`. The database user needs SELECT on `auth_user`, `user_settings`, `team_members`, `team_groups`, `team_salt_groups` and `directory_groups`. Update Agartha before the module, because it creates the table `team_salt_groups`.
 
 Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target, variables or groups of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
 
@@ -378,7 +378,7 @@ To turn the store on:
   agartha.delivery_key: <the same as credentials.delivery_key>
   ```
 
-  It needs psycopg2 and cryptography on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. The master's database user needs SELECT and DELETE on `credential_deliveries`.
+  It needs cryptography, and psycopg2 or psycopg 3, on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. With `pg_pool` as `cache` or `master_job_cache`, it uses the connection pool of the `pg_pool` utility module, if the master has it, unless `agartha.db.host` is set. The master's database user needs SELECT and DELETE on `credential_deliveries`.
 - Salt caches each minion's compiled pillar: in the `pillar` bank since Salt 3008, and in `minions/<id>` before. Use a cache module that leaves `agartha_credentials` out of both, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With another cache, the credentials stay in the master's cache until the next pillar refresh, which Agartha starts right after writing the files.
 - Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
 
