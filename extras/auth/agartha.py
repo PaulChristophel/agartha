@@ -46,6 +46,9 @@ except ImportError:
 
 __virtualname__ = "agartha"
 
+# Starts the names of the groups in external_auth whose members Agartha chooses.
+TEAM_PREFIX = "agartha/"
+
 
 def __virtual__():
     if HAS_MYSQL or HAS_POSTGRES:
@@ -502,6 +505,71 @@ def _get_serv():
 
 
 def groups(username, **kwargs):
+    """
+    Return the LDAP groups of a user, and the groups that Agartha put the user in
+
+    Agartha's superusers can give a team the permissions of groups in external_auth whose names
+    start with "agartha/". Without such groups, only LDAP counts:
+
+    .. code-block:: yaml
+
+        external_auth:
+          agartha:
+            'agartha/web-restarts%':
+              - 'web*':
+                - service.restart
+
+    """
+    group_list = []
+    for group in _ldap_groups(username, **kwargs) or []:
+        # The directory must not decide who is in the groups of Agartha.
+        if group.lower().startswith(TEAM_PREFIX):
+            log.warning("Ignoring the LDAP group %s of user %s", group, username)
+        else:
+            group_list.append(group)
+    return group_list + _team_groups(username, group_list)
+
+
+def _team_groups(username, ldap_groups):
+    """
+    Return the groups in external_auth that a user gets through teams in Agartha
+    """
+    configured = {
+        name.rstrip("%")
+        for name in __opts__.get("external_auth", {}).get(__virtualname__) or {}
+        if name.startswith(TEAM_PREFIX) and name.endswith("%")
+    }
+    if not configured:
+        return []
+
+    # Agartha knows the LDAP groups from the last sign-in there, so those that the user has left
+    # since then don't count.
+    current = tuple(group.lower() for group in ldap_groups) or ("",)
+    sql = """
+        SELECT DISTINCT s.name
+        FROM team_salt_groups s
+        INNER JOIN auth_user u ON u.username = %s AND u.is_active
+        WHERE s.team_id IN (SELECT m.team_id FROM team_members m WHERE m.user_id = u.id)
+        OR s.team_id IN (
+            SELECT g.team_id
+            FROM team_groups g
+            INNER JOIN directory_groups d ON g.match IN (d.dn, d.cn)
+            WHERE d.user_id = u.id AND d.cn IN %s
+        );
+    """
+    try:
+        with _get_serv() as cur:
+            cur.execute(sql, (username, current))
+            found = {row[0] for row in cur.fetchall()}
+    except Exception as exc:  # pylint: disable=broad-except
+        # Users keep what they have through LDAP.
+        log.error("Could not read the teams of user %s from Agartha: %s", username, exc)
+        return []
+    log.debug("User %s is in groups of Agartha: %s", username, found)
+    return sorted(found & configured)
+
+
+def _ldap_groups(username, **kwargs):
     """
     Authenticate against an LDAP group
 

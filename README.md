@@ -274,7 +274,7 @@ People become members in two ways:
 - **By hand.** They can be added once they signed in to Agartha.
 - **Through an LDAP group,** named by its common name or its distinguished name. Agartha reads the groups that a user is directly in (`memberOf`) at each sign-in, so changes in the directory count from the next one. Users of CAS and OpenID Connect are looked up in the directory by their username if `ldap` is configured.
 
-**Add from Salt** on the Teams page lists the groups in Salt's `external_auth`, such as `web-admins%`, that have no team yet, and creates teams for those that a superuser chooses. After that, they are teams like any other: they don't change when `external_auth` does. Agartha asks Salt's own runner `config.get` for them, with the superuser's Salt permissions, such as `@runner`. The list shows what each group may run in Salt, and so does **Salt permissions** next to teams with LDAP groups, for superusers. Everyone finds their own permissions under **Preferences → What I can run**.
+**Add from Salt** on the Teams page lists the groups in Salt's `external_auth`, such as `web-admins%`, that have no team yet, and creates teams for those that a superuser chooses. After that, they are teams like any other: they don't change when `external_auth` does. Agartha asks Salt's own runner `config.get` for them, with the superuser's Salt permissions, such as `@runner`. The list shows what each group may run in Salt, and so does **Salt permissions** next to each team, for superusers. Everyone finds their own permissions under **Preferences → What I can run**.
 
 Each team gets a role for what is shared with it:
 
@@ -283,7 +283,31 @@ Each team gets a role for what is shared with it:
 
 **Runs** on the Saved jobs page shows who ran a job and with what result. Teams see the runs of the saved jobs that are shared with them, including the answers to surveys, but not the names of minions that Salt doesn't let them manage. Teams with the edit role can also approve the steps of rollouts and stop them. Commands that people start by hand are only on the Jobs page. Runs from before version 0.42 only show there if they were rollouts.
 
-Teams grant no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
+Sharing grants no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
+
+#### Letting teams run commands
+
+Agartha can decide who is in some groups of Salt's `external_auth`, so that people who don't administer Salt can hand out access within limits. Whoever administers Salt defines what such a group may run. Its name must start with `agartha/`:
+
+```yaml
+external_auth:
+  agartha:
+    'agartha/web-restarts%':
+      - 'web*':
+        - service.restart
+        - state.apply
+```
+
+A superuser then gives the group to a team, under **Salt permissions** on the Teams page. Everyone in the team gets these permissions, on top of those from `external_auth` for their name and LDAP groups. The admins of the team choose its members and LDAP groups, and so who can run these commands.
+
+- Without groups that start with `agartha/`, nothing changes. LDAP groups with such names don't count, and neither do the names of teams.
+- Superusers can put themselves in any team. Leave out what they must not have, such as `@runner`, `@wheel` and `.*`.
+- New permissions count from the next sign-in. Agartha signs out members who lose some. A Salt token that someone copied elsewhere keeps its permissions until it expires (`token_expire` of the master), and API tokens can read what their owner saw at the last sign-in.
+- Salt checks the LDAP groups again at each sign-in, also for schedules. Someone who left an LDAP group doesn't get the permissions of its teams any more.
+- Users still have to be in the directory that the master asks.
+- If the master can't read the teams, users keep what they have through `external_auth` and LDAP. The master's log tells why.
+
+This needs the current [extras/auth/agartha.py](extras/auth/agartha.py) on the master. The database user in `returner.pgupsert` needs SELECT on `auth_user`, `user_settings`, `team_members`, `team_groups`, `team_salt_groups` and `directory_groups`. Update Agartha before the module, because it creates the table `team_salt_groups`.
 
 Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target, variables or groups of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
 

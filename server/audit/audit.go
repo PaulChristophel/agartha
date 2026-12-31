@@ -103,6 +103,7 @@ var actions = map[string]string{
 	"POST /api/v1/teams":                     "team.create",
 	"PUT /api/v1/teams/:id":                  "team.update",
 	"DELETE /api/v1/teams/:id":               "team.delete",
+	"PUT /api/v1/teams/:id/salt_groups":      "team.salt_groups",
 	"POST /api/v1/teams/:id/members":         "team.add_member",
 	"DELETE /api/v1/teams/:id/members/:user": "team.remove_member",
 

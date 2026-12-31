@@ -2,8 +2,10 @@
 package teams
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +24,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const maxGroups = 50
+const (
+	maxGroups     = 50
+	maxSaltGroups = 50
+)
 
 // Team is a team with its members.
 type Team struct {
@@ -30,8 +35,10 @@ type Team struct {
 	Name        string `json:"name" example:"Web team"`
 	Description string `json:"description"`
 	// Groups are LDAP groups whose users are members.
-	Groups  []string `json:"groups" example:"web-admins"`
-	Members []Member `json:"members"`
+	Groups []string `json:"groups" example:"web-admins"`
+	// SaltGroups are groups of Salt's external_auth whose permissions the members get.
+	SaltGroups []string `json:"salt_groups" example:"agartha/web-restarts"`
+	Members    []Member `json:"members"`
 	// Member tells whether the caller is in the team.
 	Member bool `json:"member"`
 	// Editable tells whether the caller may change the team and its members.
@@ -59,6 +66,11 @@ type Input struct {
 	Groups      []string `json:"groups" example:"web-admins"`
 }
 
+// SaltGroupsInput chooses the groups of Salt's external_auth for a team.
+type SaltGroupsInput struct {
+	SaltGroups []string `json:"salt_groups" example:"agartha/web-restarts"`
+}
+
 // MemberInput adds a user to a team.
 type MemberInput struct {
 	Username string `json:"username"`
@@ -83,6 +95,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	rg.GET("/teams/:id", h.get)
 	rg.PUT("/teams/:id", h.update)
 	rg.DELETE("/teams/:id", middleware.AdministrationRequired(), h.remove)
+	rg.PUT("/teams/:id/salt_groups", middleware.AdministrationRequired(), h.setSaltGroups)
 	rg.GET("/teams/users", h.users)
 	rg.POST("/teams/:id/members", h.addMember)
 	rg.DELETE("/teams/:id/members/:user", h.removeMember)
@@ -222,7 +235,7 @@ func (h handler) save(c *gin.Context, user model.AuthUser, team model.Team, inpu
 	}
 	audit.From(c).Describe("%s", summary)
 	team.Name, team.Description, team.UpdatedAt = input.Name, input.Description, time.Now()
-	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+	err := store.Change(c.Request.Context(), h.database, team.ID, func(tx *gorm.DB) error {
 		if err := tx.Save(&team).Error; err != nil {
 			return err
 		}
@@ -246,6 +259,60 @@ func (h handler) save(c *gin.Context, user model.AuthUser, team model.Team, inpu
 	h.answer(c, user, team, status)
 }
 
+// setSaltGroups chooses what the members of a team may run in Salt.
+//
+//	@Summary		Choose the Salt groups of a team.
+//	@Description	Gives the members of a team the permissions of groups in Salt's external_auth whose names start with "agartha/". Only superusers can do this. New permissions count from the next sign-in to Salt; members who lose some are signed out.
+//	@Tags			Teams
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		int				true	"Team ID"
+//	@Param			groups	body		SaltGroupsInput	true	"The groups"
+//	@Success		200		{object}	Team
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		404		{object}	httputil.HTTPError404
+//	@Router			/api/v1/teams/{id}/salt_groups [put]
+//	@Security		Bearer
+func (h handler) setSaltGroups(c *gin.Context) {
+	user, team, ok := h.findEditable(c)
+	if !ok {
+		return
+	}
+	var input SaltGroupsInput
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	if err := c.ShouldBindJSON(&input); err != nil || input.SaltGroups == nil {
+		httputil.NewError(c, http.StatusBadRequest, "The Salt groups are not valid JSON.")
+		return
+	}
+	names := slices.Compact(slices.Sorted(slices.Values(input.SaltGroups)))
+	if len(names) > maxSaltGroups {
+		httputil.NewError(c, http.StatusBadRequest, "A team can have at most 50 Salt groups.")
+		return
+	}
+	rows := make([]model.TeamSaltGroup, len(names))
+	for i, name := range names {
+		if !store.IsSaltGroup(name) {
+			httputil.NewError(c, http.StatusBadRequest, "Only Salt groups whose names start with "+store.SaltPrefix+" can be given to a team.")
+			return
+		}
+		rows[i] = model.TeamSaltGroup{TeamID: team.ID, Name: name}
+	}
+	audit.From(c).Describe("%s: %s", team.Name, cmp.Or(strings.Join(names, "; "), "none"))
+	err := store.Change(c.Request.Context(), h.database, team.ID, func(tx *gorm.DB) error {
+		if err := tx.Where("team_id = ?", team.ID).Delete(&model.TeamSaltGroup{}).Error; err != nil || len(rows) == 0 {
+			return err
+		}
+		return tx.Omit("Team").Create(&rows).Error
+	})
+	if err != nil {
+		fail(c, "change", err)
+		return
+	}
+	h.answer(c, user, team, http.StatusOK)
+}
+
 // remove deletes a team.
 //
 //	@Summary		Delete a team.
@@ -264,7 +331,10 @@ func (h handler) remove(c *gin.Context) {
 		return
 	}
 	// The database deletes its members and shares too.
-	if err := h.database.WithContext(c.Request.Context()).Delete(&model.Team{}, team.ID).Error; err != nil {
+	err := store.Change(c.Request.Context(), h.database, team.ID, func(tx *gorm.DB) error {
+		return tx.Delete(&model.Team{}, team.ID).Error
+	})
+	if err != nil {
 		fail(c, "delete", err)
 		return
 	}
@@ -396,11 +466,16 @@ func (h handler) removeMember(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s: %s", team.Name, member.Username)
-	result := database.Where("team_id = ? AND user_id = ?", team.ID, id).Delete(&model.TeamMember{})
+	var removed int64
+	err = store.Change(c.Request.Context(), h.database, team.ID, func(tx *gorm.DB) error {
+		result := tx.Where("team_id = ? AND user_id = ?", team.ID, id).Delete(&model.TeamMember{})
+		removed = result.RowsAffected
+		return result.Error
+	})
 	switch {
-	case result.Error != nil:
-		fail(c, "change", result.Error)
-	case result.RowsAffected == 0:
+	case err != nil:
+		fail(c, "change", err)
+	case removed == 0:
 		httputil.NewError(c, http.StatusBadRequest, "This user wasn't added by hand. Members from an LDAP group leave with the group.")
 	default:
 		c.Status(http.StatusNoContent)
@@ -477,7 +552,7 @@ func (h handler) describe(c *gin.Context, user model.AuthUser, stored []model.Te
 	for i, team := range stored {
 		ids[i] = team.ID
 		teams[i] = Team{
-			ID: team.ID, Name: team.Name, Description: team.Description, Groups: []string{}, Members: []Member{},
+			ID: team.ID, Name: team.Name, Description: team.Description, Groups: []string{}, SaltGroups: []string{}, Members: []Member{},
 			Editable: user.IsSuperuser, CreatedAt: team.CreatedAt, UpdatedAt: team.UpdatedAt,
 		}
 		index[team.ID] = &teams[i]
@@ -489,6 +564,13 @@ func (h handler) describe(c *gin.Context, user model.AuthUser, stored []model.Te
 	}
 	for _, group := range groups {
 		index[group.TeamID].Groups = append(index[group.TeamID].Groups, group.Name)
+	}
+	var saltGroups []model.TeamSaltGroup
+	if err := database.Where("team_id IN ?", ids).Order("name").Find(&saltGroups).Error; err != nil {
+		return nil, err
+	}
+	for _, group := range saltGroups {
+		index[group.TeamID].SaltGroups = append(index[group.TeamID].SaltGroups, group.Name)
 	}
 	var members []struct {
 		Member

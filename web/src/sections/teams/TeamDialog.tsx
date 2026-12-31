@@ -13,6 +13,8 @@ import { type Team, useSaveTeam } from 'src/hooks/teams/useTeams.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import AccessWarning from './AccessWarning.tsx';
+
 /** Creates or changes a team. */
 const TeamDialog: React.FC<{ team?: Team; onClose: () => void }> = ({ team, onClose }) => {
   const [name, setName] = useState(team?.name ?? '');
@@ -58,6 +60,7 @@ const TeamDialog: React.FC<{ team?: Team; onClose: () => void }> = ({ team, onCl
               helperText="One per line, by name or distinguished name. Their users are members as of their next sign-in, and leave the same way."
               onChange={(event) => setGroups(event.target.value)}
             />
+            <AccessWarning team={team} />
             {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
           </Stack>
         </DialogContent>
