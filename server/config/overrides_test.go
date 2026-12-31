@@ -152,3 +152,26 @@ func TestReadingIsNotRestrictedByDefault(t *testing.T) {
 	require.NoError(t, InitConfig())
 	require.Equal(t, [2]bool{false, true}, restricted())
 }
+
+func TestRequireTwoFactor(t *testing.T) {
+	key, other := "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=", "YWJjZGVmZ2hpamFiY2RlZmdoaWphYmNkZWZnaGlqYWI="
+	withFile(t, "")
+	c, err := Preview(nil)
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorOff, c.Auth.RequireTwoFactor)
+	// Nobody could set up an app without a key to encrypt its secret.
+	_, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.ErrorContains(t, err, "credentials.key")
+
+	withFile(t, "credentials:\n  key: "+key+"\n  delivery_key: "+other+"\n")
+	c, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorAll, c.Auth.RequireTwoFactor)
+	_, err = Preview(map[string]any{"auth.require_two_factor": "everyone"})
+	require.ErrorContains(t, err, "off, superusers or all")
+
+	withFile(t, "auth:\n  require_two_factor: off\n")
+	c, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorOff, c.Auth.RequireTwoFactor, "the file wins, and YAML must not read off as false")
+}

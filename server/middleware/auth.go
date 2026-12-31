@@ -16,7 +16,12 @@ import (
 	"gorm.io/gorm"
 )
 
-const authUserContextKey = "auth_user"
+const (
+	authUserContextKey = "auth_user"
+	// signedInKey holds when the session or access token began, in milliseconds. Those of older
+	// releases don't tell, so it is 0 for them.
+	signedInKey = "signed_in"
+)
 
 func AuthRequired(jwtSecret []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -78,6 +83,9 @@ func AuthRequired(jwtSecret []byte) gin.HandlerFunc {
 
 		c.Set("username", username)
 		c.Set("user_id", userID)
+		if signedIn, ok := claims["signed_in"].(float64); ok {
+			c.Set(signedInKey, int64(signedIn))
+		}
 
 		c.Next()
 	}
@@ -100,6 +108,9 @@ func authenticateSession(c *gin.Context) bool {
 	}
 	c.Set("username", username)
 	c.Set("user_id", userID)
+	if signedIn, ok := session.Get("signed_in").(int64); ok {
+		c.Set(signedInKey, signedIn)
+	}
 	return true
 }
 
@@ -130,6 +141,13 @@ func ActiveUserRequired(db *gorm.DB) gin.HandlerFunc {
 			} else {
 				httputil.NewError(c, http.StatusInternalServerError, "Unable to authorize user.")
 			}
+			c.Abort()
+			return
+		}
+
+		// API tokens aren't sessions.
+		if _, isToken := APITokenName(c); !isToken && user.SessionsFrom != nil && c.GetInt64(signedInKey) < user.SessionsFrom.UnixMilli() {
+			httputil.NewError(c, http.StatusUnauthorized, "This session has ended. Sign in again.")
 			c.Abort()
 			return
 		}

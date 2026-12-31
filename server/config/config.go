@@ -56,7 +56,7 @@ func NewConfig() *Config {
 			IdleTimeout:       60 * time.Second,
 			ShutdownTimeout:   15 * time.Second,
 		},
-		Auth: AuthOptions{MaxFailedSignIns: 5},
+		Auth: AuthOptions{MaxFailedSignIns: 5, RequireTwoFactor: TwoFactorOff},
 		LDAP: LDAPOptions{
 			Server:            "ldap.example.com",
 			User:              "user",
@@ -206,6 +206,9 @@ func (c Config) ValidateForServe() error {
 		errs = append(errs, err)
 	}
 	if err := c.Conformity.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Auth.validateTwoFactor(c.Credentials); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.Credentials.validate(); err != nil {

@@ -21,6 +21,8 @@ const user = (id: number, username: string, superuser: boolean) => ({
   last_login: null,
   date_joined: '2026-01-01T00:00:00Z',
   teams: 0,
+  two_factor: username === 'bob',
+  two_factor_exempt: false,
 });
 
 const setting = (key: string, more: object) => ({
@@ -45,6 +47,7 @@ const settings = [
     locked: 'file',
   }),
   setting('cleanup.jobs_days', { value: '0', editable: true }),
+  setting('auth.require_two_factor', { value: 'off', editable: true }),
   setting('notifications.channels', {
     editable: true,
     secret: true,
@@ -66,7 +69,9 @@ describe('AdminView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.get.mockImplementation(async (url: string) => ({
-      data: url.endsWith('/users') ? [user(1, 'root', true), user(2, 'ann', false)] : settings,
+      data: url.endsWith('/users')
+        ? [user(1, 'root', true), user(2, 'ann', false), user(3, 'bob', false)]
+        : settings,
     }));
     mocks.put.mockResolvedValue({ data: user(2, 'ann', true) });
   });
@@ -86,6 +91,45 @@ describe('AdminView', () => {
     show();
     expect(await screen.findByRole('switch', { name: 'root is a superuser' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'root may sign in' })).toBeDisabled();
+  });
+
+  it('marks service accounts and resets a second factor after asking', async () => {
+    const actor = userEvent.setup();
+    mocks.delete.mockResolvedValue({});
+    show();
+    expect(await screen.findByRole('switch', { name: 'root is a service account' })).toBeDisabled();
+    await actor.click(screen.getByRole('switch', { name: 'ann is a service account' }));
+    await actor.click(screen.getByRole('button', { name: 'Change' }));
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith('/api/v1/admin/users/2', { two_factor_exempt: true })
+    );
+    const reset = { name: 'Reset the second factor of bob' };
+    await waitFor(() => expect(screen.getByRole('button', reset)).toBeEnabled());
+    await actor.click(screen.getByRole('button', reset));
+    expect(mocks.delete).not.toHaveBeenCalled();
+    await actor.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() =>
+      expect(mocks.delete).toHaveBeenCalledWith('/api/v1/admin/users/3/two_factor')
+    );
+  });
+
+  it('warns about services before everyone needs a second factor', async () => {
+    const actor = userEvent.setup();
+    mocks.put.mockResolvedValue({ data: settings });
+    show();
+    await actor.click(screen.getByRole('tab', { name: 'Settings' }));
+    await actor.click(
+      await screen.findByRole('button', { name: 'Change auth.require_two_factor' })
+    );
+    await actor.click(screen.getByRole('combobox', { name: 'Who' }));
+    await actor.click(screen.getByRole('option', { name: /Everyone except/ }));
+    expect(screen.getByText(/Scripts and services/)).toBeVisible();
+    await actor.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith('/api/v1/admin/settings/auth.require_two_factor', {
+        value: 'all',
+      })
+    );
   });
 
   it('shows whether secrets are set, not their values', async () => {

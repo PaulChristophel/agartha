@@ -6,6 +6,8 @@ export interface LoginRequest {
   username: string;
   password: string;
   method: string;
+  /** From the authenticator app, or a recovery code. */
+  code?: string;
 }
 
 export interface AuthMethodsResponse {

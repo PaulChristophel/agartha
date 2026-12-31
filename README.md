@@ -410,7 +410,7 @@ Whoever may use such a credential needs no access to the store; its owner does. 
 
 To turn the store on:
 
-- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable.
+- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable. The apps of [two-factor sign-in](#two-factor-sign-in) depend on it too.
 - Set `credentials.delivery_key` to a different key, made the same way. This one can be changed at any time, in Agartha and on the master together.
 - On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
 
@@ -463,6 +463,28 @@ Authenticated, active users can request a Salt eauth token. Salt authorizes comm
 Local authentication validates passwords stored in `auth_user`; the former demonstration credentials are not accepted. LDAP identities are taken from the authenticated directory entry, and CAS identities are taken from a successful CAS service-validation assertion.
 
 After `auth.max_failed_sign_ins` wrong passwords (5 by default) for a local or LDAP name, further attempts have to wait: one more is allowed each minute, and the count fades. Nobody is locked out for good, sessions and API tokens keep working, and the attempts are in the audit log. Set `http.trusted_proxies` if a proxy is in front of Agartha. Then someone who guesses passwords from one address doesn't keep the owner of the name from signing in from another, and addresses that try many names have to wait too. Each server counts on its own and forgets at a restart.
+
+### Two-factor sign-in
+
+Local and LDAP accounts can need a code from an authenticator app (TOTP) besides the password. CAS and OpenID Connect never ask for one here, because the sign-in service can do that itself.
+
+- **Before anyone can use it,** set `credentials.key` and `credentials.delivery_key` (see [Credentials](#credentials)). The key encrypts the secrets of the apps. If you lose it, codes stop working, but recovery codes and resets still do.
+- Everyone can turn it on under **Preferences → Two-factor sign-in**, which shows ten recovery codes once. Each works one time in place of a code.
+- `auth.require_two_factor` says who must have it: `off` (the default), `superusers`, which includes staff, or `all`. Superusers can change it on the administration page. Whoever needs it and has none sets it up at the next sign-in, right after the password. So until then, the password alone is enough to do that. Sessions that are open go on until they end, after 8 hours at most.
+- **Service accounts** that sign in with a password through `/auth/token` get the same answer as before unless you choose `all`. Before you do, switch on **Service account** for them under **Administration → Users**. Superusers and staff can't be service accounts, and a second factor that is on counts for them too. [API tokens](#api-tokens) never need a code, but they can't do everything that a sign-in can.
+- After 5 wrong codes in a row, the next try has to wait: a minute at first, up to an hour. The database counts them, so this holds for all servers. Recovery codes work meanwhile.
+- Turning it on or off or resetting it ends all other sessions of the account. Salt tokens that Salt issued before keep working until they expire (`token_expire` of the master).
+- The audit log has an entry of its own for a right password without a code. If its owner didn't sign in then, someone else knows the password.
+
+Scripts can send the code along: `POST /auth/token` takes it as `code`. Without it, the answer is 401 with `"two_factor": "code"`, or `"setup"` if the account must set it up first.
+
+**Someone lost their phone and the recovery codes:** a superuser resets them under **Administration → Users**. If that is the only superuser, delete the row in the database:
+
+```sql
+DELETE FROM user_two_factor WHERE user_id = (SELECT id FROM auth_user WHERE username = 'admin');
+```
+
+**What it doesn't cover:** Salt itself. If users can reach salt-api and the master also has other `external_auth` modules, such as `ldap`, a password alone still works there. And if you go back to a release before this feature, Agartha ignores the second factor.
 
 ### What users can read
 
@@ -549,9 +571,9 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 
 ### Administration
 
-Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
+Superusers find **Administration** in the menu. There they can make other users superusers or not, let them sign in or not, mark service accounts and [reset a second factor](#two-factor-sign-in), without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
-The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, who needs a second factor, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
 ### Forwarding the audit log
 

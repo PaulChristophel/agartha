@@ -1,6 +1,6 @@
 # Superusers can change some settings on the administration page, where they take effect at once:
 # notifications (url, email and channels), api_tokens.max_days, api_tokens.default_days,
-# auth.max_failed_sign_ins, playbooks.galaxy_server and playbooks.pip_index. A value in this file or in an environment variable wins over the page
+# auth.max_failed_sign_ins, auth.require_two_factor, playbooks.galaxy_server and playbooks.pip_index. A value in this file or in an environment variable wins over the page
 # and locks the setting there. Leave those keys out to let superusers choose; set them to fix them,
 # for example to keep the lifetime of API tokens short.
 http:
@@ -30,6 +30,11 @@ auth:
   # for up to a minute. 0 turns the limit off. Set http.trusted_proxies as well if a proxy is in
   # front of Agartha, so that it can also limit single addresses.
   max_failed_sign_ins: 5
+  # Who needs a code from an authenticator app besides the password of a local or LDAP account: off,
+  # superusers (and staff) or all. Everyone else can turn it on in their preferences. It needs
+  # credentials.key and credentials.delivery_key. Before choosing all, mark service accounts on the
+  # administration page, or they can't sign in any more.
+  require_two_factor: "off"
 db:
   port: 5432
   host: psql.example.com

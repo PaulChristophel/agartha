@@ -31,6 +31,7 @@ func migrateAgarthaTables() error {
 func agarthaTables() []any {
 	return []any{
 		&agartha.AuthUser{},
+		&agartha.TwoFactor{},
 		&agartha.JobTemplate{},
 		&agartha.Inventory{},
 		&agartha.DeviceStatus{},

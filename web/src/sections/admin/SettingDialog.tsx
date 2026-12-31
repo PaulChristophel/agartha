@@ -51,6 +51,8 @@ const HELP: Record<string, string> = {
     'The lifetime that the page suggests for new tokens, in days. 0 suggests no end, if the maximum allows it.',
   'auth.max_failed_sign_ins':
     'How many wrong passwords are allowed before Agartha makes people wait. 0 turns the limit off.',
+  'auth.require_two_factor':
+    'Who needs a code from an authenticator app besides the password of a local or LDAP account. Whoever needs one and has none sets it up at the next sign-in. Everyone else can turn it on in their preferences. CAS and OpenID Connect aren’t affected.',
   'cleanup.events_days':
     'Delete events of the Salt master after this many days, from 7 to 3650. 0 deletes none.',
   'cleanup.jobs_days':
@@ -223,6 +225,14 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
         ))}
       </TextField>
     );
+  } else if (setting.key === 'auth.require_two_factor') {
+    field = (
+      <TextField select label="Who" value={text} onChange={(e) => setText(e.target.value)}>
+        <MenuItem value="off">Nobody has to</MenuItem>
+        <MenuItem value="superusers">Superusers and staff</MenuItem>
+        <MenuItem value="all">Everyone except service accounts</MenuItem>
+      </TextField>
+    );
   } else if (setting.key === 'notifications.email.security') {
     field = (
       <TextField select label="Security" value={text} onChange={(e) => setText(e.target.value)}>
@@ -260,6 +270,12 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
             <Alert severity="warning">The stored value isn’t used: {setting.ignored}.</Alert>
           )}
           {field}
+          {setting.key === 'auth.require_two_factor' && text === 'all' && (
+            <Alert severity="warning">
+              Scripts and services that sign in with a password can’t any more, unless you marked
+              their accounts as service accounts under Users first.
+            </Alert>
+          )}
           {setting.key.startsWith('cleanup.') && Number(text) > 0 && (
             <Alert severity="warning">
               Everything older is deleted within minutes, for everyone, and can’t be restored.

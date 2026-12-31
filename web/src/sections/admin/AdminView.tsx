@@ -7,6 +7,7 @@ import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
 import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
@@ -28,6 +29,7 @@ import {
   useAdminUsers,
   type AdminUser,
   useAdminStatus,
+  useResetTwoFactor,
 } from 'src/hooks/admin/useAdmin.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -40,9 +42,21 @@ import Storage from './Storage.tsx';
 import SettingDialog from './SettingDialog.tsx';
 import CredentialTypes from './CredentialTypes.tsx';
 
-type Change = { user: AdminUser; is_superuser?: boolean; is_active?: boolean };
+type Change = {
+  user: AdminUser;
+  is_superuser?: boolean;
+  is_active?: boolean;
+  two_factor_exempt?: boolean;
+  reset?: boolean;
+};
 
-const describe = ({ user, is_superuser, is_active }: Change) => {
+const describe = ({ user, is_superuser, is_active, two_factor_exempt, reset }: Change) => {
+  if (reset)
+    return `This removes the authenticator app and the recovery codes of ${user.username} and signs them out everywhere. Until they set up a new one, their password alone signs them in, so make sure that it is really them who asks.`;
+  if (two_factor_exempt === true)
+    return `${user.username} will never need a second factor, even if auth.require_two_factor asks everyone else for one. Only do this for scripts and other services, with a long random password. A second factor that is already on still counts.`;
+  if (two_factor_exempt === false)
+    return `${user.username} will need a second factor if auth.require_two_factor is “all”. A service can’t sign in any more then.`;
   if (is_superuser === true)
     return `${user.username} will be able to see and change everything in Agartha, including other users. Salt still decides which commands they may run.`;
   if (is_superuser === false) return `${user.username} will no longer be a superuser.`;
@@ -55,6 +69,9 @@ const Users: React.FC = () => {
   const me = useSession().authUser?.username;
   const { data: users = [], error, isPending } = useAdminUsers();
   const change = useChangeUser();
+  const reset = useResetTwoFactor();
+  const busy = change.isPending || reset.isPending;
+  const failure = change.error ?? reset.error;
   const [search, setSearch] = useState('');
   const [asking, setAsking] = useState<Change | null>(null);
   const wanted = search.trim().toLowerCase();
@@ -69,9 +86,10 @@ const Users: React.FC = () => {
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Everyone who has signed in to Agartha. Superusers see and change everything in Agartha; Salt
         still decides which commands they may run. You can’t change your own account, and the last
-        active superuser stays one.
+        active superuser stays one. Service accounts sign in with their password alone, even if
+        everyone else needs a second factor.
       </Typography>
-      {change.error && <Alert severity="error">{errorMessage(change.error)}</Alert>}
+      {failure && <Alert severity="error">{errorMessage(failure)}</Alert>}
       <TextField
         size="small"
         label="Search"
@@ -88,6 +106,8 @@ const Users: React.FC = () => {
               <TableCell>Teams</TableCell>
               <TableCell>Superuser</TableCell>
               <TableCell>May sign in</TableCell>
+              <TableCell>Service account</TableCell>
+              <TableCell>Second factor</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -111,7 +131,7 @@ const Users: React.FC = () => {
                   <TableCell>
                     <Switch
                       checked={user.is_superuser}
-                      disabled={mine || change.isPending}
+                      disabled={mine || busy}
                       slotProps={{ input: { 'aria-label': `${user.username} is a superuser` } }}
                       onChange={(event) => setAsking({ user, is_superuser: event.target.checked })}
                     />
@@ -119,10 +139,37 @@ const Users: React.FC = () => {
                   <TableCell>
                     <Switch
                       checked={user.is_active}
-                      disabled={mine || change.isPending}
+                      disabled={mine || busy}
                       slotProps={{ input: { 'aria-label': `${user.username} may sign in` } }}
                       onChange={(event) => setAsking({ user, is_active: event.target.checked })}
                     />
+                  </TableCell>
+                  <TableCell>
+                    <Switch
+                      checked={user.two_factor_exempt}
+                      disabled={mine || busy || (user.is_superuser && !user.two_factor_exempt)}
+                      slotProps={{
+                        input: { 'aria-label': `${user.username} is a service account` },
+                      }}
+                      onChange={(event) =>
+                        setAsking({ user, two_factor_exempt: event.target.checked })
+                      }
+                    />
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    {user.two_factor ? 'On' : 'Off'}
+                    {user.two_factor && !mine && (
+                      <Button
+                        size="small"
+                        color="error"
+                        disabled={busy}
+                        aria-label={`Reset the second factor of ${user.username}`}
+                        onClick={() => setAsking({ user, reset: true })}
+                        sx={{ ml: 1 }}
+                      >
+                        Reset
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               );
@@ -132,13 +179,27 @@ const Users: React.FC = () => {
       </TableContainer>
       {asking && (
         <ConfirmDialog
-          title={`Change ${asking.user.username}?`}
-          action="Change"
-          color={asking.is_superuser === true || asking.is_active === false ? 'error' : 'primary'}
+          title={
+            asking.reset
+              ? `Reset the second factor of ${asking.user.username}?`
+              : `Change ${asking.user.username}?`
+          }
+          action={asking.reset ? 'Reset' : 'Change'}
+          color={
+            asking.is_superuser === true ||
+            asking.is_active === false ||
+            asking.two_factor_exempt === true ||
+            asking.reset
+              ? 'error'
+              : 'primary'
+          }
           onClose={() => setAsking(null)}
           onConfirm={() => {
-            const { user, ...rest } = asking;
-            change.mutate({ id: user.id, ...rest });
+            const { user, reset: resetting, ...rest } = asking;
+            change.reset();
+            reset.reset();
+            if (resetting) reset.mutate(user.id);
+            else change.mutate({ id: user.id, ...rest });
             setAsking(null);
           }}
         >

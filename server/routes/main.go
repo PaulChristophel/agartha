@@ -295,6 +295,7 @@ func addServerRoutes(router *gin.Engine) {
 	auth.SetSSOOptions(oidcOptions, singleLogout)
 	auth.SetSignInLimit(config.Current().Auth.MaxFailedSignIns, len(options.TrustedProxies) > 0)
 	config.Subscribe(func(c config.Config) { auth.SetMaxFailedSignIns(c.Auth.MaxFailedSignIns) })
+	auth.SetTwoFactor(credentialBox)
 	auth.AddRoutes(authRoute, router.Group("", audit.Log(db.DB)))
 	auth.AddSessionRoutes(authRoute.Group(
 		"",

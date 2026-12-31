@@ -4,6 +4,7 @@ export const queryKeys = {
   auth: {
     methods: () => ['auth', 'methods'] as const,
     session: () => ['auth', 'session'] as const,
+    twoFactor: () => ['auth', 'two-factor'] as const,
     user: (userId: string) => ['auth', 'user', userId] as const,
   },
   versions: {

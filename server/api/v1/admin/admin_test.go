@@ -50,11 +50,45 @@ func TestMakeSuperuser(t *testing.T) {
 			mock.ExpectQuery(`FROM "auth_user"`).WillReturnRows(sqlmock.NewRows(userColumns).AddRow(2, "bob", true, true))
 			mock.ExpectCommit()
 			mock.ExpectQuery(`FROM "team_members"`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+			mock.ExpectQuery(`FROM "user_two_factor"`).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(2))
 		})
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), `"is_superuser":true`)
-	require.Contains(t, recorder.Body.String(), `"teams":3`)
+	require.Contains(t, recorder.Body.String(), `"teams":3,"two_factor":true`)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceAccountsStayPowerless(t *testing.T) {
+	for name, test := range map[string]struct {
+		body              string
+		superuser, exempt bool
+		staff             bool
+	}{
+		"exempt a superuser":       {body: `{"two_factor_exempt":true}`, superuser: true},
+		"exempt staff":             {body: `{"two_factor_exempt":true}`, staff: true},
+		"promote an exempt user":   {body: `{"is_superuser":true}`, exempt: true},
+		"both in the same request": {body: `{"is_superuser":true,"two_factor_exempt":true}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder, mock := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodPut, "/admin/users/2", test.body,
+				func(mock sqlmock.Sqlmock) {
+					mock.ExpectBegin()
+					mock.ExpectQuery(`FROM "auth_user".*FOR UPDATE`).WillReturnRows(
+						sqlmock.NewRows([]string{"id", "username", "is_superuser", "is_active", "is_staff", "two_factor_exempt"}).
+							AddRow(2, "bot", test.superuser, true, test.staff, test.exempt))
+					mock.ExpectRollback()
+				})
+			require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestResetTwoFactorNeedsAnotherSuperuser(t *testing.T) {
+	recorder, _ := serveNow(t, model.AuthUser{ID: 1}, http.MethodDelete, "/admin/users/2/two_factor", "", nil)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	recorder, _ = serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodDelete, "/admin/users/1/two_factor", "", nil)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
 func TestSettingsHideSecrets(t *testing.T) {
