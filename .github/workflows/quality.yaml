@@ -61,7 +61,7 @@ jobs:
           AGARTHA_TEST_DATABASE_URL: postgres://agartha:agartha@localhost:5432/agartha_migration_test?sslmode=disable
         run: |
           python3 -m venv "$RUNNER_TEMP/python"
-          "$RUNNER_TEMP/python/bin/pip" install psycopg2-binary==2.9.13 'psycopg[binary]==3.3.6'
+          "$RUNNER_TEMP/python/bin/pip" install psycopg2-binary==2.9.13 'psycopg[binary]==3.3.6' cryptography==51.0.0
           "$RUNNER_TEMP/python/bin/python" -m unittest discover -v -s extras/tests
       - name: Run Go vet
         run: go vet ./...

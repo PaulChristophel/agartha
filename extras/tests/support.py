@@ -1,0 +1,68 @@
+"""Loads the modules of extras without Salt."""
+
+import importlib.util
+import json
+import pathlib
+import sys
+import types
+from unittest import mock
+
+EXTRAS = pathlib.Path(__file__).parent.parent
+
+
+class Environment:
+    """Renders the only variable that the modules give to their templates."""
+
+    def from_string(self, text):
+        return types.SimpleNamespace(
+            render=lambda values: text.replace("{{ username }}", values["username"])
+        )
+
+
+def text(value):
+    if isinstance(value, list):
+        return [text(item) for item in value]
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def returner_options(prefix, ret, attrs, __opts__, defaults, **_):
+    return {name: __opts__.get(f"{prefix}.{key}", defaults[name]) for name, key in attrs.items()}
+
+
+def load(path, **modules):
+    """Loads extras/<path>, with other modules in place of those that it imports."""
+    errors = ("CommandExecutionError", "SaltInvocationError", "SaltMasterError")
+    salt = mock.MagicMock()
+    salt.exceptions = types.SimpleNamespace(**{name: type(name, (Exception,), {}) for name in errors})
+    salt.utils.data.decode = salt.utils.stringutils.to_unicode = text
+    salt.utils.stringutils.to_str = text
+    salt.utils.json.dumps, salt.utils.json.loads = json.dumps, json.loads
+    salt.returners.get_returner_options = returner_options
+    stubs = {
+        "jinja2": types.SimpleNamespace(Environment=Environment),
+        "salt": salt,
+        "salt.exceptions": salt.exceptions,
+        "salt.key": salt.key,
+        "salt.returners": salt.returners,
+        "salt.utils": salt.utils,
+        "salt.utils.data": salt.utils.data,
+        "salt.utils.jid": salt.utils.jid,
+        "salt.utils.json": salt.utils.json,
+        "salt.utils.stringutils": salt.utils.stringutils,
+        # None makes the import fail.
+        "salt_typing": None,
+        "pg_pool": None,
+        "MySQLdb": None,
+        "psycopg2": None,
+        "psycopg": None,
+        "ldap": mock.MagicMock(__path__=[]),
+        "ldap.filter": mock.MagicMock(),
+        **modules,
+    }
+    spec = importlib.util.spec_from_file_location("extras_module", EXTRAS / path)
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(module)
+    module.__opts__, module.__salt__ = {}, {}
+    module.log = mock.MagicMock()
+    return module

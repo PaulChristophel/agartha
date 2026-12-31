@@ -8,64 +8,18 @@ teams. It only creates temporary tables.
 """
 
 import contextlib
-import importlib.util
+import importlib
 import os
-import pathlib
-import sys
-import types
 import unittest
 from unittest import mock
 
-MODULE = pathlib.Path(__file__).parent.parent / "auth" / "agartha.py"
+import support
+
 URL = os.environ.get("AGARTHA_TEST_DATABASE_URL")
 
 
-class Environment:
-    """Renders the only variable that the module gives to its templates."""
-
-    def from_string(self, text):
-        return types.SimpleNamespace(
-            render=lambda values: text.replace("{{ username }}", values["username"])
-        )
-
-
-def text(value):
-    if isinstance(value, list):
-        return [text(item) for item in value]
-    return value.decode() if isinstance(value, bytes) else value
-
-
 def load(**modules):
-    """Loads the module with other modules in place of those that it imports."""
-    errors = ("CommandExecutionError", "SaltInvocationError", "SaltMasterError")
-    salt = mock.MagicMock()
-    salt.utils.data.decode = salt.utils.stringutils.to_unicode = text
-    salt.utils.stringutils.to_str = text
-    stubs = {
-        "jinja2": types.SimpleNamespace(Environment=Environment),
-        "salt": salt,
-        "salt.utils": salt.utils,
-        "salt.utils.data": salt.utils.data,
-        "salt.utils.stringutils": salt.utils.stringutils,
-        "salt.exceptions": types.SimpleNamespace(
-            **{name: type(name, (Exception,), {}) for name in errors}
-        ),
-        # None makes the import fail.
-        "salt_typing": None,
-        "pg_pool": None,
-        "MySQLdb": None,
-        "psycopg2": None,
-        "ldap": mock.MagicMock(__path__=[]),
-        "ldap.filter": mock.MagicMock(),
-        **modules,
-    }
-    spec = importlib.util.spec_from_file_location("agartha_auth", MODULE)
-    module = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(sys.modules, stubs):
-        spec.loader.exec_module(module)
-    module.__opts__ = {}
-    module.log = mock.MagicMock()
-    return module
+    return support.load("auth/agartha.py", **modules)
 
 
 class TeamsTest(unittest.TestCase):
@@ -255,7 +209,7 @@ class ConnectionTest(unittest.TestCase):
             module.__opts__ = {f"returner.pgupsert.{key}": value for key, value in settings.items()} | cache
             with module._get_serv():
                 pass
-            driver.connect.assert_called_once_with(host="db", user="salt", password="x", database="agartha", port=5433)
+            driver.connect.assert_called_once_with(host="db", user="salt", password="x", dbname="agartha", port=5433)
 
     def test_has_defaults(self):
         driver = mock.MagicMock()

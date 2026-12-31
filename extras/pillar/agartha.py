@@ -25,21 +25,34 @@ Salt 3008). The pgjsonb cache module of Agartha leaves ``agartha_credentials`` o
 cache module, the credentials stay in the cache of the master until the next pillar refresh,
 which Agartha starts right after the delivery.
 
-:depends: psycopg2, cryptography
+With ``pg_pool`` as ``cache`` or ``master_job_cache``, it uses the connection pool of the
+``pg_pool`` utility module, unless ``agartha.db.*`` is set.
+
+:depends: psycopg2 or psycopg, cryptography
 """
 
 import base64
 import json
 import logging
+from contextlib import closing
 
 try:
-    import psycopg2
+    try:
+        import psycopg2
+    except ImportError:
+        # What this module uses is the same in psycopg 3.
+        import psycopg as psycopg2
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     HAS_DEPENDENCIES = True
 except ImportError:
     HAS_DEPENDENCIES = False
+
+try:
+    import pg_pool
+except ImportError:
+    pg_pool = None
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +64,7 @@ KEY = "agartha_credentials"
 def __virtual__():
     if HAS_DEPENDENCIES:
         return __virtualname__
-    return False, "The agartha ext_pillar needs psycopg2 and cryptography"
+    return False, "The agartha ext_pillar needs psycopg2 or psycopg, and cryptography"
 
 
 # Where Agartha's database is in the master configuration: an explicit agartha.db section, or
@@ -65,7 +78,7 @@ SETTINGS = (
 
 
 def connection_settings(opts):
-    """Returns the arguments of psycopg2.connect for Agartha's database."""
+    """Returns the arguments to connect to Agartha's database."""
     for prefix, names in SETTINGS:
         if prefix + ".host" in opts:
             return _section(opts, prefix, names)
@@ -85,6 +98,34 @@ def _section(opts, prefix, names):
         for name, value in values.items()
         if value is not None or not name.startswith("ssl")
     }
+
+
+def _uses_pool(opts):
+    """Tells whether to use the connection pool that other modules of the master share."""
+    return (
+        pg_pool is not None
+        and "agartha.db.host" not in opts
+        and "pg_pool.host" in opts
+        and "pg_pool" in (opts.get("master_job_cache"), opts.get("cache"))
+    )
+
+
+def _query(settings, sql, values=()):
+    """Returns the rows of a query, through the pool or a connection of its own."""
+    if _uses_pool(__opts__):
+        name = pg_pool.init_pool_from_master(application_name="salt-agartha")
+        with pg_pool.get_cursor(pool_name=name) as cursor:
+            cursor.execute(sql, values)
+            return cursor.fetchall()
+    with closing(psycopg2.connect(**settings)) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, values)
+            return cursor.fetchall()
+
+
+def _refused(error):
+    """Tells whether the database answered with an error, rather than not at all."""
+    return bool(getattr(error, "sqlstate", None) or getattr(error, "pgcode", None))
 
 
 def open_delivery(key, delivery, minions, payload):
@@ -107,24 +148,19 @@ def ext_pillar(minion_id, pillar, *args, **kwargs):  # pylint: disable=unused-ar
         )
         return {}
     try:
-        connection = psycopg2.connect(**settings)
-    except psycopg2.Error as error:
-        log.error("agartha ext_pillar can't connect to the database: %s", error)
+        rows = _query(
+            settings,
+            "SELECT id, minions, payload FROM credential_deliveries"
+            " WHERE expires_at > now() AND minions @> %s::jsonb",
+            (json.dumps([minion_id]),),
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        if _refused(error):
+            # Before Agartha created the table, or without access to it.
+            log.debug("agartha ext_pillar found no deliveries: %s", error)
+        else:
+            log.error("agartha ext_pillar can't connect to the database: %s", error)
         return {}
-    try:
-        with connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT id, minions, payload FROM credential_deliveries"
-                " WHERE expires_at > now() AND minions @> %s::jsonb",
-                (json.dumps([minion_id]),),
-            )
-            rows = cursor.fetchall()
-    except psycopg2.Error as error:
-        # Before Agartha created the table, or without access to it.
-        log.debug("agartha ext_pillar found no deliveries: %s", error)
-        return {}
-    finally:
-        connection.close()
     deliveries = {}
     for delivery, minions, payload in rows:
         try:
