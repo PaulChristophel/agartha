@@ -221,6 +221,15 @@ func (c Config) ValidateForServe() error {
 	return errors.Join(errs...)
 }
 
+// ValidateForReencrypt validates what encrypting the stored credentials again needs.
+func (c Config) ValidateForReencrypt() error {
+	err := errors.Join(c.ValidateDatabase(), c.Credentials.validate())
+	if err == nil && c.Credentials.KeyBytes() == nil {
+		return errors.New("credentials.key is not set, so the credential store is off")
+	}
+	return err
+}
+
 // EffectiveAuthMethods returns the explicitly configured authentication
 // allowlist. No provider is enabled implicitly.
 func (c Config) EffectiveAuthMethods() ([]string, error) {

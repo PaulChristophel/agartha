@@ -410,7 +410,7 @@ Whoever may use such a credential needs no access to the store; its owner does. 
 
 To turn the store on:
 
-- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets; changing it makes them unreadable.
+- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets, so keep a copy. [Changing it](#changing-the-main-key) takes a few steps.
 - Set `credentials.delivery_key` to a different key, made the same way. This one can be changed at any time, in Agartha and on the master together.
 - On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
 
@@ -423,6 +423,20 @@ To turn the store on:
   It needs cryptography, and psycopg2 or psycopg 3, on the master. It finds Agartha's database in the master configuration under `agartha.db.*` (`host`, `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`), or else in the settings of `pg_pool`, `returner.pgupsert` or `returner.pgjsonb_upsert`, in that order. With `pg_pool` as `cache` or `master_job_cache`, it uses the connection pool of the `pg_pool` utility module, if the master has it, unless `agartha.db.host` is set. The master's database user needs SELECT and DELETE on `credential_deliveries`.
 - Salt caches each minion's compiled pillar: in the `pillar` bank since Salt 3008, and in `minions/<id>` before. Use a cache module that leaves `agartha_credentials` out of both, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With another cache, the credentials stay in the master's cache until the next pillar refresh, which Agartha starts right after writing the files.
 - Users who run playbooks with credentials need `state.single`, `saltutil.refresh_pillar` and `file.remove` on the minions, besides what playbooks need already.
+
+#### Changing the main key
+
+`credentials.key` encrypts the secrets of the stored credentials, and nothing else. While you change it, Agartha also accepts the key from before:
+
+1. Make a new key with `openssl rand -base64 32`. Set `credentials.key` to it and `credentials.old_key` to the key from before, and restart all Agartha servers. They encrypt with the new key and decrypt with both.
+2. Once all servers have restarted, run `agartha reencrypt` once, with the same configuration, such as in the container of one of them. It encrypts what still needs the old key with the new one. Agartha can stay in use.
+3. When it says that the database doesn't need `credentials.old_key` any more, empty that and restart the servers. Keep the old key as long as you keep backups from before.
+
+- If it is interrupted, run it again. Each credential changes on its own, so nothing is lost, and running it several times or on several servers does no harm.
+- It lists the credentials that neither key decrypts, leaves them as they are and ends with an error. Usually `credentials.old_key` isn't the key that they were encrypted with. Set the right one and run it again.
+- Agartha also checks this when it starts. Its log says whether credentials still need the old key, and names those that can't be decrypted.
+- With several servers, those that haven't restarted yet in step 1 can't use credentials that someone saves on the others. To avoid even that, first restart all of them with `credentials.key` as it was and the new key as `credentials.old_key`, and then follow the steps above.
+- If someone else may have got hold of the old key, also change the secrets themselves where they are used. A new key doesn't protect copies of the database from before.
 
 ### salt-ssh and device lists
 
