@@ -27,7 +27,7 @@ func withoutPillar(c *gin.Context, query *gorm.DB) *gorm.DB {
 // GetSaltMinion func one saltCache by SaltMinion
 //
 //	@Summary		Get one salt_minion item by minion_id.
-//	@Description	Get one salt_minion item by minion_id. API tokens without the right to read pillar get it as null.
+//	@Description	Get one salt_minion item by minion_id. API tokens without the right to read pillar get it as null. With salt.restrict_pillar, so do users who may not run a function on the minion that shows it, and pillar_hidden is true.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -42,6 +42,7 @@ func withoutPillar(c *gin.Context, query *gorm.DB) *gorm.DB {
 func GetSaltMinionID(c *gin.Context) {
 	db := db.DB
 	log := logger.GetLogger()
+	scope := saltaccess.From(c)
 	var saltMinion model.SaltMinion
 
 	// Read the param saltCache
@@ -54,7 +55,7 @@ func GetSaltMinionID(c *gin.Context) {
 	}
 
 	// Find the saltCache with the given minionID
-	if err := withoutPillar(c, db.Scopes(saltaccess.From(c).Minions("minion_id"))).Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
+	if err := withoutPillar(c, scope.MinionData(db)).Where("minion_id = ?", minionID).Find(&saltMinion).Error; err != nil {
 		log.Error("Failed to fetch salt minion data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt minion data.")
 		return
@@ -69,5 +70,6 @@ func GetSaltMinionID(c *gin.Context) {
 
 	log.Debug("Successfully retrieved salt minion", zap.String("minion_id", minionID))
 	// Return the saltCache with the Id
+	saltMinion.PillarHidden = !scope.SeesPillarOf(saltMinion.MinionID)
 	c.JSON(http.StatusOK, saltMinion)
 }

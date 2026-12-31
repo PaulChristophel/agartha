@@ -82,6 +82,10 @@ salt:
   url: http://salt-api.example.svc.cluster.local:8080
   external_url: https://salt.example.com
   insecure: false
+  # Only shows the pillar of a minion to users whose Salt permissions let them run a function there
+  # that shows it, such as pillar.items. Otherwise everyone who can see a minion can read its pillar.
+  # See "What users can read" in the README.
+  restrict_pillar: false
 playbooks:
   # Hosts that the server may read Ansible playbooks and Git repositories from. Add your own Git
   # server here. A name alone allows HTTPS on port 443 and SSH on port 22. Other ports need an entry

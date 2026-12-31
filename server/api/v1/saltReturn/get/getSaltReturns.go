@@ -28,7 +28,7 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 // GetSaltReturns func get all SaltReturns
 //
 //	@Summary		Get all SaltReturns (paginated)
-//	@Description	Get all SaltReturns
+//	@Description	Get all SaltReturns. With salt.restrict_pillar, the returns of functions that show pillar are null and have pillar_hidden, if the user can't read that pillar.
 //	@Tags			SaltReturn
 //	@Accept			json
 //	@Produce		json
@@ -60,7 +60,8 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 //	@Param			order_by			query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,fun desc)"
 //	@Security		Bearer
 func GetSaltReturns(c *gin.Context) {
-	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
+	scope := saltaccess.From(c)
+	db := scope.JobReturns(db.DB, table)
 	log := logger.GetLogger()
 	var saltReturns []model.SaltReturn
 
@@ -290,6 +291,7 @@ func GetSaltReturns(c *gin.Context) {
 		}
 	}
 
+	scope.MarkHidden(saltReturns)
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltReturns)))
 
 	// Construct pagination URLs

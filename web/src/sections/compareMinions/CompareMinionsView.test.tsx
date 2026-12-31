@@ -22,6 +22,7 @@ const answers: Record<string, unknown> = {
     grains: { id: 'web2', os: 'Debian', osrelease: '13' },
     pillar: { role: 'web' },
   },
+  '/api/v1/salt_minion/db1': { grains: { id: 'db1' }, pillar: null, pillar_hidden: true },
   '/api/v1/high_state/web1': {
     alter_time: '2026-12-22T12:00:00Z',
     return: { 'pkg_|-nginx_|-nginx_|-installed': { result: true } },
@@ -70,6 +71,14 @@ describe('CompareMinionsView', () => {
     expect(await paths()).toEqual(['id', 'osrelease']);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Show what is the same too' }));
     expect(await paths()).toEqual(['id', 'os', 'osrelease']);
+  });
+
+  it('explains pillar that Salt hides, and still compares the grains', async () => {
+    show('/compare-minions?a=web1&b=db1&tab=pillar');
+    expect(await screen.findByText(/doesn’t let you read that of db1\./)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Grains' }));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
   });
 
   it('says so when nothing differs', async () => {

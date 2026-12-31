@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   deleteKeys: vi.fn(),
   download: vi.fn(),
+  access: { all_pillar: true, pillar_targets: [] as string[] },
 }));
 
 vi.mock('src/api/client.ts', () => ({
@@ -23,6 +24,7 @@ vi.mock('src/hooks/netapi/wheel/useDeleteKeyDict.ts', () => ({
 }));
 
 vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
+vi.mock('src/api/saltAccess.ts', () => ({ useSaltAccess: () => mocks.access }));
 vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
 vi.mock('src/components/savedFilters/SavedFilters.tsx', () => ({ default: () => null }));
 vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob: mocks.download }));
@@ -61,6 +63,7 @@ const show = (path = '/minions') => {
 describe('MinionsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.access = { all_pillar: true, pillar_targets: [] };
     answer = () =>
       Promise.resolve({
         data: { results: minions, paging: { num_pages: 2, count: 60 } },
@@ -73,6 +76,38 @@ describe('MinionsView', () => {
     mocks.post.mockResolvedValue({ data: {} });
     mocks.delete.mockResolvedValue({ data: {} });
     mocks.deleteKeys.mockResolvedValue(undefined);
+  });
+
+  const noPillarKeys = () =>
+    mocks.get.mockImplementation((url: string) =>
+      url === '/api/v1/salt_minion'
+        ? answer()
+        : Promise.resolve({
+            data: { results: url.endsWith('pillar_keys') ? [] : ['os'], paging: {} },
+          })
+    );
+
+  it('explains hidden pillar and does not look for its keys again', async () => {
+    noPillarKeys();
+    mocks.access = { all_pillar: false, pillar_targets: ['db*'] };
+    answer = () =>
+      Promise.resolve({
+        data: {
+          results: [{ ...minions[0], pillar: { role: null }, pillar_hidden: true }],
+          paging: { num_pages: 1, count: 1 },
+        },
+      });
+    show('/minions?pillar_keys=role');
+    expect(await screen.findByRole('cell', { name: 'Hidden' })).toBeInTheDocument();
+    expect(screen.getByText(/only lets you read the pillar of db\*\./)).toBeInTheDocument();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('looks for pillar keys again if there are none and nothing is hidden', async () => {
+    noPillarKeys();
+    show();
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(screen.queryByText(/lets you read the pillar/)).not.toBeInTheDocument();
   });
 
   const renderAndSelect = async (path?: string) => {

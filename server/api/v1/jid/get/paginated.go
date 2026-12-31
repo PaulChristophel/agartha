@@ -48,7 +48,7 @@ import (
 //	@Security		Bearer
 func GetJIDs(c *gin.Context) {
 	scope := saltaccess.From(c)
-	db := db.DB.Table(table).Scopes(scope.Jobs(returnsTable, useJSONB))
+	db := scope.JobLoads(db.DB, table, useJSONB).Scopes(scope.Jobs(returnsTable, useJSONB))
 	log := logger.GetLogger()
 	var jids []model.JID
 
@@ -139,7 +139,11 @@ func GetJIDs(c *gin.Context) {
 		baseQuery = baseQuery.Where("alter_time <= ?", toTime)
 	}
 
-	validColumns := []string{"jid", "alter_time", "load"}
+	validColumns := []string{"jid", "alter_time"}
+	// The order would tell something about returns in the loads, which JobLoads can't hide in text.
+	if scope.AllPillar || useJSONB {
+		validColumns = append(validColumns, "load")
+	}
 	orderBy := c.Query("order_by")
 	validatedOrderBy, err := validate.OrderBy(orderBy, validColumns, "", []string{})
 	if err != nil {
@@ -188,6 +192,7 @@ func GetJIDs(c *gin.Context) {
 	}
 	for _, job := range jids {
 		scope.HideMinions(job.Load.Data)
+		scope.HidePillar(job.Load.Data)
 	}
 	if loadSummary && !boolValue {
 		for i := range jids {
