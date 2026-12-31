@@ -69,7 +69,7 @@ jobs:
         uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v${{ steps.toolchain.outputs.GOLANGCI_LINT }}
-          args: --build-tags=integration
+          args: --build-tags=integration,e2e
       - name: Verify migration contracts and the queue of runs
         env:
           AGARTHA_TEST_DATABASE_URL: postgres://agartha:agartha@localhost:5432/agartha_migration_test?sslmode=disable
@@ -77,3 +77,26 @@ jobs:
           go test -tags=integration ./server/db -run '^TestSQLMigrationsSaltCacheCompatibility$' -count=1
           go test -tags=integration ./server/model/salt -run '^TestSucceeded$' -count=1
           go test -race -tags=integration ./server/runs -count=1
+
+  e2e:
+    name: End-to-end with Salt and Ansible
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.toolchain.outputs.GO }}
+          cache-dependency-path: go.sum
+      # Unlike Docker Compose, it needs no Podman service.
+      - name: Install podman-compose
+        run: |
+          python3 -m venv "$RUNNER_TEMP/podman-compose"
+          "$RUNNER_TEMP/podman-compose/bin/pip" install podman-compose==1.6.0
+      - name: Run the end-to-end test
+        env:
+          PODMAN_COMPOSE_PROVIDER: ${{ runner.temp }}/podman-compose/bin/podman-compose
+        run: make test-e2e
