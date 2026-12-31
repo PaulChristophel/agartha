@@ -426,7 +426,7 @@ After `auth.max_failed_sign_ins` wrong passwords (5 by default) for a local or L
 
 Agartha shows users the minions that their Salt permissions let them run something on:
 
-- `web*: [test.*]` opens the grains, pillar, conformity, jobs and results of the matching minions. A function without a target, such as `test.ping`, or the target `*` opens all.
+- `web*: [test.*]` opens the grains, pillar, conformity, jobs and results of the matching minions. A function without a target, such as `test.ping`, or the target `*` opens all, unless you [restrict minions](#restricting-minions).
 - The runners that show such data count too: `@runner` opens everything and `@jobs` all jobs and results.
 - Events and the raw Salt cache need access to all minions and jobs. Salt's `tokens` and `master_keys` cache banks are never shown.
 - Salt stores the token of the user and the master's publisher key with each job. Agartha never shows them, but they stay in Salt's `jids` table.
@@ -436,6 +436,15 @@ Agartha shows users the minions that their Salt permissions let them run somethi
 Playbooks can run from the Salt master only for users who may run any command both there (`@runner` or `salt.cmd`) and on all minions (`.*` or `cmd.*`), because the master controls every minion. This decides what Agartha offers. Salt itself accepts `salt.cmd` from everyone who is granted it, so grant it only to people who may control all minions.
 
 Permissions are read at sign-in, so changes in Salt apply from the next one.
+
+#### Restricting minions
+
+Many sites let everyone run `test.ping` everywhere, which by default also lets everyone see all minions with their grains, jobs and results. Set `salt.restrict_minions: true` (or `AGARTHA_SALT_RESTRICT_MINIONS=true`) to only open minions on which users may run more than that:
+
+- Functions of the modules `test` and `sys` don't count, whether they are granted for some minions or for all. With `test.*` and `web*: [state.apply]`, a user only sees `web*`.
+- Every other function counts, including `grains.get` and your own modules. So does a rule that allows others too, such as `.*` or `test.ping|state.apply`, and one that Agartha can't read.
+- Runners such as `@jobs` count as before. Superusers and staff still see everything, and API tokens see what their owner does.
+- Users can still run what Salt allows. They get the answer when they wait for it, but if they can't see any of its minions, they can't open the job or its results later. That also applies to jobs that run in the background.
 
 #### Restricting pillar
 
