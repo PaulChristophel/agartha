@@ -456,6 +456,14 @@ salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ans
 
 Run it after the master starts, for example from a startup hook, with the master's Python and the Ansible that its runs use. Remove the entry when the master stops: `salt-run cache.flush agartha/versions "$(hostname)"`. If the master's cache is in Agartha's database (the `salt_cache` table), Agartha reads the entry of the master that started last. Otherwise, it asks Salt the first time someone opens the dashboard and keeps the answer for an hour.
 
+### Connecting to salt-api
+
+Agartha's server sends sign-ins, commands from the browser, scheduled jobs, runs and the check on the Administration page to the salt-api at `salt.url`. With `https`, it verifies the certificate. If salt-api has a certificate from your own CA or a self-signed one, make the server trust it: add it to the system's certificates, or point the environment variable `SSL_CERT_FILE` or `SSL_CERT_DIR` to it (on Linux). `SSL_CERT_FILE` replaces the system's list, so that file also needs the CAs of the other services that Agartha connects to.
+
+`salt.insecure: true` turns the verification off instead, for all of these connections. They are still encrypted, but anyone who can get between Agartha and salt-api can pose as salt-api. They can then read and change the sign-ins, the Salt tokens, the commands with their arguments and the results, and use the tokens to run commands with the permissions of their users. Only use it for tests or on a network that you trust. The setting is off by default, and doesn't affect connections to anything else, such as LDAP, single sign-on, Git servers, secret stores and webhooks, or how browsers reach `salt.external_url`.
+
+The server connects to `salt.url` directly: it uses no proxy from the environment and doesn't follow redirects. The status on the Administration page reports a redirect as a problem, because commands would fail.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.

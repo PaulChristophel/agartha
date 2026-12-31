@@ -315,7 +315,7 @@ func addServerRoutes(router *gin.Engine) {
 	teams.AddRoutes(grpV1, db.DB)
 	admin.AddRoutes(grpV1, db.DB, saltOptions, saltDBTables)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
-	netapi.Handler(grpV1, saltOptions.URL, db.DB)
+	netapi.Handler(grpV1, saltOptions, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))
 	conformity.AddRoutes(saltOperational)
@@ -342,7 +342,7 @@ func addServerRoutes(router *gin.Engine) {
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
 	transfer.AddRoutes(saltOperational, db.DB, notifier)
-	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
+	runService = jobruns.New(db.DB, saltDBTables, saltOptions, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
 	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
 	live.AddRoutes(saltOperational.Group("", saltaccess.RequireFull, saltaccess.RequireAllPillar), db.DB, saltDBTables.SaltEvents, runService.Stopping(), logger.GetLogger())

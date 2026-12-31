@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -16,8 +15,10 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/api/validate"
 	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	"github.com/PaulChristophel/agartha/server/saltapi"
 	"github.com/PaulChristophel/agartha/server/saltlogin"
 	"github.com/gin-contrib/sessions"
 	"go.uber.org/zap"
@@ -27,7 +28,7 @@ import (
 // maxJobAnswer limits the answers that are searched for job IDs.
 const maxJobAnswer = 64 << 10
 
-func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
+func Handler(r *gin.RouterGroup, salt config.SaltOptions, database *gorm.DB) {
 
 	headerCheck := func(c *gin.Context) {
 		token := c.GetHeader("X-Auth-Token")
@@ -46,18 +47,18 @@ func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 
 	// Proxy handler for exact match
 	r.Any("/netapi", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), recordJobs(c))
+		proxy(c, salt, r.BasePath(), recordJobs(c))
 	})
 
 	// Proxy handler for exact match
 	r.Any("/netapi/", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), recordJobs(c))
+		proxy(c, salt, r.BasePath(), recordJobs(c))
 	})
 
 	// Proxy handler for login
 	r.Any("/netapi/login", DecodeTokenAndCreateCredentials(), func(c *gin.Context) {
 		signIn := func() error {
-			proxy(c, target, r.BasePath(), cacheSaltPermissions(c, database))
+			proxy(c, salt, r.BasePath(), cacheSaltPermissions(c, database))
 			return nil
 		}
 		if err := saltlogin.Shared(c.Request.Context(), database, c.GetUint("user_id"), signIn); err != nil {
@@ -73,36 +74,36 @@ func Handler(r *gin.RouterGroup, target string, database *gorm.DB) {
 		}
 	})
 
-	r.GET("/netapi/versions", headerCheck, getVersions(target, database))
+	r.GET("/netapi/versions", headerCheck, getVersions(salt, database))
 
 	// Proxy handler for logout
 	r.Any("/netapi/logout", headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+		proxy(c, salt, r.BasePath(), nil)
 	})
 
 	// Proxy handler for hook
 	r.Any("/netapi/hook", middleware.SaltPermissionRequired(database, middleware.ExecuteSaltCommand), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+		proxy(c, salt, r.BasePath(), nil)
 	})
 
 	// Proxy handler for hook
 	r.Any("/netapi/hook/*path", middleware.SaltPermissionRequired(database, middleware.ExecuteSaltCommand), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+		proxy(c, salt, r.BasePath(), nil)
 	})
 
 	// Proxy handler for stats
 	r.Any("/netapi/stats", middleware.SaltPermissionRequired(database, middleware.ReadSaltData), headerCheck, func(c *gin.Context) {
-		proxy(c, target, r.BasePath(), nil)
+		proxy(c, salt, r.BasePath(), nil)
 	})
 
 	// // Proxy handler for paths
 	// r.Any("/netapi/*path", headerCheck, func(c *gin.Context) {
-	// 	proxy(c, target, r.BasePath())
+	// 	proxy(c, salt, r.BasePath(), nil)
 	// })
 }
 
-func proxy(c *gin.Context, target, repl string, modifyResponse func(*http.Response) error) {
-	remote, err := url.Parse(target)
+func proxy(c *gin.Context, salt config.SaltOptions, repl string, modifyResponse func(*http.Response) error) {
+	remote, err := url.Parse(salt.URL)
 	if err != nil {
 		logger.GetLogger().Sugar().Fatalf("Could not parse target URL: %v", err)
 	}
@@ -111,13 +112,7 @@ func proxy(c *gin.Context, target, repl string, modifyResponse func(*http.Respon
 	proxy := &httputil.ReverseProxy{}
 	proxy.ModifyResponse = modifyResponse
 
-	// Custom transport with timeout
-	proxy.Transport = &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-	}
+	proxy.Transport = saltapi.NewTransport(salt)
 
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
 		// Standard reverse-proxy rewrite (replaces Director)
