@@ -22,6 +22,7 @@ import useDeleteKeyDict from 'src/hooks/netapi/wheel/useDeleteKeyDict.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { useSaltAccess } from 'src/api/saltAccess.ts';
 import { apiClient as axios } from 'src/api/client.ts';
 
 import NameList from 'src/components/NameList.tsx';
@@ -62,6 +63,8 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
   ...table
 }) => {
   const queryClient = useQueryClient();
+  // Without this, only the keys would be deleted, and the cached data would stay.
+  const mayDelete = useSaltAccess()?.cache_flush !== false;
   const [selected, setSelected] = useState<Target[]>([]);
   /** Whether the box in the heading was ticked, and so nobody looked at each minion. */
   const [inBulk, setInBulk] = useState(false);
@@ -319,7 +322,13 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
                   </IconButton>
                 </span>
               </Tooltip>
-              <Tooltip title="Delete">
+              <Tooltip
+                title={
+                  mayDelete
+                    ? 'Delete'
+                    : 'Deleting needs Salt’s permission to delete cached data (cache.flush)'
+                }
+              >
                 <span>
                   <IconButton
                     aria-label="delete"
@@ -327,7 +336,7 @@ const MinionsTable: React.FC<MinionsTableProps> = ({
                       setTypedCount('');
                       setConfirming(selectedRows);
                     }}
-                    disabled={nothingSelected || deleting}
+                    disabled={nothingSelected || deleting || !mayDelete}
                   >
                     <DeleteIcon />
                   </IconButton>

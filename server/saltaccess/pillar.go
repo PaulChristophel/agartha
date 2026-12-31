@@ -57,6 +57,10 @@ func (s Scope) RestrictPillar(permissions any) Scope {
 // WithoutPillar takes all pillar out of the scope.
 func (s Scope) WithoutPillar() Scope {
 	s.AllPillar, s.PillarTargets, s.pillar = false, nil, nil
+	if s.cache != nil {
+		// The cache holds pillar.
+		s.cache = &cacheRights{flush: s.cache.flush, store: s.cache.store}
+	}
 	return s
 }
 

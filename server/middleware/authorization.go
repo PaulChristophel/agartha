@@ -74,6 +74,9 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 		if options.RestrictPillar {
 			scope = scope.RestrictPillar(permissions)
 		}
+		if options.RestrictCache {
+			scope = scope.RestrictCache(permissions)
+		}
 		set(scope)
 		c.Next()
 	}

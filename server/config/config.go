@@ -88,10 +88,11 @@ func NewConfig() *Config {
 			},
 		},
 		Salt: SaltOptions{
-			URL:         "",
-			ExternalURL: "",
-			Auth:        "agartha",
-			Insecure:    false,
+			URL:           "",
+			ExternalURL:   "",
+			Auth:          "agartha",
+			Insecure:      false,
+			RestrictCache: true,
 		},
 		SAML: SAMLOptions{
 			MetadataURL: "",
