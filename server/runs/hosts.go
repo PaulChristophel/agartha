@@ -114,11 +114,23 @@ type gathered struct {
 
 // recapHosts reads the recaps and facts of a playbook run from its results. It finds nothing for
 // other runs.
-func (s *Service) recapHosts(ctx context.Context, run model.JobRun) gathered {
+func (s *Service) recapHosts(run model.JobRun) gathered {
 	if (run.Playbook == nil && run.AdHoc == nil) || run.JID == "" {
 		return gathered{}
 	}
-	found, err := s.records.results(ctx, run.JID)
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	// The run ends now, so there is no later round to read this.
+	var found []result
+	var err error
+	for try := range readTries {
+		if try > 0 && sleep(ctx, s.pollInterval) != nil {
+			break
+		}
+		if found, err = s.records.results(ctx, run.JID); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		s.report("read the recap of a playbook", err)
 		return gathered{}

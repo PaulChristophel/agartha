@@ -3,11 +3,13 @@ package runs
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/livestream"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // stream sends a run whenever it changes.
@@ -62,14 +64,20 @@ func (h handler) stream(c *gin.Context) {
 			continue
 		case <-again.C:
 		}
-		// The answer has begun, so that an error can only end it. The client connects again then.
 		var current model.JobRun
-		if h.database.WithContext(ctx).Preload("User").First(&current, run.ID).Error != nil {
+		err := h.database.WithContext(ctx).Preload("User").First(&current, run.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return
 		}
-		if shown, err = h.whole(c, user, current); err != nil {
-			return
+		if err != nil {
+			// The database can be briefly unavailable.
+			continue
 		}
+		latest, err := h.whole(c, user, current)
+		if err != nil {
+			continue
+		}
+		shown = latest
 		now, _ := json.Marshal(shown)
 		if bytes.Equal(now, sent) {
 			continue

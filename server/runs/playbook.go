@@ -366,7 +366,15 @@ func (c *copying) installRequirements(ctx context.Context, playbook playbooks.De
 		if err := sleep(ctx, c.service.pollInterval); err != nil {
 			return nil, err
 		}
-		found, err := c.service.records.results(ctx, started.JID)
+		// The output only matters once there is more of it.
+		count, err := c.service.records.count(ctx, started.JID)
+		if err == nil && count == int64(len(answers)) {
+			continue
+		}
+		var found []result
+		if err == nil {
+			found, err = c.service.records.results(ctx, started.JID)
+		}
 		if err != nil {
 			c.service.log.Sugar().Warnf("%v", err)
 			continue

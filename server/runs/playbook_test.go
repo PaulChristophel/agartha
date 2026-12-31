@@ -67,6 +67,10 @@ func (f *fakeSalt) results(_ context.Context, jid string) ([]result, error) {
 	return found, nil
 }
 
+func (f *fakeSalt) outcomes(ctx context.Context, jid string) ([]result, error) {
+	return f.results(ctx, jid)
+}
+
 func (f *fakeSalt) count(ctx context.Context, jid string) (int64, error) {
 	found, err := f.results(ctx, jid)
 	return int64(len(found)), err
