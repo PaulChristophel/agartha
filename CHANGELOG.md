@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.66.0](https://github.com/PaulChristophel/agartha/compare/v0.65.1...v0.66.0) (2026-12-31)
+
+
+### Features
+
+* add a setting that ignores harmless functions for reading ([215c2b1](https://github.com/PaulChristophel/agartha/commit/215c2b151468db8e03517abea524fc9cd34cfcc1))
+* add a setting that ignores harmless functions for reading ([0959d93](https://github.com/PaulChristophel/agartha/commit/0959d93c0be19069017d43bd6eec60be4b30bad4))
+* add a setting that restricts who can read pillar ([ad4f900](https://github.com/PaulChristophel/agartha/commit/ad4f90045cc409076d0c19ae03f6ad1616ac7e75))
+* add a setting that restricts who can read pillar ([2fccf95](https://github.com/PaulChristophel/agartha/commit/2fccf95f9f4dd384b515448de1fe86fec1201ea2))
+* let rollout steps need the approval of someone else ([bd39e14](https://github.com/PaulChristophel/agartha/commit/bd39e14b31599cb845e3679fbbdfa6f3e812f752))
+* let rollout steps need the approval of someone else ([1216244](https://github.com/PaulChristophel/agartha/commit/12162449abf5f8f0a0eec97c987f2000b109d5bc))
+* limit how many runs of a job and playbooks on a runner go on at once ([499b9c3](https://github.com/PaulChristophel/agartha/commit/499b9c3014646d6e7b7d956e53b44b500a6d83a6))
+* match the API of Salt's cache to Salt's cache permissions ([963d459](https://github.com/PaulChristophel/agartha/commit/963d4591daf8db891b8dd0e691698d333f16940f))
+* match the API of Salt's cache to Salt's cache permissions ([2a1db45](https://github.com/PaulChristophel/agartha/commit/2a1db457d79d8566f71ee0382a26d09ed0baf8ac))
+* notify about manual and API runs, and limit concurrent runs ([2d38b49](https://github.com/PaulChristophel/agartha/commit/2d38b49bcc3e7a986244bfcf67b600b77ab2fdab))
+* notify about runs started by hand or with an API token ([a8c7854](https://github.com/PaulChristophel/agartha/commit/a8c785449129e5fa9a50ba0b0a395e2fa469f991))
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([4ecfc0a](https://github.com/PaulChristophel/agartha/commit/4ecfc0a771bb482cb5e4a69d7c9c4ce3573362fa))
+
 ## [0.65.1](https://github.com/PaulChristophel/agartha/compare/v0.65.0...v0.65.1) (2026-12-31)
 
 
