@@ -1,0 +1,88 @@
+name: Reusable Image Signing
+
+# Signs the images that image-build.yml has just pushed and attaches their SBOMs. It is a workflow of its
+# own for two reasons: the build runs scripts of dependencies, which must not get at the signing identity,
+# and pull requests also use image-build.yml, which would then have to grant them that identity.
+#
+# The path of this file is part of the identity that people check (see README.md), so don't rename it.
+
+on:
+  workflow_call:
+    secrets:
+      DOCKER_PASSWORD:
+        required: true
+
+permissions: {}
+
+jobs:
+  sign:
+    name: Sign images and attach SBOMs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # for a short-lived certificate from Sigstore instead of a stored key
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
+      - uses: pnpm/setup@v3
+        with:
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
+          install: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        id: syft
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+      # The scan of an image finds the Go modules and the packages of the distribution, but not what the
+      # frontend was built from.
+      - name: Make the SBOM of the frontend
+        run: pnpm --dir web sbom --sbom-format spdx --prod --lockfile-only > frontend.spdx.json
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: printf '%s' "$DOCKER_PASSWORD" | cosign login docker.io --username pcm0 --password-stdin
+      - name: Sign images and attach SBOMs
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          image="$(jq -er .image images.json)"
+          sort -u digests/* > all-digests
+          test -s all-digests
+          while IFS= read -r digest; do
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid digest: $digest"
+              exit 1
+            fi
+            echo "::group::$image@$digest"
+            "$SYFT" scan "registry:$image@$digest" --quiet --output spdx-json=full.spdx.json
+            # Without the thousands of single files, which only make it too large for the transparency log.
+            jq -c 'del(.files) | .relationships |= map(select([.spdxElementId, .relatedSpdxElement]
+              | any(startswith("SPDXRef-File-")) | not))' full.spdx.json > image.spdx.json
+            cosign sign --yes "$image@$digest"
+            cosign attest --yes --type spdxjson --predicate image.spdx.json "$image@$digest"
+            cosign attest --yes --type spdxjson --predicate frontend.spdx.json "$image@$digest"
+            echo "::endgroup::"
+            echo "- Signed \`$image@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          done < all-digests
+      - name: Check the signatures as in README.md
+        run: |
+          image="$(jq -er .image images.json)"
+          identity="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/image-sign.yml@$GITHUB_REF"
+          while IFS= read -r digest; do
+            cosign verify "$image@$digest" --certificate-identity "$identity" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            cosign verify-attestation "$image@$digest" --type spdxjson --certificate-identity "$identity" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done < all-digests
+      - name: Log out of Docker Hub
+        if: always()
+        run: rm -f ~/.docker/config.json
