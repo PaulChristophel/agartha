@@ -25,7 +25,7 @@ const (
 	EmailPlain    = "none"
 )
 
-// NotificationOptions sets how Agartha can tell about the results of scheduled jobs.
+// NotificationOptions sets how Agartha can tell about the results of schedules and saved jobs.
 type NotificationOptions struct {
 	// URL is Agartha's own address, for links.
 	URL      string                `mapstructure:"url" yaml:"url"`

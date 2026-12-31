@@ -28,6 +28,9 @@ type Inventory struct {
 	// SaltSSH offers the devices of a device list to salt-ssh, through the agartha roster module on
 	// the Salt master. Only superusers may switch it on, and change the list while it is on.
 	SaltSSH bool `gorm:"column:salt_ssh;not null;default:false;index"`
+	// MaxRuns is how many playbooks the runner of a device list may work on when another one for this
+	// list starts. More wait for their turn. 0 means that there is no limit.
+	MaxRuns int `gorm:"not null;default:0"`
 	// Source is the Git repository that the devices come from, if any.
 	Source *InventorySource `gorm:"foreignKey:InventoryID;references:ID;constraint:OnDelete:CASCADE"`
 	UserID uint             `gorm:"not null;index"`

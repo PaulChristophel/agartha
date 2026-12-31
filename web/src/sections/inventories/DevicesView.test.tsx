@@ -100,6 +100,20 @@ describe('DevicesView', () => {
     expect(mocks.put.mock.calls[0][1]).toMatchObject({ saltSsh: true, name: 'Lobby' });
   });
 
+  it('limits how many playbooks the runner works on', async () => {
+    const user = userEvent.setup();
+    show('5');
+    const limit = await screen.findByLabelText('Playbooks at once');
+    expect(limit).toHaveValue('');
+    await user.type(limit, 'two');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.clear(limit);
+    await user.type(limit, '2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1]).toMatchObject({ max_runs: 2, name: 'Lobby' });
+  });
+
   it('hides the salt-ssh switch from others', async () => {
     show('5');
     expect(await screen.findByDisplayValue('Lobby')).toBeInTheDocument();

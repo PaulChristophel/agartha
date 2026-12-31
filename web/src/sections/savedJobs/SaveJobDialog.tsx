@@ -16,6 +16,7 @@ import type { PlaybookJob } from 'src/hooks/runs/useRuns.ts';
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
 import { useSaveJob, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import { notifyValid, type Notifications } from 'src/hooks/schedules/useSchedules.ts';
 import {
   INVENTORY,
   findInventory,
@@ -27,9 +28,11 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import OverlapField from './OverlapField.tsx';
 import type { RunCommand } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import NotifyFields from '../schedules/NotifyFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import { parseCommandLine, formatCommandLine } from '../run/cli.ts';
 import { newQuestion, type SurveyQuestion } from '../survey/survey.ts';
@@ -64,6 +67,11 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
   const [sharing, setSharing] = useState<Sharing>({
     shared: (!copy && job?.shared) ?? false,
     teams: (!copy && job?.teams) || [],
+  });
+  const [overlap, setOverlap] = useState(job?.overlap ?? 'allow');
+  const [notifications, setNotifications] = useState<Notifications>({
+    notify: job?.notify ?? 'never',
+    channels: job?.channels ?? [],
   });
   const [latest, setLatest] = useState(
     job?.playbook ? job.playbook.version === 0 : playbook?.version === 0
@@ -110,6 +118,8 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
+          overlap,
+          ...notifications,
           ...sharing,
         },
       },
@@ -207,6 +217,13 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 Ask for values when it runs…
               </Button>
             )}
+            <OverlapField value={overlap} onChange={setOverlap} />
+            <NotifyFields
+              value={notifications}
+              onChange={setNotifications}
+              ownEmail="Email address of whoever runs it"
+              help="For runs that someone starts by hand or with an API token. Schedules have their own setting."
+            />
             <SharingFields
               value={sharing}
               disabled={!copy && job?.manageable === false}
@@ -234,7 +251,10 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
             type="submit"
             variant="contained"
             disabled={
-              !name.trim() || (playbook ? !latest && !fixed : !line.trim()) || saveJob.isPending
+              !name.trim() ||
+              !notifyValid(notifications) ||
+              (playbook ? !latest && !fixed : !line.trim()) ||
+              saveJob.isPending
             }
           >
             Save

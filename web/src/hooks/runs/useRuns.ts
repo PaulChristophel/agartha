@@ -41,7 +41,8 @@ export interface Run {
   id: number;
   name: string;
   schedule_id: number | null;
-  state: 'starting' | 'running' | 'succeeded' | 'failed' | 'missed';
+  /** Queued means that it waits for another run of its job or for its runner. The message tells which. */
+  state: 'queued' | 'starting' | 'running' | 'succeeded' | 'failed' | 'missed';
   /** Empty until Salt started the job. */
   jid: string;
   on_master: boolean;
@@ -116,7 +117,8 @@ export interface RunStep {
   run: Run | null;
 }
 
-export const isActive = ({ state }: Run) => state === 'starting' || state === 'running';
+export const isActive = ({ state }: Run) =>
+  state === 'queued' || state === 'starting' || state === 'running';
 
 const URL = '/api/v1/runs';
 const POLL_INTERVAL = 1_000;
@@ -129,7 +131,7 @@ const pause = () =>
   });
 
 /**
- * Runs a playbook, and waits until Salt has the job or it failed. Copying the playbook and installing
+ * Runs a playbook, and waits until Salt has the job, it failed or it is queued. Copying the playbook and installing
  * what it needs can take minutes. The server goes on with it if the page is closed.
  */
 export async function startRun(
@@ -159,10 +161,13 @@ export async function startAdHoc(command: AdHocCommand): Promise<Run> {
   return started((await apiClient.post<Run>(`${URL}/adhoc`, command)).data);
 }
 
-/** Waits until Salt has the job of a run, or it failed. */
+/**
+ * Waits until Salt has the job of a run, or it failed. Salt runs some commands only while the server
+ * waits for them. Those never have a job ID, so this waits for their end.
+ */
 async function started(first: Run): Promise<Run> {
   let run = first;
-  while (run.state === 'starting') {
+  while (run.state === 'starting' || (run.state === 'running' && !run.jid && !run.steps?.length)) {
     await pause();
     try {
       ({ data: run } = await apiClient.get<Run>(`${URL}/${run.id}`));
@@ -231,7 +236,7 @@ export const useRun = (id: string) =>
     refetchInterval: ({ state: { data } }) => (!data || isActive(data) ? 3_000 : false),
   });
 
-/** Keeps the remaining steps of a rollout from starting. */
+/** Keeps the remaining steps of a rollout from starting, or a queued run. */
 export function useStopRollout() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -257,6 +262,15 @@ export const useWaitingRuns = () =>
     queryFn: async ({ signal }) =>
       (await apiClient.get<Run[]>(URL, { params: { waiting: true }, signal })).data,
     refetchInterval: 30_000,
+  });
+
+/** Runs that wait for their turn and that the user can cancel. */
+export const useQueuedRuns = () =>
+  useQuery({
+    queryKey: queryKeys.runs.queued(),
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<Run[]>(URL, { params: { queued: true }, signal })).data,
+    refetchInterval: 10_000,
   });
 
 /** The latest runs that the user started. */

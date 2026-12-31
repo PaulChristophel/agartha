@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import Alert from '@mui/material/Alert';
 import Typography from '@mui/material/Typography';
 
-import type { SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import { type SavedJob, startsOnServer } from 'src/hooks/savedJobs/useSavedJobs.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -21,7 +21,7 @@ interface RunJobDialogProps {
   /** Describes what runs. */
   children: React.ReactNode;
   onRunCommand: (command: RunCommand) => void;
-  /** Runs a playbook or a rollout, which the server starts itself. */
+  /** Runs a job that the server starts itself. */
   onStart: (answers: Answers) => void;
   onClose: () => void;
 }
@@ -49,7 +49,7 @@ const RunJobDialog: React.FC<RunJobDialogProps> = ({
 
   const confirm = () => {
     const given = answered(answers);
-    if (job.playbook || job.steps?.length) {
+    if (startsOnServer(job)) {
       onStart(given);
       onClose();
     } else if (questions.length === 0) {

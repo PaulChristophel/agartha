@@ -5,6 +5,7 @@ import Chip from '@mui/material/Chip';
 import type { Run } from 'src/hooks/runs/useRuns.ts';
 
 const STATES = {
+  queued: { label: 'Queued', color: 'default' },
   starting: { label: 'Starting', color: 'info' },
   running: { label: 'Running', color: 'info' },
   succeeded: { label: 'Successful', color: 'success' },

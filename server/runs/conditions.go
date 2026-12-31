@@ -114,7 +114,7 @@ func Standings(run model.JobRun, started []model.JobRun) []Standing {
 			}
 			continue
 		}
-		if run.State != model.RunRunning && run.State != model.RunStarting {
+		if !slices.Contains(unfinished, run.State) {
 			standings[i] = Standing{State: StepSkipped}
 			continue
 		}
@@ -169,11 +169,13 @@ type decision struct {
 
 // decide looks at the steps of a rollout that started so far.
 func decide(run model.JobRun, started []model.JobRun, now time.Time) decision {
+	// The time limits don't count for the others either while a step is queued.
+	run.Deadline = run.Deadline.Add(queuedFor(started, now))
 	standings := Standings(run, started)
 	what, running, waiting, over := decision{}, false, false, ""
 	for i, standing := range standings {
 		switch {
-		case standing.State == model.RunStarting || standing.State == model.RunRunning:
+		case slices.Contains(unfinished, standing.State):
 			running = true
 		case standing.State == StepApproval && now.Sub(*standing.AskedAt) >= approvalWait(run.Steps[i]):
 			what.expire = append(what.expire, i)
