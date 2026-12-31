@@ -14,6 +14,8 @@ You see the minions that Salt lets you run something on, along with their jobs a
 
 ## Why can't I run this?
 
+[Preferences](/preferences) lists what Salt lets you run, under **What I can run**.
+
 Salt allows single functions on single minions. You may be able to use `test.ping` everywhere, but `state.apply` only on your own web servers.
 
 | To do this | You need |

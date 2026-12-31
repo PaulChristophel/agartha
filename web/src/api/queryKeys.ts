@@ -49,6 +49,7 @@ export const queryKeys = {
   teams: {
     list: (all: boolean) => ['teams', all] as const,
     users: () => ['teams', 'users'] as const,
+    saltGroups: () => ['teams', 'saltGroups'] as const,
   },
   inventories: {
     all: () => ['inventories'] as const,
@@ -98,6 +99,7 @@ export const queryKeys = {
   },
   saltAccess: {
     all: () => ['salt-access'] as const,
+    permissions: (user?: number) => ['salt-access', 'permissions', user] as const,
   },
   preferences: {
     all: () => ['preferences'] as const,

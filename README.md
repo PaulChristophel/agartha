@@ -274,6 +274,8 @@ People become members in two ways:
 - **By hand.** They can be added once they signed in to Agartha.
 - **Through an LDAP group,** named by its common name or its distinguished name. Agartha reads the groups that a user is directly in (`memberOf`) at each sign-in, so changes in the directory count from the next one. Users of CAS and OpenID Connect are looked up in the directory by their username if `ldap` is configured.
 
+**Add from Salt** on the Teams page lists the groups in Salt's `external_auth`, such as `web-admins%`, that have no team yet, and creates teams for those that a superuser chooses. After that, they are teams like any other: they don't change when `external_auth` does. Agartha asks Salt's own runner `config.get` for them, with the superuser's Salt permissions, such as `@runner`. The list shows what each group may run in Salt, and so does **Salt permissions** next to teams with LDAP groups, for superusers. Everyone finds their own permissions under **Preferences → What I can run**.
+
 Each team gets a role for what is shared with it:
 
 - **Can use** lets its members see and run it.
