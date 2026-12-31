@@ -46,6 +46,10 @@ func testDatabase(t *testing.T) *gorm.DB {
 	query.Set("search_path", testSchema)
 	parsed.RawQuery = query.Encode()
 	database := open(parsed.String())
+	// With so few connections, a transaction that also uses another one hangs.
+	pool, err := database.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.CredentialType{}, &model.Credential{}, &model.TwoFactor{}))
 	require.NoError(t, database.Create(&model.AuthUser{Username: "alice", IsActive: true}).Error)
 	return database

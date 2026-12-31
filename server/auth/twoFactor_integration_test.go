@@ -77,6 +77,10 @@ func newFactorTest(t *testing.T) *factorTest {
 	query.Set("search_path", factorSchema+",public")
 	parsed.RawQuery = query.Encode()
 	database := open(parsed.String())
+	// With so few connections, a transaction that also uses another one hangs.
+	pool, err := database.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.TwoFactor{}, &model.UserSettings{}, &model.Session{}, &model.SessionUserMap{},
 		&model.AuditEntry{}, &model.CredentialType{}, &model.Credential{}, &model.Team{}, &model.TeamMember{}, &model.TeamGroup{}, &model.DirectoryGroup{}))
 

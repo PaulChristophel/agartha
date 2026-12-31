@@ -11,6 +11,7 @@ import (
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -201,7 +202,13 @@ func TestReencryptTwoFactorWaitsForTheUser(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			database := testDatabase(t)
 			row := addFactor(t, database, boxWith(firstKey, nil), "alice's phone", true)
-			tx := database.Begin()
+			// The user is on another server.
+			other, err := gorm.Open(postgres.Open(database.Dialector.(*postgres.Dialector).DSN), &gorm.Config{})
+			require.NoError(t, err)
+			pool, err := other.DB()
+			require.NoError(t, err)
+			defer func() { _ = pool.Close() }()
+			tx := other.Begin()
 			require.NoError(t, tx.Error)
 			defer tx.Rollback()
 			require.NoError(t, test.change(t, tx, row.UserID))
