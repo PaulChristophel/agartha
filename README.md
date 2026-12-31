@@ -84,7 +84,7 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. The quality gate runs it too, for pull requests, nightly updates and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. The quality gate runs it too, for pull requests and releases.
 
 - It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, curl and OpenSSL. It takes about a minute, and some minutes more the first time, when it builds the image with Salt and Ansible.
 - The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the image `localhost/agartha-e2e-salt` stays, to make the next run faster.
@@ -101,9 +101,36 @@ podman build --file glibc.podmanfile --target debian --build-arg ENV=debug --tag
 
 ## Nightly dependency release
 
-Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result. If it passes, the update goes to `master` and is released as the next patch version. The release pull request is left open if `master` also has other unreleased commits.
+Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result, including the [vulnerability scans](#vulnerability-scans). If it passes, the update goes to `master` and is released as the next patch version, without anyone having to do anything. The release pull request is left open if `master` also has other unreleased commits.
 
-Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
+Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. Dependabot updates the actions in the workflows, because they are not part of the nightly update. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
+
+The workflow pushes to `master` with its own token. A branch rule that requires pull requests or status checks on `master` would block it.
+
+## Vulnerability scans
+
+Pull requests and a daily run on `master` look for known vulnerabilities. The summary of the run lists everything they find, but only what someone can fix fails a check:
+
+| Scan | Fails for |
+| --- | --- |
+| Go code, with govulncheck | vulnerable functions that Agartha calls, if a fixed version exists |
+| Frontend packages, with `pnpm audit` | high and critical ones in packages that ship to browsers, if a fixed version exists |
+| Images, with Grype | high and critical ones in packages of the distribution, if it has published a fix |
+
+- Debian alone has more than a hundred high and critical entries without a fix. If they failed the checks, no pull request could be merged.
+- A new vulnerability with a fix does stop all pull requests. Usually the nightly release brings the fix; start it by hand if you don't want to wait.
+- If you can't take a fix yet, add the ID and the reason to `.github/vulnerability-exceptions.txt`.
+- A release scans its images but only reports, because its version is tagged by then and may itself be the fix.
+
+To scan locally, install [govulncheck](https://go.dev/doc/security/vuln/) and run:
+
+```bash
+.github/scripts/scan-vulnerabilities.sh go
+```
+
+```bash
+.github/scripts/scan-vulnerabilities.sh web
+```
 
 ## Database migrations
 
@@ -582,8 +609,12 @@ publishing them.
 
 [Release Please](https://github.com/googleapis/release-please) maintains a
 release pull request from conventional commit messages. A `fix:` commit proposes
-a patch release, `feat:` proposes a minor release, and a commit marked as a
-breaking change proposes a major release. Merging the release pull request
+a patch release, and `feat:` proposes a minor release. A commit marked as a
+breaking change also proposes a minor release while the version is 0.x
+(`bump-minor-pre-major` in `release-please-config.json`), and a major release
+after that. To release 1.0.0, add the footer `Release-As: 1.0.0` to a commit.
+Upgrade notes come from commits as well; see
+[CONTRIBUTING.md](CONTRIBUTING.md#upgrade-notes). Merging the release pull request
 creates the semantic version tag and GitHub Release, then publishes the images
 with that version.
 
@@ -593,10 +624,41 @@ and identify the exact source as
 `<version>-<commit timestamp>-<commit>`. Release builds receive their clean
 semantic version from the GitHub release tag.
 
-The release workflow uses `RELEASE_PLEASE_TOKEN` when that secret is available
-and otherwise falls back to the workflow token. Supplying a fine-grained token
-allows GitHub to run the normal pull-request checks on bot-created release pull
-requests.
+### Checks on the release pull request
+
+GitHub doesn't start checks by itself for pull requests that a workflow opens
+with its own token. To see them before you merge a release pull request, choose
+**Approve workflows to run** on it. The release runs the quality gate again
+before it publishes the images. The nightly release doesn't need this approval.
+
+### Verifying images
+
+Releases after 0.66.0 are signed with [cosign](https://github.com/sigstore/cosign)
+through GitHub's OIDC, so there is no key to keep or to trust. The signature
+proves that `image-sign.yml` on `master` of this repository signed the image. It
+needs cosign 3:
+
+```bash
+cosign verify docker.io/pcm0/agartha:latest \
+  --certificate-identity https://github.com/PaulChristophel/agartha/.github/workflows/image-sign.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The output has the digest that was checked. Deploy
+`docker.io/pcm0/agartha@sha256:...` to be sure to run exactly that image.
+
+Each image has two signed SBOMs in SPDX format: one for the Go modules and the
+packages of the distribution, and one for the frontend packages. To save them,
+one JSON document per line:
+
+```bash
+cosign verify-attestation docker.io/pcm0/agartha:latest --type spdxjson \
+  --certificate-identity https://github.com/PaulChristophel/agartha/.github/workflows/image-sign.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  | jq -c '.payload | @base64d | fromjson | .predicate' > agartha-sboms.jsonl
+```
+
+Development images (`pr-<number>` and the like) are not signed.
 
 ## Contributing
 
