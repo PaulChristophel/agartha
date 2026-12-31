@@ -29,7 +29,7 @@ import (
 //	@Security		Bearer
 func GetConformity(c *gin.Context) {
 	log := logger.GetLogger()
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	var conformity model.Conformity
 
 	id := c.Param("id")

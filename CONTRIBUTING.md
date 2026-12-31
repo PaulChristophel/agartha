@@ -20,6 +20,25 @@ Pull requests are the best way to propose changes to the codebase (we use [Githu
 5. Make sure your code lints.
 6. Issue that pull request!
 
+## Upgrade notes
+If administrators have to do something before or after an update, such as changing the configuration, say so in the commit message with a line that starts with `upgrade:`:
+
+```
+feat: sign sessions with a key of their own
+
+Text about the change.
+
+upgrade: Set `session.key` in config.yaml before you start this version.
+
+Co-Authored-By: ...
+```
+
+- The line shows under **Upgrade Notes** at the top of the changelog entry and the GitHub release.
+- Write each note on one line, however long, after the text and before other footers. Use several `upgrade:` lines for several notes. The check **Upgrade notes** fails if Release Please would lose one, and its summary shows the notes of the pull request.
+- To add a note later, commit it alone: `git commit --allow-empty -m "upgrade: ..."`.
+- If an update breaks something that worked, use the footer `BREAKING CHANGE: ...` instead. It shows above the upgrade notes, and may have a list below it.
+- The description of a pull request doesn't count, only its commits. Merge with a merge commit, as squashing can lose the notes.
+
 ## Any contributions you make will be under the GNU Affero General Public Software License
 In short, when you submit code changes, your submissions are understood to be under the same [AGPL 3.0 License](http://choosealicense.com/licenses/agpl-3.0) that covers the project. Feel free to contact the maintainers if that's a concern.
 

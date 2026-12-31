@@ -84,7 +84,7 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. The quality gate runs it too, for pull requests, nightly updates and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. The quality gate runs it too, for pull requests and releases.
 
 - It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, curl and OpenSSL. It takes about a minute, and some minutes more the first time, when it builds the image with Salt and Ansible.
 - The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the image `localhost/agartha-e2e-salt` stays, to make the next run faster.
@@ -101,9 +101,36 @@ podman build --file glibc.podmanfile --target debian --build-arg ENV=debug --tag
 
 ## Nightly dependency release
 
-Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result. If it passes, the update goes to `master` and is released as the next patch version. The release pull request is left open if `master` also has other unreleased commits.
+Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result, including the [vulnerability scans](#vulnerability-scans). If it passes, the update goes to `master` and is released as the next patch version, without anyone having to do anything. The release pull request is left open if `master` also has other unreleased commits.
 
-Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
+Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. Dependabot updates the actions in the workflows, because they are not part of the nightly update. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
+
+The workflow pushes to `master` with its own token. A branch rule that requires pull requests or status checks on `master` would block it.
+
+## Vulnerability scans
+
+Pull requests and a daily run on `master` look for known vulnerabilities. The summary of the run lists everything they find, but only what someone can fix fails a check:
+
+| Scan | Fails for |
+| --- | --- |
+| Go code, with govulncheck | vulnerable functions that Agartha calls, if a fixed version exists |
+| Frontend packages, with `pnpm audit` | high and critical ones in packages that ship to browsers, if a fixed version exists |
+| Images, with Grype | high and critical ones in packages of the distribution, if it has published a fix |
+
+- Debian alone has more than a hundred high and critical entries without a fix. If they failed the checks, no pull request could be merged.
+- A new vulnerability with a fix does stop all pull requests. Usually the nightly release brings the fix; start it by hand if you don't want to wait.
+- If you can't take a fix yet, add the ID and the reason to `.github/vulnerability-exceptions.txt`.
+- A release scans its images but only reports, because its version is tagged by then and may itself be the fix.
+
+To scan locally, install [govulncheck](https://go.dev/doc/security/vuln/) and run:
+
+```bash
+.github/scripts/scan-vulnerabilities.sh go
+```
+
+```bash
+.github/scripts/scan-vulnerabilities.sh web
+```
 
 ## Database migrations
 
@@ -470,6 +497,14 @@ salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ans
 
 Run it after the master starts, for example from a startup hook, with the master's Python and the Ansible that its runs use. Remove the entry when the master stops: `salt-run cache.flush agartha/versions "$(hostname)"`. If the master's cache is in Agartha's database (the `salt_cache` table), Agartha reads the entry of the master that started last. Otherwise, it asks Salt the first time someone opens the dashboard and keeps the answer for an hour.
 
+### Connecting to salt-api
+
+Agartha's server sends sign-ins, commands from the browser, scheduled jobs, runs and the check on the Administration page to the salt-api at `salt.url`. With `https`, it verifies the certificate. If salt-api has a certificate from your own CA or a self-signed one, make the server trust it: add it to the system's certificates, or point the environment variable `SSL_CERT_FILE` or `SSL_CERT_DIR` to it (on Linux). `SSL_CERT_FILE` replaces the system's list, so that file also needs the CAs of the other services that Agartha connects to.
+
+`salt.insecure: true` turns the verification off instead, for all of these connections. They are still encrypted, but anyone who can get between Agartha and salt-api can pose as salt-api. They can then read and change the sign-ins, the Salt tokens, the commands with their arguments and the results, and use the tokens to run commands with the permissions of their users. Only use it for tests or on a network that you trust. The setting is off by default, and doesn't affect connections to anything else, such as LDAP, single sign-on, Git servers, secret stores and webhooks, or how browsers reach `salt.external_url`.
+
+The server connects to `salt.url` directly: it uses no proxy from the environment and doesn't follow redirects. The status on the Administration page reports a redirect as a problem, because commands would fail.
+
 ## Authorization
 
 Authenticated, active users can request a Salt eauth token. Salt authorizes commands from the user's LDAP group memberships and the generated `external_auth` configuration; the unused `is_staff` column is not an authorization boundary. Superusers continue to bypass LDAP group validation.
@@ -567,13 +602,38 @@ Superusers find **Administration** in the menu. There they can make other users 
 
 The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
+### Database connections
+
+Agartha shares PostgreSQL with Salt, so each Agartha server limits how many connections it opens. When all are in use, requests and jobs wait for a free one.
+
+| Setting in `db` | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_open_connections` | `AGARTHA_DB_MAX_OPEN_CONNECTIONS` | `20` | Connections of one server at most. At least 2, or 0 for no limit. |
+| `max_idle_connections` | `AGARTHA_DB_MAX_IDLE_CONNECTIONS` | `5` | How many stay open while nothing uses them. |
+| `connection_max_lifetime` | `AGARTHA_DB_CONNECTION_MAX_LIFETIME` | `30m` | When a connection is replaced. 0 means never. |
+| `connection_max_idle_time` | `AGARTHA_DB_CONNECTION_MAX_IDLE_TIME` | `5m` | When an unused connection is closed. 0 means never. |
+
+The limit counts per server. To size it, take `max_connections` of PostgreSQL (100 by default), subtract `superuser_reserved_connections` (3), what the Salt masters need at their busiest and what other programs use, and divide the rest by the number of Agartha servers. Count the additional servers that run during a rolling update. Leave one more connection per server for `/ready`, which opens one for a moment while all others are in use, and three for `agartha migrate`. For example, two servers with a third during updates and 30 connections for Salt leave (100 - 3 - 30 - 3 - 3) / 3 = 20 for each.
+
+With PgBouncer in between, the servers share its `default_pool_size` (20 by default) with everything else that uses the same database and user. With `pool_mode = session`, Agartha's limits together must stay below that. With `pool_mode = transaction`, they may be higher, and queries then wait in PgBouncer. But a sign-in to Salt holds one connection for a lock while it uses a second one, and up to a quarter of `max_open_connections` can hold such locks. All servers' quarters together must stay well below the pool size, or sign-ins can wait for each other.
+
+`GET /ready` doesn't fail because all connections are in use, only if the database doesn't answer. The [metrics](#metrics) show how many connections are in use and how long requests waited for one. If that time grows steadily, raise the limit.
+
 ### Forwarding the audit log
 
-`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. The audit log in the database stays complete either way.
+`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. Agartha never sends dropped events again, but the audit log in the database has all of its entries, until you let Agartha delete old ones.
+
+### Deleting old audit entries
+
+Agartha keeps the audit log for good unless `cleanup.audit_days` in the configuration, or `AGARTHA_CLEANUP_AUDIT_DAYS`, says after how many days to delete entries: 30 to 3650. Deleted entries can't be restored.
+
+- Superusers see the setting on the Administration page but can't change it there, because someone could hide what they did by shortening the time. Set it to the same value on all servers that share a database, because the shortest time wins.
+- Agartha deletes the entries of whole days, in UTC, so usually once a day. Each cleanup adds an entry to the audit log with the number of deleted entries and the date before which they were made. It has the username Agartha, is found under **Audit log** in the list of kinds, and is forwarded like any other. A large backlog takes several rounds, each with an entry of its own.
+- The cleanup can't take entries from the forwarding queue, which holds its own copies. But entries that were dropped from the queue or that a receiver didn't accept exist only in the database. If the other system is your archive, keep entries here long enough to notice gaps there.
 
 ### Metrics
 
-`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs by state, including queued ones. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
+`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, unfinished runs by state, including queued ones, and the [database connections](#database-connections) of the server that answers. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
 
 ```yaml
 scrape_configs:
@@ -654,8 +714,12 @@ publishing them.
 
 [Release Please](https://github.com/googleapis/release-please) maintains a
 release pull request from conventional commit messages. A `fix:` commit proposes
-a patch release, `feat:` proposes a minor release, and a commit marked as a
-breaking change proposes a major release. Merging the release pull request
+a patch release, and `feat:` proposes a minor release. A commit marked as a
+breaking change also proposes a minor release while the version is 0.x
+(`bump-minor-pre-major` in `release-please-config.json`), and a major release
+after that. To release 1.0.0, add the footer `Release-As: 1.0.0` to a commit.
+Upgrade notes come from commits as well; see
+[CONTRIBUTING.md](CONTRIBUTING.md#upgrade-notes). Merging the release pull request
 creates the semantic version tag and GitHub Release, then publishes the images
 with that version.
 
@@ -665,10 +729,41 @@ and identify the exact source as
 `<version>-<commit timestamp>-<commit>`. Release builds receive their clean
 semantic version from the GitHub release tag.
 
-The release workflow uses `RELEASE_PLEASE_TOKEN` when that secret is available
-and otherwise falls back to the workflow token. Supplying a fine-grained token
-allows GitHub to run the normal pull-request checks on bot-created release pull
-requests.
+### Checks on the release pull request
+
+GitHub doesn't start checks by itself for pull requests that a workflow opens
+with its own token. To see them before you merge a release pull request, choose
+**Approve workflows to run** on it. The release runs the quality gate again
+before it publishes the images. The nightly release doesn't need this approval.
+
+### Verifying images
+
+Releases after 0.66.0 are signed with [cosign](https://github.com/sigstore/cosign)
+through GitHub's OIDC, so there is no key to keep or to trust. The signature
+proves that `image-sign.yml` on `master` of this repository signed the image. It
+needs cosign 3:
+
+```bash
+cosign verify docker.io/pcm0/agartha:latest \
+  --certificate-identity https://github.com/PaulChristophel/agartha/.github/workflows/image-sign.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The output has the digest that was checked. Deploy
+`docker.io/pcm0/agartha@sha256:...` to be sure to run exactly that image.
+
+Each image has two signed SBOMs in SPDX format: one for the Go modules and the
+packages of the distribution, and one for the frontend packages. To save them,
+one JSON document per line:
+
+```bash
+cosign verify-attestation docker.io/pcm0/agartha:latest --type spdxjson \
+  --certificate-identity https://github.com/PaulChristophel/agartha/.github/workflows/image-sign.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  | jq -c '.payload | @base64d | fromjson | .predicate' > agartha-sboms.jsonl
+```
+
+Development images (`pr-<number>` and the like) are not signed.
 
 ## Contributing
 

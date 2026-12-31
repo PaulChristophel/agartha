@@ -55,7 +55,7 @@ func ListSaltCacheDataKeys(c *gin.Context) {
 		zap.Int("per_page", perPage))
 
 	// Create the base query
-	query := db.DB.Table("mat_salt_cache_data_keys")
+	query := db.DB.WithContext(c.Request.Context()).Table("mat_salt_cache_data_keys")
 
 	// Apply exact includes if provided
 	if exactIncludes != "" {

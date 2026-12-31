@@ -41,6 +41,16 @@ db:
   retry_initial_backoff: 1s
   retry_max_backoff: 10s
   retry_multiplier: 2
+  # How many connections each Agartha server opens at most. The limit counts per server, so all
+  # servers together can take this many times their number. With what Salt and others need, that must
+  # stay below max_connections of PostgreSQL. See "Database connections" in README.md.
+  # Requests wait for a free connection. At least 2; 0 means no limit.
+  max_open_connections: 20
+  # How many of them stay open while nothing uses them.
+  max_idle_connections: 5
+  # When to replace a connection, and when to close one that nothing used. 0 means never.
+  connection_max_lifetime: 30m
+  connection_max_idle_time: 5m
   tables:
     jids: "jids"
     salt_cache: "salt_cache"
@@ -81,6 +91,10 @@ salt:
   auth: agartha
   url: http://salt-api.example.svc.cluster.local:8080
   external_url: https://salt.example.com
+  # Set to true to accept any certificate from salt-api, such as a self-signed one, when url uses
+  # https. Anyone who can get between Agartha and salt-api can then pose as it, and read and change
+  # sign-ins, Salt tokens, commands and results. Prefer to trust the CA that signed the certificate.
+  # See "Connecting to salt-api" in the README. Applies to nothing but salt-api.
   insecure: false
   # Only shows the minions and jobs on which users may run more than test.* and sys.*. Otherwise a
   # bare test.ping lets someone see all minions with their grains, jobs and results.
@@ -191,14 +205,17 @@ alerts:
   # two weeks before. This starts once there are counts of a week.
   failures: true
 
-# Deletes what Salt stored in the database once it is this many days old: 0, which deletes nothing,
-# or 7 to 3650. Salt can do the same with keep_jobs_seconds. What is deleted can't be restored.
+# Deletes what is this many days old from the database. 0, the default, deletes nothing. What is deleted
+# can't be restored.
 cleanup:
-  # Jobs and their returns. The latest highstate of each minion stays. It must be more than
-  # alerts.quiet_days.
+  # Jobs and their returns, after 7 to 3650 days. The latest highstate of each minion stays. It must be
+  # more than alerts.quiet_days. Salt can do the same with keep_jobs_seconds.
   jobs_days: 0
-  # Events of the Salt master.
+  # Events of the Salt master, after 7 to 3650 days.
   events_days: 0
+  # Agartha's audit log, after 30 to 3650 days. Superusers can't change this on the administration page,
+  # because someone could hide what they did that way. Each cleanup is recorded in the audit log.
+  audit_days: 0
 
 # Numbers for Prometheus at /metrics. They cover all minions, so they need a token of their own, which
 # the monitoring system sends as a bearer token: at least 32 characters, such as from

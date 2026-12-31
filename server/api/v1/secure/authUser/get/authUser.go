@@ -26,7 +26,7 @@ import (
 //	@Param			id	path	string	false	"authUsers to return"
 //	@Security		Bearer
 func GetAuthUser(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var authUser model.AuthUser
 

@@ -31,6 +31,11 @@ func Shared(ctx context.Context, database *gorm.DB, userID uint, signIn func() e
 }
 
 func locked(ctx context.Context, database *gorm.DB, lock string, userID uint, work func() error) error {
+	leave, err := enter(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	// The transaction only holds the lock. What work changes must be visible to Salt right away.
 	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT "+lock+"(?, ?)", lockKey, int32(userID)).Error; err != nil { //nolint:gosec // Wrapping only makes two users share a lock.
@@ -48,19 +53,29 @@ func locked(ctx context.Context, database *gorm.DB, lock string, userID uint, wo
 func AsUser(ctx context.Context, database *gorm.DB, salt *saltapi.Client, user model.AuthUser) (*saltapi.Session, any, error) {
 	var session *saltapi.Session
 	var permissions any
-	err := locked(ctx, database, "pg_advisory_xact_lock", user.ID, func() error {
-		for range 2 {
-			replaced, err := false, error(nil)
-			session, permissions, replaced, err = attempt(ctx, database, salt, user)
-			if !errors.Is(err, saltapi.ErrDenied) {
-				return err
+	// Many jobs of one user can start at once. They wait here, where they hold nothing that the
+	// sign-ins of others need.
+	leave, err := wait(ctx, turnOf(user.ID))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer leave()
+	err = locked(ctx, database, "pg_advisory_xact_lock", user.ID, func() error {
+		// One connection for all of it, so that putting the token back never waits for a free one.
+		return database.WithContext(ctx).Connection(func(own *gorm.DB) error {
+			for range 2 {
+				replaced, err := false, error(nil)
+				session, permissions, replaced, err = attempt(ctx, own, salt, user)
+				if !errors.Is(err, saltapi.ErrDenied) {
+					return err
+				}
+				if !replaced {
+					return ErrRefused
+				}
+				// The user signed in to Agartha at the same moment, so try again.
 			}
-			if !replaced {
-				return ErrRefused
-			}
-			// The user signed in to Agartha at the same moment, so try again.
-		}
-		return ErrRefused
+			return ErrRefused
+		})
 	})
 	return session, permissions, err
 }

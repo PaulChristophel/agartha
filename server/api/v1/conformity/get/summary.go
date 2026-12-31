@@ -51,7 +51,7 @@ type Summary struct {
 //	@Security		Bearer
 func GetSummary(c *gin.Context) {
 	var summary Summary
-	err := db.DB.Model(&matModel.Conformity{}).Scopes(saltaccess.From(c).Returns("id")).Select(`
+	err := db.DB.WithContext(c.Request.Context()).Model(&matModel.Conformity{}).Scopes(saltaccess.From(c).Returns("id")).Select(`
 		COUNT(*) AS total,
 		COUNT(*) FILTER (WHERE status = 'conforming') AS conforming,
 		COUNT(*) FILTER (WHERE status = 'non_conforming') AS non_conforming,

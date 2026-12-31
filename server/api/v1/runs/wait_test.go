@@ -64,7 +64,7 @@ func TestWaitForRun(t *testing.T) {
 			}
 			router := gin.New()
 			AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", model.AuthUser{ID: 7}) }), database,
-				runs.New(database, config.SaltDBTables{}, "", nil, zap.NewNop(), nil))
+				runs.New(database, config.SaltDBTables{}, config.SaltOptions{}, nil, zap.NewNop(), nil))
 			// The timeouts are shorter than the wait.
 			server := httptest.NewUnstartedServer(router)
 			server.Config.ReadTimeout, server.Config.WriteTimeout = 200*time.Millisecond, 200*time.Millisecond

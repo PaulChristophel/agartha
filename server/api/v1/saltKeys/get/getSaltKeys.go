@@ -42,7 +42,7 @@ import (
 //	@Param			order_by	query	string	false	"Order by columns (e.g. bank,psql_key desc,alter_time asc)."
 //	@Security		Bearer
 func GetSaltKeys(c *gin.Context) {
-	dbConn := db.DB.Table(table)
+	dbConn := db.DB.WithContext(c.Request.Context()).Table(table)
 	log := logger.GetLogger()
 	var saltKeys []model.SaltKey
 
