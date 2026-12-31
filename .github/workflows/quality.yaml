@@ -79,6 +79,7 @@ jobs:
           go test -race -tags=integration ./server/db -run '^TestSmallPool' -count=1
           go test -race -tags=integration ./server/saltlogin -count=1
           go test -race -tags=integration ./server/runs -count=1
+          go test -tags=integration ./server/upkeep -run '^TestAuditCleanupOnSeveralServers$' -count=1
           go test -tags=integration ./server/saltaccess -run '^TestHiddenPillar$' -count=1
           go test -tags=integration ./server/api/v1/saltMinion/get -run '^TestRestrictedPillar$' -count=1
 

@@ -159,6 +159,22 @@ jobs:
             "${tags[@]}" \
             .
 
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype
+
+      # Pull requests build the same packages as a release, so problems show there. A release only reports
+      # them: its tag exists already, and a new finding must not keep its images from being published.
+      - name: Scan image for vulnerabilities
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+          IMAGE_TITLE: ${{ matrix.variant.name }}
+          REPORT_ONLY: ${{ !inputs.development }}
+        run: |
+          archive="$RUNNER_TEMP/image.tar"
+          podman save --quiet --format oci-archive --output "$archive" "${IMAGE_NAME}:$(head -n 1 "$TAG_FILE")"
+          PATH="$(dirname "$GRYPE"):$PATH" .github/scripts/scan-vulnerabilities.sh image "$archive"
+          rm "$archive"
+
       - name: Log in to Docker Hub
         if: inputs.publish
         env:
@@ -170,9 +186,20 @@ jobs:
       - name: Push image tags
         if: inputs.publish
         run: |
+          mkdir -p "$RUNNER_TEMP/digests"
           while IFS= read -r tag; do
-            podman push "${IMAGE_NAME}:${tag}"
+            podman push --digestfile "$RUNNER_TEMP/digest" "${IMAGE_NAME}:${tag}"
+            printf '%s\n' "$(< "$RUNNER_TEMP/digest")" >> "$RUNNER_TEMP/digests/digests-${{ strategy.job-index }}"
           done < "$TAG_FILE"
+
+      # For image-sign.yml. Development images are not signed.
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish && !inputs.development
+        with:
+          name: digests-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Log out of Docker Hub
         if: ${{ always() && inputs.publish }}

@@ -1,7 +1,9 @@
 package upkeep
 
 import (
+	"database/sql/driver"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -67,4 +69,53 @@ func TestCleanup(t *testing.T) {
 		require.NoError(t, service.cleanup(t.Context()))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+	t.Run("deletes old audit entries and records it with each batch", func(t *testing.T) {
+		service, mock := newService(t, config.Config{Cleanup: config.CleanupOptions{AuditDays: 90}})
+		before := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -90)
+		summary := func(deleted int) string {
+			return fmt.Sprintf("Deleted %d audit entries from before %s", deleted, before.Format(time.RFC3339))
+		}
+		expectAuditDelete(mock, before, cleanupBatch)
+		mock.ExpectQuery(`INSERT INTO "audit_log"`).
+			WithArgs(nil, "Agartha", "audit.cleanup", summary(cleanupBatch), 200, "", "", sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
+		mock.ExpectCommit()
+		expectAuditDelete(mock, before, 3)
+		mock.ExpectExec(`UPDATE "audit_log"`).
+			WithArgs(sqlmock.AnyArg(), nil, "Agartha", "audit.cleanup", summary(cleanupBatch+3), 200, "", "", sqlmock.AnyArg(), 5).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		require.NoError(t, service.cleanup(t.Context()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+	t.Run("records nothing if no audit entry is old", func(t *testing.T) {
+		service, mock := newService(t, config.Config{Cleanup: config.CleanupOptions{AuditDays: 90}})
+		expectAuditDelete(mock, sqlmock.AnyArg(), 0)
+		mock.ExpectCommit()
+		require.NoError(t, service.cleanup(t.Context()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+	t.Run("deletes no audit entries that it can't record", func(t *testing.T) {
+		service, mock := newService(t, config.Config{Cleanup: config.CleanupOptions{AuditDays: 90}})
+		expectAuditDelete(mock, sqlmock.AnyArg(), 3)
+		mock.ExpectQuery(`INSERT INTO "audit_log"`).WillReturnError(errors.New("disk full"))
+		mock.ExpectRollback()
+		require.ErrorContains(t, service.cleanup(t.Context()), "audit_log: disk full")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+	t.Run("cleans the audit log even if Salt's tables fail", func(t *testing.T) {
+		service, mock := newService(t, config.Config{Cleanup: config.CleanupOptions{EventsDays: 7, AuditDays: 90}})
+		service.Tables = tables
+		mock.ExpectBegin().WillReturnError(errors.New("no connection"))
+		expectAuditDelete(mock, sqlmock.AnyArg(), 0)
+		mock.ExpectCommit()
+		require.ErrorContains(t, service.cleanup(t.Context()), "salt_events: no connection")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func expectAuditDelete(mock sqlmock.Sqlmock, before driver.Value, rows int64) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("pg_try_advisory_xact_lock").WillReturnRows(sqlmock.NewRows([]string{"locked"}).AddRow(true))
+	mock.ExpectExec("DELETE FROM audit_log").WithArgs(before, cleanupBatch).WillReturnResult(sqlmock.NewResult(0, rows))
 }

@@ -129,8 +129,9 @@ func RetrieveToken(c *gin.Context) {
 	userData, err := auth(creds, c)
 	attempt.end(err)
 	if err != nil {
-		record.Fail(failureReason(err))
-		sugar.Errorf("Error authenticating user %s: %+v", creds.Username, err)
+		reason := failureReason(err)
+		record.Fail(reason)
+		sugar.Errorf("Error authenticating user %s: %s", creds.Username, reason)
 		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
 		return
 	}

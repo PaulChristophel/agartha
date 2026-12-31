@@ -140,7 +140,7 @@ func newQueueTest(t *testing.T) queueTest {
 
 // server returns another Agartha that shares the database. The test triggers its work.
 func (t queueTest) server() *Service {
-	service := New(t.database, config.SaltDBTables{}, "", notify.New(config.NotificationOptions{}), zaptest.NewLogger(t), nil)
+	service := New(t.database, config.SaltDBTables{}, config.SaltOptions{}, notify.New(config.NotificationOptions{}), zaptest.NewLogger(t), nil)
 	service.salt, service.records, service.pollInterval = saltapi.NewWithTransport("http://salt", t.salt), t.salt, time.Millisecond
 	t.Cleanup(func() {
 		service.cancel()

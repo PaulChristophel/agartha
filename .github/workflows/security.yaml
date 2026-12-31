@@ -1,0 +1,49 @@
+name: Vulnerability scan
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  # Finds vulnerabilities that became known after the last pull request.
+  schedule:
+    - cron: "41 11 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Go and frontend vulnerabilities
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.toolchain.outputs.GO }}
+          cache-dependency-path: go.sum
+      - uses: pnpm/setup@v3
+        with:
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
+          install: false
+      - name: Scan frontend packages
+        run: .github/scripts/scan-vulnerabilities.sh web
+      # The Go code only compiles with the generated docs and a file for main.go to embed.
+      - name: Generate API docs
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p web/dist
+          touch web/dist/placeholder
+          go run "github.com/swaggo/swag/cmd/swag@v${{ steps.toolchain.outputs.SWAG }}" init \
+            -p snakecase --generatedTime --pd --pdl 3 \
+            --exclude bin,web,.pnpm-store,node_modules,.github,docker-compose,.git,.vscode,.cache,extras \
+            --output server/docs/v1
+      # The latest version, because an old one can't read code for a newer Go.
+      - name: Scan Go code
+        if: ${{ !cancelled() }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          .github/scripts/scan-vulnerabilities.sh go

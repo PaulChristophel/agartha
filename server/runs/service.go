@@ -64,10 +64,10 @@ type Service struct {
 }
 
 // New creates the service. Jobs can start right away, but only Run follows them.
-func New(database *gorm.DB, tables config.SaltDBTables, saltURL string, notifier *notify.Notifier, log *zap.Logger, box *credentials.Box) *Service {
+func New(database *gorm.DB, tables config.SaltDBTables, salt config.SaltOptions, notifier *notify.Notifier, log *zap.Logger, box *credentials.Box) *Service {
 	work, cancel := context.WithCancel(context.Background())
 	return &Service{
-		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(saltURL), notifier: notifier, log: log,
+		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(salt), notifier: notifier, log: log,
 		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
 	}
 }

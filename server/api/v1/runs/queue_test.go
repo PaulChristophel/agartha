@@ -84,7 +84,7 @@ func TestStopRun(t *testing.T) {
 				mock.ExpectExec(`UPDATE "job_runs"`).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			}
-			service := runs.New(database, config.SaltDBTables{}, "", notify.New(config.NotificationOptions{}), zap.NewNop(), nil)
+			service := runs.New(database, config.SaltDBTables{}, config.SaltOptions{}, notify.New(config.NotificationOptions{}), zap.NewNop(), nil)
 			router := gin.New()
 			router.Use(func(c *gin.Context) { c.Set("auth_user", model.AuthUser{ID: 7, Username: "alice"}) })
 			AddRoutes(router.Group("/"), database, service)

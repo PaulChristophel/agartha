@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -130,4 +131,20 @@ func TestQueriesNameTheirColumns(t *testing.T) {
 	query := database.Find(&[]model.JobRun{}).Statement.SQL.String()
 	require.NotContains(t, query, "*")
 	require.Contains(t, query, `"job_runs"."steps"`)
+}
+
+func TestQueryLogsHoldNoValues(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	mock.ExpectExec("UPDATE sessions").WillReturnError(errors.New("database unavailable"))
+	var logged bytes.Buffer
+	options := databaseConfig()
+	require.NotNil(t, options.Logger)
+	options.Logger = queryLogger(&logged)
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), options)
+	require.NoError(t, err)
+	require.Error(t, database.Exec("UPDATE sessions SET data = ?", "secret-session").Error)
+	require.Contains(t, logged.String(), "UPDATE sessions SET data = $1")
+	require.NotContains(t, logged.String(), "secret-session")
 }
