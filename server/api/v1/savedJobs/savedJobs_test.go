@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -53,7 +55,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), callerID, false, nil).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "never", nil, callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
 				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
@@ -67,7 +69,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false, nil).
+					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), "never", nil, callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(4, time.Now(), time.Now()))
 				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 4).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
@@ -97,6 +99,30 @@ func TestSavedJobs(t *testing.T) {
 			name: "checks the survey", method: http.MethodPost, path: "/saved_jobs",
 			body:       `{"name":"Ping","command":` + command + `,"survey":[{"variable":"x","label":"X","type":"text"},{"variable":"x","label":"Y","type":"text"}]}`,
 			wantStatus: http.StatusBadRequest, wantBody: "The variable x is asked twice.",
+		},
+		{
+			name: "saves who hears about the runs", method: http.MethodPost, path: "/saved_jobs",
+			body: `{"name":"Ping","command":` + command + `,"notify":"failure","channels":["ops"]}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectBegin()
+				mock.ExpectQuery(`INSERT INTO "job_templates"`).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "failure", `["ops"]`, callerID, false, nil).
+					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
+				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
+				mock.ExpectCommit()
+				expectShares(mock, "")
+			},
+			wantStatus: http.StatusCreated, wantBody: `"notify":"failure","channels":["ops"]`,
+		},
+		{
+			name: "refuses an unknown channel", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"notify":"always","channels":["gone"]}`,
+			wantStatus: http.StatusBadRequest, wantBody: "The notification channel is not known.",
+		},
+		{
+			name: "requires a channel", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"notify":"always"}`,
+			wantStatus: http.StatusBadRequest, wantBody: "Choose where to send notifications.",
 		},
 		{
 			name: "requires a target", method: http.MethodPost, path: "/saved_jobs",
@@ -149,8 +175,8 @@ func TestSavedJobs(t *testing.T) {
 				expectOwner(mock, otherID)
 				expectShares(mock, model.RoleEdit)
 				mock.ExpectBegin()
-				mock.ExpectExec(`UPDATE "job_templates" SET .*"edited_by_id"=\$8`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, callerID, sqlmock.AnyArg(), 3).
+				mock.ExpectExec(`UPDATE "job_templates" SET .*"edited_by_id"=\$10`).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "failure", `["ops","gone"]`, false, callerID, sqlmock.AnyArg(), 3).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 				expectShares(mock, model.RoleEdit)
@@ -159,14 +185,15 @@ func TestSavedJobs(t *testing.T) {
 		},
 		{
 			name: "lets a team rename a job", method: http.MethodPut, path: "/saved_jobs/3",
-			body: `{"name":"New","command":` + command + `}`,
+			// Changing who hears about it changes nothing about what runs.
+			body: `{"name":"New","command":` + command + `,"notify":"always","channels":["ops","gone"]}`,
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
 				expectOwner(mock, otherID)
 				expectShares(mock, model.RoleEdit)
 				mock.ExpectBegin()
 				mock.ExpectExec(`UPDATE "job_templates"`).
-					WithArgs("New", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, nil, sqlmock.AnyArg(), 3).
+					WithArgs("New", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "always", `["ops","gone"]`, false, nil, sqlmock.AnyArg(), 3).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 				expectShares(mock, model.RoleEdit)
@@ -235,7 +262,7 @@ func TestSavedJobs(t *testing.T) {
 				c.Set("user_id", uint(callerID))
 				c.Set("username", "caller")
 			}, middleware.ActiveUserRequired(database))
-			AddRoutes(group, database)
+			AddRoutes(group, database, notify.New(config.NotificationOptions{Channels: []config.NotificationChannel{{Name: "ops", Type: config.ChannelWebhook}}}))
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(test.method, test.path, strings.NewReader(test.body)))
 
@@ -248,8 +275,8 @@ func TestSavedJobs(t *testing.T) {
 
 func templateRow(userID int, shared bool) *sqlmock.Rows {
 	now := time.Now()
-	return sqlmock.NewRows([]string{"id", "name", "description", "job", "user_id", "shared", "created_at", "updated_at"}).
-		AddRow(3, "Ping", "", command, userID, shared, now, now)
+	return sqlmock.NewRows([]string{"id", "name", "description", "job", "notify", "channels", "user_id", "shared", "created_at", "updated_at"}).
+		AddRow(3, "Ping", "", command, "failure", `["ops","gone"]`, userID, shared, now, now)
 }
 
 func expectOwner(mock sqlmock.Sqlmock, userID int) {

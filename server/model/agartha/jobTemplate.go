@@ -120,9 +120,13 @@ type JobTemplate struct {
 	Steps []RolloutStep `gorm:"type:jsonb;serializer:json"`
 	// Survey asks for values when the job runs.
 	Survey []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
-	UserID uint             `gorm:"not null;index"`
-	User   AuthUser         `gorm:"foreignKey:UserID;references:ID"`
-	Shared bool             `gorm:"index"`
+	// Notify is one of never, failure and always. It is for runs that someone starts by hand or with
+	// an API token. Schedules have settings of their own.
+	Notify   string   `gorm:"type:varchar(16);not null;default:'never'"`
+	Channels []string `gorm:"type:jsonb;serializer:json"`
+	UserID   uint     `gorm:"not null;index"`
+	User     AuthUser `gorm:"foreignKey:UserID;references:ID"`
+	Shared   bool     `gorm:"index"`
 	// EditedByID is set if someone other than the owner changed what the job runs, until the owner
 	// saves it. Such a job never runs unattended with the rights of the owner.
 	EditedByID *uint     `gorm:"column:edited_by_id"`

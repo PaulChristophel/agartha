@@ -39,10 +39,16 @@ Under **Repeat**, choose once, every hour, every day, days of the week, every mo
 
 - **Time zone** decides what 02:00 means. Check it before you save.
 - **Time limit** decides when missing results count as a failure. It doesn't stop the job.
-- **Notify** sends a message after a failure or after every run, if notifications are set up.
+- **Notify** sends a message after a failure or after every run, if notifications are set up. It counts for the runs of this schedule. The saved job has [a setting of its own](#get-a-message-about-other-runs) for the others.
 - If the job asks for values, the schedule keeps the answers.
 
 [Schedules](/schedules) shows when each job runs next and how the last runs went. You can pause a schedule there.
+
+## Get a message about other runs
+
+Edit the job on [Saved jobs](/saved-jobs) and choose **Notify**. This is for runs that someone starts with **Run** or with an API token, and nobody gets a message unless you choose it. Runs by a schedule follow the schedule instead, so you never get two messages about one run.
+
+**Email address of whoever runs it** sends the message to the person who started that run. A rollout also sends a message when a step waits for an approval. Its steps don't send any of their own.
 
 ## Run a job after a push to Git
 

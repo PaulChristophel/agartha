@@ -124,6 +124,12 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+- A schedule says whom to tell about the runs that it starts, also those after a webhook.
+- A saved job has a setting of its own under **Notify**, for runs that someone starts by hand or with an API token: never, which is the default, after a failure, or after every run. No run is reported twice.
+- **My email address** is that of the schedule's owner, or of whoever started the run.
+- Agartha starts the commands of jobs with notifications itself, because it has to follow them. Without notifications, **Run** passes a command straight to Salt, and it shows only among Salt's jobs.
+- The steps of a rollout don't report anything themselves. The rollout does, also when a step waits for an approval.
+
 Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, keys that wait to be accepted, and functions that fail far more often than in the two weeks before. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back. `GET /api/v1/alerts` lists all of these problems as they are now, for monitoring systems, even without a channel.
 
 The tables with Salt's jobs, returns and events grow all the time, unless Salt deletes old rows itself (`keep_jobs_seconds`). The Administration page shows their sizes under **Status**. Agartha can delete what is older than some days, with the settings in the `cleanup` section or on the same page. It is off by default. The latest highstate of each minion always stays, because conformity is about that one. The database user of Agartha needs the right to delete from these tables.
@@ -234,7 +240,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - A rollout fails if a step failed, unless another step ran because of that failure, such as one that rolls back. A step that runs in any case, such as cleaning up, doesn't change the result. Tower counts such a step as handling the failure; Agartha doesn't, so that failures aren't missed.
 - Playbooks can pass values on, as in Tower. If a playbook sets a variable with `set_stats`, the steps that follow it get the value if they run a playbook whose saved job asks for that variable in its survey. It wins over the answer in the step, but not over the survey of the rollout. The value must fit the question. The step fails if minions or devices set different values in the same task, or if the value has a template in it. Commands don't get values.
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
-- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
+- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Agartha tells the channels of the schedule, or those of the saved job if someone started the rollout, unless these notify nobody.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
 - The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
@@ -250,6 +256,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - What you import belongs to you and isn't shared at first. What you change that way stays shared as it was.
 - A changed playbook becomes a new version. If a job is fixed to an older version, the file holds that one too. Its number can be a different one after the import.
 - Projects are written out file by file.
+- A job keeps its notifications if the other Agartha has channels with the same names. If it doesn't, the import says so.
 - Schedules, webhooks and teams aren't part of the file. API tokens can't import.
 
 ### Surveys

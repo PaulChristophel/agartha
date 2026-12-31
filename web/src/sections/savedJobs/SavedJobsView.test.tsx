@@ -65,16 +65,23 @@ const finished = {
   problems: [],
 };
 
-const renderJobs = async (jobs: object[]) => {
+const renderJobs = async (jobs: object[], path = '/saved-jobs') => {
   mocks.get.mockImplementation((url: string) => {
     if (url.endsWith('saved_jobs')) return Promise.resolve({ data: jobs });
+    if (url.endsWith('notifications/channels'))
+      return Promise.resolve({
+        data: [
+          { name: '@me', type: 'email' },
+          { name: 'Ops', type: 'teams' },
+        ],
+      });
     if (url.endsWith('playbooks')) return Promise.resolve({ data: playbooks });
     if (url.endsWith('runs/4')) return Promise.resolve({ data: finished });
     return Promise.resolve({ data: [] });
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <SavedJobsView />
       </MemoryRouter>
     </QueryClientProvider>
@@ -136,6 +143,41 @@ describe('SavedJobsView', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
     expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs', { saved_job_id: 5, answers: {} });
     expect(await screen.findByText(finished.message, {}, { timeout: 3000 })).toBeInTheDocument();
+  });
+
+  it('has the server run and follow a command that notifies someone', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValue({ data: { ...finished, state: 'starting', message: '' } });
+    await renderJobs([{ ...job, notify: 'failure', channels: ['Ops'] }]);
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/runs', {
+      saved_job_id: 3,
+      answers: {},
+    });
+  });
+
+  it('opens the runs of the job that a notification links to', async () => {
+    await renderJobs([job, playbookJob], '/saved-jobs?runs=5');
+    expect(await screen.findByRole('dialog', { name: /Update/ })).toBeInTheDocument();
+  });
+
+  it('notifies nobody by default, and asks for a channel otherwise', async () => {
+    const user = userEvent.setup();
+    await renderJobs([]);
+    await user.click(screen.getByRole('button', { name: 'New job' }));
+    await user.type(screen.getByLabelText(/Name/), 'Apply');
+    await user.type(screen.getByLabelText(/Command/), 'salt web1 state.apply');
+    expect(screen.getByRole('combobox', { name: /Notify/ })).toHaveTextContent('Nobody');
+    await user.click(screen.getByRole('combobox', { name: /Notify/ }));
+    await user.click(screen.getByRole('option', { name: 'After every run' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(await screen.findByRole('combobox', { name: /Send to/ }));
+    await user.click(screen.getByRole('option', { name: 'Email address of whoever runs it' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ notify: 'always', channels: ['@me'] });
   });
 
   it('copies a shared playbook run with its version', async () => {

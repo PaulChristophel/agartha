@@ -155,10 +155,13 @@ export async function startAdHoc(command: AdHocCommand): Promise<Run> {
   return started((await apiClient.post<Run>(`${URL}/adhoc`, command)).data);
 }
 
-/** Waits until Salt has the job of a run, or it failed. */
+/**
+ * Waits until Salt has the job of a run, or it failed. Salt runs some commands only while the server
+ * waits for them. Those never have a job ID, so this waits for their end.
+ */
 async function started(first: Run): Promise<Run> {
   let run = first;
-  while (run.state === 'starting') {
+  while (run.state === 'starting' || (run.state === 'running' && !run.jid && !run.steps?.length)) {
     await pause();
     try {
       ({ data: run } = await apiClient.get<Run>(`${URL}/${run.id}`));

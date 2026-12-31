@@ -184,6 +184,9 @@ type names interface {
 // jobOf returns a stored job as a file holds it.
 func jobOf(stored model.JobTemplate, names names) (Job, error) {
 	shown := Job{Name: stored.Name, Description: stored.Description}
+	if stored.Notify != model.NotifyNever {
+		shown.Notify, shown.Channels = stored.Notify, stored.Channels
+	}
 	for _, question := range stored.Survey {
 		shown.Survey = append(shown.Survey, Question(question))
 	}

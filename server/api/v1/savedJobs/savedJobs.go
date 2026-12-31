@@ -15,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/PaulChristophel/agartha/server/teams"
@@ -38,7 +39,11 @@ type SavedJob struct {
 	Steps []model.RolloutStep `json:"steps"`
 	// Survey asks for values when the job runs.
 	Survey []model.SurveyQuestion `json:"survey"`
-	Shared bool                   `json:"shared"`
+	// Notify is when to tell the channels about runs that someone starts by hand or with an API token.
+	// Schedules have settings of their own.
+	Notify   string   `json:"notify" enums:"never,failure,always"`
+	Channels []string `json:"channels"`
+	Shared   bool     `json:"shared"`
 	// Teams that may use or edit it.
 	Teams    []teams.Share `json:"teams"`
 	Owner    string        `json:"owner"`
@@ -62,7 +67,12 @@ type Input struct {
 	// Steps make the job a rollout instead.
 	Steps  []model.RolloutStep    `json:"steps"`
 	Survey []model.SurveyQuestion `json:"survey"`
-	Shared bool                   `json:"shared"`
+	// Notify is when to tell the channels about runs that someone starts by hand or with an API token.
+	// "@me" is the email address of whoever starts the job. Without it, both stay as they are; a new
+	// job tells nobody.
+	Notify   string   `json:"notify" enums:"never,failure,always"`
+	Channels []string `json:"channels"`
+	Shared   bool     `json:"shared"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -80,6 +90,7 @@ type Resolved struct {
 
 type handler struct {
 	database *gorm.DB
+	notifier *notify.Notifier
 }
 
 // list retrieves the caller's saved jobs and the shared ones.
@@ -173,7 +184,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	template := model.JobTemplate{UserID: user.ID}
-	if !h.check(c, user, input, template) {
+	if !h.checkNotify(c, user, input, template) || !h.check(c, user, input, template) {
 		return
 	}
 	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedJob)
@@ -232,7 +243,7 @@ func (h handler) update(c *gin.Context) {
 	if template.UserID == user.ID {
 		before = model.JobTemplate{}
 	}
-	if !h.check(c, user, input, before) {
+	if !h.checkNotify(c, user, input, template) || !h.check(c, user, input, before) {
 		return
 	}
 	sharing, ok := access.ShareFrom(c, template.ID, template.UserID, template.Shared, input.Shared, input.Teams)
@@ -250,7 +261,7 @@ func (h handler) update(c *gin.Context) {
 	audit.From(c).Describe("%s%s", template.Name, sharing.Note)
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Omit("User", "EditedBy").
-			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Shared", "EditedByID", "UpdatedAt").
+			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "Shared", "EditedByID", "UpdatedAt").
 			Updates(&template).Error
 		if err != nil || sharing.Note == "" {
 			return err
@@ -319,6 +330,18 @@ func (h handler) check(c *gin.Context, user model.AuthUser, input Input, before 
 		return false
 	}
 	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	return true
+}
+
+// checkNotify answers the request if the job would tell a channel that doesn't exist.
+func (h handler) checkNotify(c *gin.Context, user model.AuthUser, input Input, before model.JobTemplate) bool {
+	if input.Notify == "" {
+		return true
+	}
+	if problem := h.notifier.Check(user.Email, input.Notify, input.Channels, before.Channels); problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return false
 	}
@@ -523,6 +546,12 @@ func (input Input) Apply(template *model.JobTemplate) {
 	template.Shared = input.Shared
 	template.Job, template.Playbook, template.Survey = input.Command, input.Playbook, input.Survey
 	template.Steps = input.Steps
+	if input.Notify != "" {
+		template.Notify, template.Channels = input.Notify, input.Channels
+	}
+	if template.Notify == "" {
+		template.Notify = model.NotifyNever
+	}
 	if input.Playbook != nil || len(input.Steps) > 0 {
 		template.Job = model.JobCommand{}
 	}
@@ -541,6 +570,9 @@ func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 	if template.Steps == nil {
 		template.Steps = []model.RolloutStep{}
 	}
+	if template.Channels == nil {
+		template.Channels = []string{}
+	}
 	editedBy := ""
 	if template.EditedBy != nil {
 		editedBy = template.EditedBy.Username
@@ -553,6 +585,8 @@ func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 		Playbook:    template.Playbook,
 		Steps:       template.Steps,
 		Survey:      template.Survey,
+		Notify:      template.Notify,
+		Channels:    template.Channels,
 		Shared:      template.Shared,
 		Teams:       access.Shares(template.ID),
 		EditedBy:    editedBy,

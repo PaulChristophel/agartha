@@ -68,6 +68,10 @@ type Job struct {
 	Playbook    *Run       `json:"playbook,omitempty"`
 	Steps       []Step     `json:"steps,omitempty"`
 	Survey      []Question `json:"survey,omitempty"`
+	// Notify is failure or always. Without it, the job tells nobody. The channels are those of the
+	// configuration, by name, and @me.
+	Notify   string   `json:"notify,omitempty"`
+	Channels []string `json:"channels,omitempty"`
 }
 
 // Command is a model.JobCommand without its empty fields. An inventory is given by name.

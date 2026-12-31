@@ -95,7 +95,7 @@ func TestProjectsSurvive(t *testing.T) {
 // The fields of the file must follow those that are stored.
 func TestJobOfKeepsEverything(t *testing.T) {
 	stored := model.JobTemplate{
-		Name: "Roll", Steps: []model.RolloutStep{
+		Name: "Roll", Notify: "failure", Channels: []string{"ops"}, Steps: []model.RolloutStep{
 			{JobID: 7, TgtType: "glob", TimeLimit: 5},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{}},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
@@ -116,6 +116,14 @@ func TestJobOfKeepsEverything(t *testing.T) {
 	read, err := decode(string(text))
 	require.NoError(t, err)
 	require.Equal(t, shown.Steps, read.Jobs[0].Steps)
+	require.Equal(t, "failure", read.Jobs[0].Notify)
+	require.Equal(t, []string{"ops"}, read.Jobs[0].Channels)
+
+	// Older versions of Agartha can read jobs that tell nobody.
+	shown, err = jobOf(model.JobTemplate{Notify: "never", Channels: []string{"ops"}}, fakeNames{})
+	require.NoError(t, err)
+	require.Empty(t, shown.Notify)
+	require.Empty(t, shown.Channels)
 
 	shown, err = jobOf(model.JobTemplate{Playbook: &model.PlaybookJob{
 		PlaybookID: 1, Version: 4, Place: "master", Tgt: "*", TgtType: "glob", Groups: []string{"g"}, Variables: map[string]any{"v": 1.0},

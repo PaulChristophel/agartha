@@ -166,7 +166,7 @@ type session struct {
 // It returns right away: copying a playbook and installing what it needs can take minutes.
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
-		UserID: user.ID, SavedJobID: job.SavedJobID, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
+		UserID: user.ID, SavedJobID: job.SavedJobID, NotifiesJob: job.SavedJobID != nil, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
 		Playbook: job.Playbook.Short(), Deadline: time.Now().Add(userLimit),
 	}
 	if job.AdHoc != nil {
@@ -448,7 +448,7 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 			Minions: len(run.Minions), Problems: len(run.Problems), Started: run.CreatedAt, Finished: now,
 		})
 	}
-	if result.RowsAffected == 1 && run.ScheduleID != nil {
+	if result.RowsAffected == 1 && notifies(run) {
 		s.pending.Go(func() { s.tell(run) })
 	}
 	if result.RowsAffected == 1 && run.Secrets != "" && len(run.Minions) > 0 {
@@ -479,24 +479,52 @@ type Finished struct {
 
 const maxNamedMinions = 20
 
-// tell notifies the channels that the schedule names. It leaves out the output of the job, which can
-// hold secrets.
+// notifies tells whether a schedule or a saved job may want to tell about a run. The steps of a rollout
+// have neither: the rollout tells about them.
+func notifies(run model.JobRun) bool {
+	return run.ScheduleID != nil || (run.NotifiesJob && run.SavedJobID != nil)
+}
+
+// audience returns when to tell which channels about a run. Exactly one place decides that, so that
+// nobody hears about a run twice.
+func (s *Service) audience(ctx context.Context, run model.JobRun) (when string, channels []string, err error) {
+	if run.ScheduleID != nil {
+		var schedule model.JobSchedule
+		err = s.database.WithContext(ctx).First(&schedule, *run.ScheduleID).Error
+		return schedule.Notify, schedule.Channels, err
+	}
+	var job model.JobTemplate
+	err = s.database.WithContext(ctx).First(&job, *run.SavedJobID).Error
+	return job.Notify, job.Channels, err
+}
+
+// tell notifies the channels that the schedule or the saved job names. It leaves out the output of the
+// job, which can hold secrets.
 func (s *Service) tell(run model.JobRun) {
+	if !notifies(run) {
+		return
+	}
 	ctx := context.Background()
-	var schedule model.JobSchedule
-	if err := s.database.WithContext(ctx).Preload("User").First(&schedule, *run.ScheduleID).Error; err != nil {
+	when, channels, err := s.audience(ctx, run)
+	if err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			s.report("load the schedule of a run", err)
+			s.report("load who hears about a run", err)
 		}
 		return
 	}
 	// Someone has to act on an approval, so it counts as much as a failure.
-	if schedule.Notify == model.NotifyNever || (schedule.Notify == model.NotifyFailure && run.State == model.RunSucceeded) {
+	if when != model.NotifyAlways && (when != model.NotifyFailure || run.State == model.RunSucceeded) {
+		return
+	}
+	// The owner of a schedule is who its runs belong to, too.
+	var user model.AuthUser
+	if err := s.database.WithContext(ctx).First(&user, run.UserID).Error; err != nil {
+		s.report("load the user of a run", err)
 		return
 	}
 	problems := []string{}
-	for _, channel := range schedule.Channels {
-		if err := s.notifier.Send(ctx, channel, schedule.User.Email, describe(run)); err != nil {
+	for _, channel := range channels {
+		if err := s.notifier.Send(ctx, channel, user.Email, describe(run)); err != nil {
 			s.log.Error("Failed to send a notification", zap.Uint("run", run.ID), zap.String("channel", channel), zap.Error(err))
 			name := channel
 			if channel == notify.OwnEmail {
@@ -512,7 +540,14 @@ func (s *Service) tell(run model.JobRun) {
 }
 
 func describe(run model.JobRun) notify.Message {
-	message := notify.Message{Event: run.State, Path: "/schedules?schedule=" + fmt.Sprint(*run.ScheduleID)}
+	message := notify.Message{Event: run.State}
+	switch {
+	case run.ScheduleID != nil:
+		message.Path = "/schedules?schedule=" + fmt.Sprint(*run.ScheduleID)
+	case run.SavedJobID != nil:
+		// The history of the job shows its runs to whoever started them and to those who share it.
+		message.Path = "/saved-jobs?runs=" + fmt.Sprint(*run.SavedJobID)
+	}
 	if len(run.Steps) > 0 {
 		message.Path = "/rollout/" + fmt.Sprint(run.ID)
 	}

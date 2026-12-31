@@ -42,6 +42,10 @@ type JobRun struct {
 	// SavedJobID is the saved job that the run came from, if any. Who has the job through a team can
 	// see the run. The job may be gone.
 	SavedJobID *uint `gorm:"index"`
+	// NotifiesJob tells that the settings of the saved job decide who hears about the run, because
+	// someone started it by hand or with an API token. Those of the schedule do for its runs, and a
+	// schedule that is gone tells nobody.
+	NotifiesJob bool `gorm:"not null;default:false"`
 	// Steps are set for a rollout. Each of them becomes a run of its own, which has the rollout as
 	// its parent.
 	Steps    []RunStep `gorm:"type:jsonb;serializer:json"`

@@ -4,7 +4,6 @@ package schedules
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -404,7 +403,7 @@ func (h handler) test(c *gin.Context) {
 		return
 	}
 	var input Test
-	if err := c.ShouldBindJSON(&input); err != nil || !h.offers(user, input.Channel) {
+	if err := c.ShouldBindJSON(&input); err != nil || !h.notifier.Offers(user.Email, input.Channel) {
 		httputil.NewError(c, http.StatusBadRequest, "The notification channel is not known.")
 		return
 	}
@@ -418,10 +417,6 @@ func (h handler) test(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func (h handler) offers(user model.AuthUser, name string) bool {
-	return slices.ContainsFunc(h.notifier.Channels(user.Email), func(channel notify.Channel) bool { return channel.Name == name })
 }
 
 // find loads the requested schedule. One that the caller can't see looks like a missing one.
@@ -470,7 +465,6 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		httputil.NewError(c, http.StatusBadRequest, "The schedule is not valid JSON or is too large.")
 		return false
 	}
-	known := append([]string{}, schedule.Channels...)
 	message := ""
 	switch {
 	case input.Webhook != nil && (input.Cron != "" || input.RunAt != nil):
@@ -483,15 +477,8 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		message = "The cron expression or the time zone is too long."
 	case input.TimeLimit < 1 || input.TimeLimit > maxTimeLimit:
 		message = "The time limit must be between 1 minute and 7 days."
-	case !slices.Contains([]string{model.NotifyNever, model.NotifyFailure, model.NotifyAlways}, input.Notify):
-		message = "Notify must be never, failure or always."
-	case input.Notify != model.NotifyNever && len(input.Channels) == 0:
-		message = "Choose where to send notifications."
-	case slices.ContainsFunc(input.Channels, func(name string) bool {
-		// A channel that the administrator removed since then must not block other changes.
-		return !h.offers(user, name) && !slices.Contains(known, name)
-	}):
-		message = "The notification channel is not known."
+	default:
+		message = h.notifier.Check(user.Email, input.Notify, input.Channels, schedule.Channels)
 	}
 	if message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)

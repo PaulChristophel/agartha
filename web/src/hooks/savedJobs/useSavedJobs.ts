@@ -8,6 +8,7 @@ import type { Answers, SurveyQuestion } from 'src/sections/survey/survey.ts';
 
 import type { Sharing } from '../teams/useTeams.ts';
 import type { PlaybookJob } from '../runs/useRuns.ts';
+import type { Notifications } from '../schedules/useSchedules.ts';
 
 /** A condition of a step: the result of an earlier one, counted from 0. */
 export interface StepAfter {
@@ -40,7 +41,8 @@ export interface RolloutStep {
   time_limit: number;
 }
 
-export interface SavedJobInput extends Sharing {
+/** The notifications are for runs that someone starts by hand or with an API token. */
+export interface SavedJobInput extends Sharing, Partial<Notifications> {
   name: string;
   description: string;
   /** Empty if the job runs a playbook. */
@@ -63,6 +65,13 @@ export interface SavedJob extends SavedJobInput {
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * Whether the server has to start a job, because it follows the job afterwards. Salt gets other
+ * commands right away.
+ */
+export const startsOnServer = ({ playbook, steps, notify = 'never' }: SavedJob) =>
+  Boolean(playbook) || Boolean(steps?.length) || notify !== 'never';
 
 const URL = '/api/v1/saved_jobs';
 

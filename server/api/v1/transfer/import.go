@@ -13,6 +13,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"gorm.io/gorm"
@@ -47,6 +48,7 @@ type importer struct {
 	ctx      context.Context
 	tx       *gorm.DB
 	user     model.AuthUser
+	notifier *notify.Notifier
 	update   bool
 	items    []Item
 	problems []string
@@ -56,9 +58,9 @@ type importer struct {
 	versions map[uint]map[int]int
 }
 
-func newImporter(ctx context.Context, tx *gorm.DB, user model.AuthUser, update bool) *importer {
+func newImporter(ctx context.Context, tx *gorm.DB, user model.AuthUser, notifier *notify.Notifier, update bool) *importer {
 	return &importer{
-		ctx: ctx, tx: tx.WithContext(ctx), user: user, update: update, items: []Item{}, problems: []string{},
+		ctx: ctx, tx: tx.WithContext(ctx), user: user, notifier: notifier, update: update, items: []Item{}, problems: []string{},
 		inventories: map[string]uint{}, playbooks: map[string]uint{}, jobs: map[string]uint{}, versions: map[uint]map[int]int{},
 	}
 }
@@ -318,6 +320,9 @@ func (i *importer) storeJob(item Job) (uint, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	if err := i.checkChannels(input, stored); err != nil {
+		return 0, "", err
+	}
 	next := stored
 	// The file doesn't tell with whom the job is shared, so that stays as it is.
 	input.Shared = stored.Shared
@@ -334,13 +339,29 @@ func (i *importer) storeJob(item Job) (uint, string, error) {
 	}
 	action := i.action(same(before, item))
 	if action == updated {
-		err = i.tx.Select("Description", "Job", "Playbook", "Steps", "Survey", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
 
+// checkChannels refuses channels that this installation doesn't have.
+func (i *importer) checkChannels(input savedJobs.Input, stored model.JobTemplate) error {
+	for _, name := range input.Channels {
+		if !slices.Contains(stored.Channels, name) && !i.notifier.Offers(i.user.Email, name) {
+			return problemf("There is no notification channel called %s here. Add it to the configuration, or take it out of the file.", name)
+		}
+	}
+	if message := i.notifier.Check(i.user.Email, input.Notify, input.Channels, input.Channels); message != "" {
+		return problem(message)
+	}
+	return nil
+}
+
 // complete fills in what someone who writes a file by hand may leave out.
 func (j *Job) complete() {
+	if j.Notify == model.NotifyNever {
+		j.Notify, j.Channels = "", nil
+	}
 	if j.Command != nil {
 		command := *j.Command
 		command.Client = cmp.Or(command.Client, "local")
@@ -366,7 +387,9 @@ func (j *Job) complete() {
 
 // input replaces the names in a job with IDs.
 func (i *importer) input(item Job) (savedJobs.Input, error) {
-	input := savedJobs.Input{Name: item.Name, Description: item.Description}
+	input := savedJobs.Input{
+		Name: item.Name, Description: item.Description, Notify: cmp.Or(item.Notify, model.NotifyNever), Channels: item.Channels,
+	}
 	kinds := 0
 	for _, set := range []bool{item.Command != nil, item.Playbook != nil, len(item.Steps) > 0} {
 		if set {

@@ -334,14 +334,14 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.AddRoutes(saltOperational)
 	dashboard.SetOptions(saltDBTables)
 	dashboard.AddRoutes(grpV1, db.DB)
-	savedJobs.AddRoutes(saltOperational, db.DB)
+	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
+	savedJobs.AddRoutes(saltOperational, db.DB, notifier)
 	savedFilters.AddRoutes(saltOperational, db.DB)
 	follower := &gitsource.Follower{
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
-	transfer.AddRoutes(saltOperational, db.DB)
-	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
+	transfer.AddRoutes(saltOperational, db.DB, notifier)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
 	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())

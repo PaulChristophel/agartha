@@ -2,7 +2,7 @@ package model
 
 import "time"
 
-// When a schedule tells about its runs.
+// When a schedule or a saved job tells about its runs.
 const (
 	NotifyNever   = "never"
 	NotifyFailure = "failure"

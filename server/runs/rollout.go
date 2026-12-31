@@ -263,7 +263,7 @@ func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job mod
 		limit += time.Duration(step.Wait+step.TimeLimit) * time.Minute
 	}
 	run := model.JobRun{
-		UserID: user.ID, SavedJobID: &job.ID, Name: job.Name, State: model.RunRunning, Steps: steps,
+		UserID: user.ID, SavedJobID: &job.ID, NotifiesJob: true, Name: job.Name, State: model.RunRunning, Steps: steps,
 		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: time.Now().Add(limit),
 	}
 	if err := s.create(ctx, &run, request); err != nil {
@@ -424,9 +424,7 @@ func (s *Service) advance(ctx context.Context) error {
 		s.finish(item.run, item.what.state, item.what.message)
 	}
 	for _, run := range asking {
-		if run.ScheduleID != nil {
-			s.pending.Go(func() { s.tell(run) })
-		}
+		s.pending.Go(func() { s.tell(run) })
 	}
 	for _, run := range started {
 		s.pending.Go(func() { s.runStep(run) })

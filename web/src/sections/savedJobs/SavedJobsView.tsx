@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -22,15 +22,16 @@ import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSchedules } from 'src/hooks/schedules/useSchedules.ts';
 import { startRun, useWaitingRuns, useSavedJobRuns } from 'src/hooks/runs/useRuns.ts';
 import {
-  useSavedJobs,
-  type SavedJob,
-  useDeleteSavedJob,
-} from 'src/hooks/savedJobs/useSavedJobs.ts';
-import {
   type Inventory,
   useInventories,
   withInventoryName,
 } from 'src/hooks/inventories/useInventories.ts';
+import {
+  useSavedJobs,
+  type SavedJob,
+  startsOnServer,
+  useDeleteSavedJob,
+} from 'src/hooks/savedJobs/useSavedJobs.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -95,7 +96,7 @@ const JobHistory: React.FC<{ job: SavedJob; onClose: () => void }> = ({ job, onC
       history={history}
       onClose={onClose}
       note={
-        job.playbook || isRollout(job)
+        startsOnServer(job)
           ? undefined
           : 'These are the runs by schedules, webhooks and API tokens. Those that people start are on the Jobs page.'
       }
@@ -123,7 +124,9 @@ const SavedJobsView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<SavedJob | 'new' | null>(null);
   const [rollout, setRollout] = useState<{ job?: SavedJob; copy?: boolean } | null>(null);
-  const [history, setHistory] = useState<SavedJob | null>(null);
+  // Links in notifications name a job whose runs to show.
+  const [params, setParams] = useSearchParams();
+  const history = jobs.find(({ id }) => String(id) === params.get('runs'));
   const [running, setRunning] = useState<SavedJob | null>(null);
   const [copying, setCopying] = useState<SavedJob | null>(null);
   const [scheduling, setScheduling] = useState<SavedJob | null>(null);
@@ -220,7 +223,7 @@ const SavedJobsView: React.FC = () => {
                     <Button size="small" onClick={() => setRunning(job)}>
                       Run
                     </Button>
-                    <Button size="small" onClick={() => setHistory(job)}>
+                    <Button size="small" onClick={() => setParams({ runs: String(job.id) })}>
                       Runs
                     </Button>
                     {!isRollout(job) && (
@@ -287,7 +290,7 @@ const SavedJobsView: React.FC = () => {
         />
       )}
       {rollout && <RolloutDialog {...rollout} onClose={() => setRollout(null)} />}
-      {history && <JobHistory job={history} onClose={() => setHistory(null)} />}
+      {history && <JobHistory job={history} onClose={() => setParams({})} />}
       {copying && <SaveJobDialog copy job={copying} onClose={() => setCopying(null)} />}
       {scheduling && <ScheduleDialog jobId={scheduling.id} onClose={() => setScheduling(null)} />}
       {running && (
