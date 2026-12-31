@@ -34,7 +34,8 @@ import (
 //	@Param			load_full_ret	query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
 //	@Security		Bearer
 func GetSaltReturnID(c *gin.Context) {
-	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
+	scope := saltaccess.From(c)
+	db := scope.JobReturns(db.DB, table)
 	log := logger.GetLogger()
 	var saltReturn model.SaltReturn
 
@@ -87,6 +88,7 @@ func GetSaltReturnID(c *gin.Context) {
 	}
 
 	log.Debug("Returning salt return by JID and ID", zap.String("jid", jid), zap.String("id", id))
+	saltReturn.PillarHidden = scope.HidesReturn(saltReturn.Fun, saltReturn.ID)
 	// Else return saltReturn
 	c.JSON(http.StatusOK, saltReturn)
 }

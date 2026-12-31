@@ -6,7 +6,9 @@ import { queryKeys } from 'src/api/queryKeys.ts';
 interface MinionData {
   alter_time: string;
   grains: Record<string, unknown>;
-  pillar: Record<string, unknown>;
+  pillar: Record<string, unknown> | null;
+  /** Whether Salt doesn't let the user read the pillar. */
+  pillar_hidden?: boolean;
   minion_id: string;
   id: string;
 }
@@ -27,6 +29,7 @@ const useMinionID = (id: string) => {
     alterTime: data?.alter_time ?? '',
     grains: data?.grains ?? {},
     pillar: data?.pillar ?? {},
+    pillarHidden: data?.pillar_hidden ?? false,
     id,
     minionID: data?.minion_id ?? '',
     isLoading,

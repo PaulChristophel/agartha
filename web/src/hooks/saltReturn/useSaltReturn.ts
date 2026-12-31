@@ -11,6 +11,8 @@ interface ReturnData {
   jid: string;
   return: Record<string, unknown>;
   success: boolean;
+  /** Whether the return holds pillar that Salt doesn't let the user read. */
+  pillar_hidden?: boolean;
 }
 
 const useSaltReturn = (jid: string, id: string, loadReturn: boolean, loadFullRet: boolean) => {
@@ -34,6 +36,7 @@ const useSaltReturn = (jid: string, id: string, loadReturn: boolean, loadFullRet
     returnJid: data?.jid ?? '',
     returnData: data?.return ?? {},
     success: data?.success ?? false,
+    pillarHidden: data?.pillar_hidden ?? false,
     isLoading,
     error: error as Error | null,
   };

@@ -54,5 +54,6 @@ func GetJID(c *gin.Context) {
 	log.Debug("Successfully retrieved jid", zap.String("jid", id))
 	// Return the jid with the Id
 	scope.HideMinions(jids.Load.Data)
+	scope.HidePillar(jids.Load.Data)
 	c.JSON(http.StatusOK, jids)
 }

@@ -37,6 +37,7 @@ import {
 import { isApiError } from 'src/api/client.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
+import PillarHidden from 'src/components/PillarHidden.tsx';
 
 import JobActions from './JobActions.tsx';
 import { pendingMinions } from './pastJob.ts';
@@ -314,7 +315,12 @@ export default function JobDetailsPanel({
                     </TableCell>
                     <TableCell>{row ? timestamp(row.alter_time) : '–'}</TableCell>
                     <TableCell>
-                      {row && (
+                      {row?.pillar_hidden && (
+                        <PillarHidden>
+                          This return contains pillar that Salt doesn’t let you read.
+                        </PillarHidden>
+                      )}
+                      {row && !row.pillar_hidden && (
                         <>
                           <Payload label="Return">
                             <MinionOutput

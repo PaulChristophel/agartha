@@ -16,6 +16,7 @@ interface RowProps {
     minion_id?: string;
     grains?: Record<string, unknown> | null;
     pillar?: Record<string, unknown> | null;
+    pillar_hidden?: boolean;
     alter_time: string;
   };
   selected: boolean;
@@ -65,7 +66,9 @@ const Row: React.FC<RowProps> = ({ row, selected, onSelect, onDeselect }) => {
         <TableCell key={key}>{formatCell(value)}</TableCell>
       ))}
       {pillarEntries.map(([key, value]) => (
-        <TableCell key={key}>{formatCell(value)}</TableCell>
+        <TableCell key={key} sx={row.pillar_hidden ? { color: 'text.disabled' } : undefined}>
+          {row.pillar_hidden ? 'Hidden' : formatCell(value)}
+        </TableCell>
       ))}
       <TableCell>{formatTime(row.alter_time)}</TableCell>
       {/* <TableCell sx={{ width: '50px' }}>

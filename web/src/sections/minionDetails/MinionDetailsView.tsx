@@ -25,8 +25,10 @@ import useCachePaginated from 'src/hooks/saltCache/useCachePaginated.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
-import { apiClient as axios } from 'src/api/client.ts';
+import { useSaltAccess } from 'src/api/saltAccess.ts';
+import { isApiError, apiClient as axios } from 'src/api/client.ts';
 
+import PillarHidden from 'src/components/PillarHidden.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import CodeView from './CodeView.tsx';
@@ -72,9 +74,14 @@ const MinionDetails: React.FC<{ minionID: string }> = ({ minionID }) => {
   const newCache = useCachePaginated({ key: minionID }, 1, MAX_CACHES);
   const pillarEnvs = useCachePaginated({ bank: 'pillar', key: `${minionID}:*` }, 1, MAX_CACHES);
   const cacheError = migrated.error ?? oldBank.error ?? newCache.error ?? pillarEnvs.error;
+  const access = useSaltAccess();
+  // The cache holds pillar too, so the server only opens it to users who can read all pillar.
+  const cacheHidden =
+    access?.all_pillar === false && isApiError(cacheError) && cacheError.status === 403;
   const {
     grains,
     pillar,
+    pillarHidden,
     isLoading: isLoadingMinionData,
     error: minionError,
   } = useSaltMinionID(minionID);
@@ -180,6 +187,9 @@ const MinionDetails: React.FC<{ minionID: string }> = ({ minionID }) => {
 
   const renderTabContent = (tab: MinionTab) => {
     const { key } = tab;
+    if (key === 'pillar' && pillarHidden) {
+      return <PillarHidden>Salt doesn’t let you read the pillar of this minion.</PillarHidden>;
+    }
     if (key === 'grains' || key === 'pillar') {
       return <DataViewer data={minionData[key]} />;
     }
@@ -271,7 +281,13 @@ const MinionDetails: React.FC<{ minionID: string }> = ({ minionID }) => {
           {outcome.text}
         </Alert>
       )}
-      {cacheError && (
+      {cacheHidden && (
+        <PillarHidden>
+          Tabs with other cached data are missing, because only users who can read the pillar of all
+          minions can see them.
+        </PillarHidden>
+      )}
+      {cacheError && !cacheHidden && (
         <Alert severity="error" sx={{ mb: 2 }}>
           Some tabs may be missing, because the cached data didn’t load: {errorMessage(cacheError)}
         </Alert>

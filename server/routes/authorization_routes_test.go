@@ -221,6 +221,45 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 	}
 }
 
+// TestRestrictPillarOnRoutes checks the routes that can show any pillar, with the setting off and on.
+func TestRestrictPillarOnRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	_, err := logger.InitLogger(gin.TestMode)
+	require.NoError(t, err)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { require.NoError(t, config.InitConfig()) })
+
+	reads := []string{
+		"/api/v1/salt_cache/uuid/invalid",
+		"/api/v2/salt_cache/cache-key/",
+		"/api/v1/salt_event/invalid",
+	}
+	for permissions, allowed := range map[string]bool{
+		`["test.ping"]`:                       false,
+		`["test.ping",{"web*":["pillar.*"]}]`: false,
+		`["pillar.*"]`:                        true,
+		`["@runner"]`:                         true,
+	} {
+		for _, setting := range []string{"false", "true"} {
+			t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", setting)
+			require.NoError(t, config.InitConfig())
+			for _, path := range reads {
+				response := serveAuthorizedRoute(t, "", authorizationRouteCase{method: http.MethodGet, path: path}, permissions, false)
+				if allowed || setting == "false" {
+					require.Equal(t, http.StatusBadRequest, response.Code, "%s with %s, %s", path, permissions, setting)
+				} else {
+					require.Equal(t, http.StatusForbidden, response.Code, "%s with %s", path, permissions)
+					require.Contains(t, response.Body.String(), "pillar")
+				}
+			}
+			// Deleting shows nothing.
+			response := serveAuthorizedRoute(t, "", authorizationRouteCase{method: http.MethodDelete, path: "/api/v2/salt_cache/cache-key/"}, `["test.ping"]`, false)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+		}
+	}
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "false")
+}
+
 func serveAuthorizedRoute(
 	t *testing.T,
 	upstreamURL string,

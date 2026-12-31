@@ -173,7 +173,7 @@ func APITokenName(c *gin.Context) (string, bool) {
 }
 
 // ReadsPillar tells whether the request may read the pillar of the minions that the user can see.
-// Only API tokens may be kept from it.
+// Only API tokens may be kept from it. Which pillar that is depends on saltaccess.Scope.
 func ReadsPillar(c *gin.Context) bool { return !c.GetBool(noPillarKey) }
 
 // RequirePillar refuses API tokens that can't read pillar.

@@ -25,7 +25,7 @@ import (
 // GetSaltMinion func retrieves a paginated list of saltMinion items filtered by minionID and key
 //
 //	@Summary		Retrieve a list of salt_minion items (paginated).
-//	@Description	Retrieve a list of salt_minion items filtered by minionID and key with pagination support.
+//	@Description	Retrieve a list of salt_minion items filtered by minionID and key with pagination support. With salt.restrict_pillar, pillar that the user can't read counts as missing for filters and sorting, and its minions have pillar_hidden if the request asks for pillar.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -151,7 +151,8 @@ func GetSaltMinion(c *gin.Context) {
 	}
 
 	// Create a base query with selected fields
-	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{}).Scopes(saltaccess.From(c).Minions("minion_id"))
+	scope := saltaccess.From(c)
+	baseQuery := scope.MinionData(db).Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{})
 
 	// Apply filters based on provided minionID and key
 	if minionID != "" {
@@ -254,6 +255,11 @@ func GetSaltMinion(c *gin.Context) {
 		log.Error("Failed to retrieve minions", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve minions.")
 		return
+	}
+	if boolPillarValue || jsonpathPillar != "" {
+		for i := range saltMinions {
+			saltMinions[i].PillarHidden = !scope.SeesPillarOf(saltMinions[i].MinionID)
+		}
 	}
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltMinions)))
 

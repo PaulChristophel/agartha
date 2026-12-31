@@ -20,6 +20,8 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { isApiError } from 'src/api/client.ts';
 
+import PillarHidden from 'src/components/PillarHidden.tsx';
+
 import MinionField from './MinionField.tsx';
 import DifferenceTable from './DifferenceTable.tsx';
 import { statesOf } from '../conformityDetails/states.ts';
@@ -57,6 +59,15 @@ const Data: React.FC<{ kind: 'grains' | 'pillar'; minions: Minions }> = ({ kind,
       <Problems
         of={[failure(minions[0], left.error, missing), failure(minions[1], right.error, missing)]}
       />
+    );
+  }
+  const hidden = minions.filter((_, index) => [left, right][index].pillarHidden);
+  if (kind === 'pillar' && hidden.length > 0) {
+    return (
+      <PillarHidden>
+        The pillar can’t be compared, because Salt doesn’t let you read that of{' '}
+        {hidden.join(' and ')}.
+      </PillarHidden>
     );
   }
   return (

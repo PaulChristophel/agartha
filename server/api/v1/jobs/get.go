@@ -71,11 +71,13 @@ func (h handler) getJob(c *gin.Context) {
 	if loadOutput, err := strconv.ParseBool(c.Query("load_output")); err != nil || loadOutput {
 		columns = append(columns, "return", "full_ret")
 	}
-	if err := database.Table(h.tables.SaltReturns).Scopes(scope.Returns("id")).Select(columns).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
+	if err := scope.JobReturns(database, h.tables.SaltReturns).Select(columns).Where("jid = ?", job.JID).Order("id ASC").Find(&returns).Error; err != nil {
 		h.fail(c, err)
 		return
 	}
+	scope.MarkHidden(returns)
 	scope.HideMinions(job.Load.Data)
+	scope.HidePillar(job.Load.Data)
 	targets, known := resolvedTargets(job.Load)
 	if !known {
 		var err error

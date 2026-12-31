@@ -47,7 +47,7 @@ export function toCSV(rows: Minion[]): string {
       row.minion_id,
       row.alter_time,
       ...grains.map((key) => row.grains?.[key]),
-      ...pillar.map((key) => row.pillar?.[key]),
+      ...pillar.map((key) => (row.pillar_hidden ? '(hidden)' : row.pillar?.[key])),
     ]),
   ]);
 }

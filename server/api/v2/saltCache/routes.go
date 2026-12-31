@@ -15,7 +15,8 @@ func AddRoutes(rg *gin.RouterGroup) {
 	grp := rg.Group("/salt_cache", saltaccess.RequireFull)
 
 	grp.DELETE("/:key/*bank", delete.DeleteSaltCacheBankKey)
-	grp.GET("/:key/*bank", get.GetSaltCacheBankKey)
+	// The cache holds the pillar of all minions.
+	grp.GET("/:key/*bank", saltaccess.RequireAllPillar, get.GetSaltCacheBankKey)
 }
 
 func SetOptions(saltTables config.SaltDBTables) {

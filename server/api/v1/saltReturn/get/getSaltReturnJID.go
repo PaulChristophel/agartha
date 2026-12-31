@@ -16,7 +16,7 @@ import (
 // GetSaltReturnJID func get SaltReturns for a specific jid
 //
 //	@Summary		Get all SaltReturns for a specific jid.
-//	@Description	Get all SaltReturns for a specific jid.
+//	@Description	Get all SaltReturns for a specific jid. With salt.restrict_pillar, the returns of functions that show pillar are null and have pillar_hidden, if the user can't read that pillar.
 //	@Tags			SaltReturn
 //	@Accept			json
 //	@Produce		json
@@ -31,7 +31,8 @@ import (
 //	@Param			load_full_ret	query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
 //	@Security		Bearer
 func GetSaltReturnJID(c *gin.Context) {
-	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
+	scope := saltaccess.From(c)
+	db := scope.JobReturns(db.DB, table)
 	log := logger.GetLogger()
 	var saltReturns []model.SaltReturn
 
@@ -80,6 +81,7 @@ func GetSaltReturnJID(c *gin.Context) {
 	}
 
 	log.Debug("Returning salt returns by JID", zap.Int("count", len(saltReturns)))
+	scope.MarkHidden(saltReturns)
 	// Else return saltReturns
 	c.JSON(http.StatusOK, saltReturns)
 }

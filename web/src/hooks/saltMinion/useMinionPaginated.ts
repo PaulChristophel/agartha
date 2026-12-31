@@ -9,6 +9,8 @@ export interface Minion {
   /** Only the values that the request asks for. */
   grains?: Record<string, unknown> | null;
   pillar?: Record<string, unknown> | null;
+  /** Whether Salt doesn't let the user read the pillar. Its values are null then. */
+  pillar_hidden?: boolean;
   id: string;
   minion_id: string;
 }

@@ -10,10 +10,11 @@ import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
 import DetailsPage from 'src/components/DetailsPage.tsx';
+import PillarHidden from 'src/components/PillarHidden.tsx';
 
 export default function ReturnDetailsPage() {
   const { jid = '', id = '' } = useParams();
-  const { alterTime, fun, fullRet, success, isLoading, error } = useSaltReturn(
+  const { alterTime, fun, fullRet, success, pillarHidden, isLoading, error } = useSaltReturn(
     jid,
     id,
     false,
@@ -50,7 +51,11 @@ export default function ReturnDetailsPage() {
         ['Returned', formatTime(alterTime)],
       ]}
     >
-      <SaltOutput name={`${id}-${jid}`} output={formatPayload(fullRet)} data={fullRet} />
+      {pillarHidden ? (
+        <PillarHidden>This return contains pillar that Salt doesn’t let you read.</PillarHidden>
+      ) : (
+        <SaltOutput name={`${id}-${jid}`} output={formatPayload(fullRet)} data={fullRet} />
+      )}
     </DetailsPage>
   );
 }

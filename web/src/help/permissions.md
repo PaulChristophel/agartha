@@ -12,6 +12,19 @@ You see the minions that Salt lets you run something on, along with their jobs a
 
 [Events](/events) are only for people who can see all minions and jobs.
 
+## Why is pillar hidden?
+
+Pillar often holds secrets, so Agartha can be set up to show it only where Salt lets you read it yourself. You then need Salt's permission for a function such as `pillar.items` or `pillar.get` on that minion. `test.ping` isn't enough.
+
+Without it:
+
+- the **Pillar** tab of the minion and comparisons say that the pillar is hidden,
+- [Minions](/minions) shows **Hidden** in pillar columns, and filters treat the pillar as missing,
+- the results of `pillar.items` and similar commands are hidden, though you still see whether they succeeded,
+- [Events](/events) and the tabs with other cached data of a minion are only there if you can read the pillar of all minions.
+
+If you need it, [ask for access](#ask-for-access), then sign out and in again.
+
 ## Why can't I run this?
 
 [Preferences](/preferences) lists what Salt lets you run, under **What I can run**.

@@ -76,3 +76,5 @@ jobs:
         run: |
           go test -tags=integration ./server/db -run '^TestSQLMigrationsSaltCacheCompatibility$' -count=1
           go test -tags=integration ./server/model/salt -run '^TestSucceeded$' -count=1
+          go test -tags=integration ./server/saltaccess -run '^TestHiddenPillar$' -count=1
+          go test -tags=integration ./server/api/v1/saltMinion/get -run '^TestRestrictedPillar$' -count=1

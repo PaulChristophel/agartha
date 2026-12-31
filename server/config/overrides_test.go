@@ -133,3 +133,19 @@ func TestMirrorAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestPillarIsNotRestrictedByDefault(t *testing.T) {
+	withFile(t, "salt:\n  url: https://salt.example.org\n")
+	require.NoError(t, InitConfig())
+	require.False(t, Current().Salt.RestrictPillar)
+	// What users may read is up to the operators.
+	require.False(t, IsEditable("salt.restrict_pillar"))
+
+	withFile(t, "salt:\n  restrict_pillar: true\n")
+	require.NoError(t, InitConfig())
+	require.True(t, Current().Salt.RestrictPillar)
+
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "false")
+	require.NoError(t, InitConfig())
+	require.False(t, Current().Salt.RestrictPillar)
+}
