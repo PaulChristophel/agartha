@@ -147,16 +147,6 @@ func proxy(c *gin.Context, target, repl string, modifyResponse func(*http.Respon
 		if !strings.Contains(pr.Out.URL.Path, "/login") {
 			pr.Out.Header.Del("Authorization")
 		}
-
-		if gin.Mode() == gin.DebugMode && pr.Out.Body != nil {
-			body, err := io.ReadAll(pr.Out.Body)
-			if err == nil {
-				logger.GetLogger().Sugar().Debugf("Forwarded Request Body: %s", string(body))
-				pr.Out.Body = io.NopCloser(bytes.NewBuffer(body))
-			} else {
-				logger.GetLogger().Sugar().Debugf("Error reading request body: %s", err)
-			}
-		}
 	}
 
 	// Salt answers when the job finishes, which can take longer than the server's write timeout.
