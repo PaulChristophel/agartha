@@ -35,6 +35,7 @@ export const newStep = (key: number): StepDraft => ({
   tgtType: 'glob',
   after: null,
   any: false,
+  approval_by_other: false,
   wait: '0',
   time_limit: '60',
   approval_timeout: '',
@@ -49,6 +50,7 @@ export const draftSteps = (steps: RolloutStep[]): StepDraft[] =>
     // The keys start as the numbers of the steps.
     after: step.after?.map(({ step: earlier, when }) => ({ key: earlier, when })) ?? null,
     any: step.any ?? false,
+    approval_by_other: step.approval_by_other ?? false,
     wait: String(step.wait),
     time_limit: String(step.time_limit),
     approval_timeout: step.approval_timeout ? String(step.approval_timeout) : '',
@@ -105,6 +107,7 @@ export const savedSteps = (drafts: StepDraft[]): RolloutStep[] =>
       any: Boolean(step.any) && index > 0 && (step.after?.length ?? 0) > 1,
       wait: first ? 0 : Number(wait),
       approval: !first && Boolean(step.approval),
+      approval_by_other: !first && Boolean(step.approval) && Boolean(step.approval_by_other),
       approval_timeout:
         !first && step.approval && approval_timeout !== '' ? Number(approval_timeout) : 0,
       time_limit: Number(time_limit),

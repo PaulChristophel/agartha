@@ -26,7 +26,7 @@ Press **Save job** on the Run page, or **Save as job…** on a playbook. [Saved 
 
 - ask questions when it starts, like a survey in Tower. Choose **Ask for values when it runs…** when you edit it.
 - be shared with everyone, or with a team that may use it or also change it.
-- be one step of a **rollout**, which runs several jobs in order and stops when one fails.
+- be one step of a **rollout**, which runs several jobs in order and stops when one fails. A step can wait for an approval, also from **someone other than whoever started the rollout**. For schedules and webhooks, that is the owner of the schedule. Whoever may edit the rollout can turn this off for later runs.
 
 ## Run it on a schedule
 
@@ -38,7 +38,7 @@ Scheduled jobs run with your permissions. That's why you can only schedule jobs 
 
 The **Dashboard**, the first page after you sign in, shows what needs you:
 
-- **Waiting for you**: rollout steps that wait for your approval, and when they fail without it.
+- **Waiting for you**: rollout steps that wait for your approval, and when they fail without it. Steps that need someone else’s approval show for the others, not for whoever started the rollout.
 - **Open problems**: minions that don't conform or returned nothing for some days, keys that wait to be accepted, and functions that fail far more often than usual.
 - **Recent failures**: your runs that failed in the last day, and the failed Salt returns then.
 - **Coming up**: the next scheduled runs.

@@ -70,7 +70,8 @@ type Run struct {
 	Trigger map[string]string `json:"trigger"`
 	// StartedBy is the user whose rights the run has.
 	StartedBy string `json:"started_by"`
-	// Manageable tells whether the caller may approve the steps of a rollout and stop it.
+	// Manageable tells whether the caller may stop a rollout and approve its steps, except for those
+	// that aren't approvable.
 	Manageable bool       `json:"manageable"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
@@ -85,7 +86,10 @@ type Step struct {
 	Due *time.Time `json:"due"`
 	// AskedAt is since when the step waits for an approval.
 	AskedAt *time.Time `json:"asked_at"`
-	Run     *Run       `json:"run"`
+	// Approvable tells whether the caller may approve the step once it waits for that. Whoever started
+	// the rollout may not if the step needs someone else.
+	Approvable bool `json:"approvable"`
+	Run        *Run `json:"run"`
 }
 
 // Input is what to run: a saved job with the answers to its survey, or a playbook with its options.
@@ -153,7 +157,7 @@ func (h handler) list(c *gin.Context) {
 	if !ok {
 		return
 	}
-	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC").Limit(maxListed)
+	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC")
 	if jobs := middleware.TokenJobs(c); len(jobs) > 0 {
 		query = middleware.RunsOf(query, jobs)
 	}
@@ -193,6 +197,8 @@ func (h handler) list(c *gin.Context) {
 	waiting := c.Query("waiting") == "true"
 	if waiting {
 		query = query.Where("state = ? AND waiting_since IS NOT NULL", model.RunRunning)
+	} else {
+		query = query.Limit(maxListed)
 	}
 	switch {
 	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting):
@@ -219,6 +225,11 @@ func (h handler) list(c *gin.Context) {
 			fail(c, "list", err)
 			return
 		}
+		// Only the steps tell who can approve them, so the limit comes after that.
+		listed = slices.DeleteFunc(listed, func(run Run) bool {
+			return !slices.ContainsFunc(run.Steps, func(step Step) bool { return step.State == runs.StepApproval && step.Approvable })
+		})
+		listed = listed[:min(len(listed), maxListed)]
 	}
 	c.JSON(http.StatusOK, listed)
 }
@@ -278,12 +289,22 @@ func (h handler) show(c *gin.Context, user model.AuthUser, stored []model.JobRun
 	shown := make([]Run, len(stored))
 	for i, run := range stored {
 		shown[i] = ToRun(run)
-		shown[i].Manageable = user.IsSuperuser || run.UserID == user.ID || (run.SavedJobID != nil && slices.Contains(held, *run.SavedJobID))
+		if user.IsSuperuser || run.UserID == user.ID || (run.SavedJobID != nil && slices.Contains(held, *run.SavedJobID)) {
+			shown[i].manage(run, user)
+		}
 		if run.UserID != user.ID {
 			shown[i].hideMinions(saltaccess.From(c))
 		}
 	}
 	return shown, nil
+}
+
+// manage lets the user stop the run and approve those of its steps that don't need someone else.
+func (r *Run) manage(run model.JobRun, user model.AuthUser) {
+	r.Manageable = true
+	for i := range r.Steps {
+		r.Steps[i].Approvable = run.Steps[i].Approval && runs.MayApprove(run, i, user.ID)
+	}
 }
 
 // hideMinions leaves out the minions whose jobs the user can't read.
@@ -412,7 +433,7 @@ func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) error {
 // stopRollout ends a rollout before its next step.
 //
 //	@Summary		Stop a rollout.
-//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. Whoever may approve its steps can do that.
+//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers, even if a step needs the approval of someone else.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
@@ -439,7 +460,7 @@ func (h handler) stopRollout(c *gin.Context) {
 // approve lets a rollout go on.
 //
 //	@Summary		Approve a step of a rollout.
-//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers. The step runs with the rights of whoever started the rollout.
+//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers. If the step has approval_by_other, whoever started the rollout gets 403, whatever else they are. The owner of the schedule counts as that for scheduled rollouts and webhooks, and the owner of the token for API tokens. The step runs with the rights of whoever started the rollout.
 //	@Tags			Runs
 //	@Accept			json
 //	@Param			id			path	int			true	"Run ID"
@@ -464,10 +485,12 @@ func (h handler) approve(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s, step %d", run.Name, input.Step+1)
-	err := h.service.Approve(c.Request.Context(), run.ID, input.Step, user.Username)
+	err := h.service.Approve(c.Request.Context(), run.ID, input.Step, user)
 	switch {
 	case errors.Is(err, runs.ErrNotWaiting):
 		httputil.NewError(c, http.StatusConflict, sentence(err))
+	case errors.Is(err, runs.ErrOwnRollout):
+		httputil.NewError(c, http.StatusForbidden, sentence(err))
 	case err != nil:
 		fail(c, "approve", err)
 	default:
@@ -654,7 +677,7 @@ func (h handler) create(c *gin.Context) {
 	}
 	run.User = user
 	shown := ToRun(run)
-	shown.Manageable = true
+	shown.manage(run, user)
 	c.JSON(http.StatusAccepted, shown)
 }
 
@@ -673,7 +696,7 @@ func (h handler) repeated(c *gin.Context, user model.AuthUser, request runs.Requ
 	default:
 		audit.From(c).Describe("%s, repeated request for run %d", run.Name, run.ID)
 		shown := ToRun(run)
-		shown.Manageable = true
+		shown.manage(run, user)
 		c.JSON(http.StatusOK, shown)
 	}
 	return true
@@ -707,7 +730,7 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 	}
 	run.User = user
 	shown := ToRun(run)
-	shown.Manageable = true
+	shown.manage(run, user)
 	c.JSON(http.StatusAccepted, shown)
 }
 

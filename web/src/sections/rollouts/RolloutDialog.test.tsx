@@ -3,17 +3,22 @@ import { it, vi, expect, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import type { SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
+
 import RolloutDialog from './RolloutDialog.tsx';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
 
-const job = (id: number, name: string) => ({
+const job = (id: number, name: string): SavedJob => ({
   id,
   name,
   description: '',
   command: {
     client: 'local',
+    async: false,
+    batch: '',
+    timeout: '',
     tgt: 'web*',
     tgtType: 'glob',
     fun: 'test.ping',
@@ -21,10 +26,16 @@ const job = (id: number, name: string) => ({
     kwargs: {},
   },
   playbook: null,
-  steps: null,
+  steps: [],
   survey: [],
   shared: false,
   teams: [],
+  owner: 'ann',
+  editable: true,
+  manageable: true,
+  edited_by: '',
+  created_at: '',
+  updated_at: '',
 });
 
 beforeEach(() => {
@@ -68,5 +79,35 @@ it('builds a branch in the graph', async () => {
     { job_id: 1, after: null },
     { job_id: 1, after: [{ step: 0, when: 'always' }] },
     { job_id: 2, after: [{ step: 0, when: 'failure' }] },
+  ]);
+});
+
+it('asks for someone else’s approval, and warns if only superusers could give it', async () => {
+  const user = userEvent.setup();
+  const rollout = {
+    ...job(3, 'Safe update'),
+    steps: [
+      { job_id: 1, answers: {}, tgt: '', tgtType: 'glob', wait: 0, time_limit: 60 },
+      { job_id: 2, answers: {}, tgt: '', tgtType: 'glob', wait: 0, time_limit: 60, approval: true },
+    ],
+  };
+  mocks.put.mockResolvedValue({ data: {} });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RolloutDialog job={rollout} onClose={vi.fn()} />
+    </QueryClientProvider>
+  );
+  await user.click(await screen.findByRole('button', { name: /^Step 2: Roll back/ }));
+  const option = screen.getByRole('checkbox', { name: /^Someone other than whoever started/ });
+  expect(option).not.toBeChecked();
+  expect(screen.queryByText(/only other superusers can approve/)).not.toBeInTheDocument();
+  await user.click(option);
+  expect(screen.getByText(/only other superusers can approve/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+  const { steps } = mocks.put.mock.calls[0]?.[1] as { steps: object[] };
+  expect(steps).toMatchObject([
+    { approval: false, approval_by_other: false },
+    { approval: true, approval_by_other: true },
   ]);
 });
