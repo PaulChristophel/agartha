@@ -43,6 +43,7 @@ func TestGetTeam(t *testing.T) {
 					mock.ExpectQuery(`FROM "team_members"`).WillReturnRows(sqlmock.NewRows([]string{"team_id", "user_id", "admin"}).AddRow(5, 7, false))
 				}
 				mock.ExpectQuery(`FROM "team_groups"`).WillReturnRows(sqlmock.NewRows([]string{"team_id", "name"}))
+				mock.ExpectQuery(`FROM "team_salt_groups"`).WillReturnRows(sqlmock.NewRows([]string{"team_id", "name"}).AddRow(5, "agartha/web"))
 				mock.ExpectQuery(`FROM team_members`).WillReturnRows(sqlmock.NewRows([]string{"team_id", "username"}).AddRow(5, "alice"))
 			}
 			router := gin.New()
@@ -52,6 +53,7 @@ func TestGetTeam(t *testing.T) {
 			require.Equal(t, test.status, response.Code, response.Body.String())
 			if test.found {
 				require.Contains(t, response.Body.String(), `"name":"Web"`)
+				require.Contains(t, response.Body.String(), `"salt_groups":["agartha/web"]`)
 			}
 			require.NoError(t, mock.ExpectationsWereMet())
 		})

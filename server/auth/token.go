@@ -256,7 +256,13 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 			sugar.Errorf("Failed to create session map: %v", err)
 			return "", &signInError{http.StatusInternalServerError, "Failed to save session map.", ssoFailed}
 		}
-	} // No need to update if it exists; if you have fields to update, handle them here
+	} else if sessionMap.UserID != user.ID {
+		// Someone else signed in with the same browser.
+		if err := db.Model(&sessionMap).Update("user_id", user.ID).Error; err != nil {
+			sugar.Errorf("Failed to update session map: %v", err)
+			return "", &signInError{http.StatusInternalServerError, "Failed to save session map.", ssoFailed}
+		}
+	}
 
 	var settings model.UserSettings
 	result = db.Where("user_id = ?", user.ID).First(&settings)

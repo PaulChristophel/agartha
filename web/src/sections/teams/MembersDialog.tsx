@@ -23,6 +23,8 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import AccessWarning from './AccessWarning.tsx';
+
 /** Adds and removes the members of a team. */
 const MembersDialog: React.FC<{ team: Team; onClose: () => void }> = ({ team, onClose }) => {
   const { data: users = [], error: usersError } = useKnownUsers();
@@ -45,6 +47,7 @@ const MembersDialog: React.FC<{ team: Team; onClose: () => void }> = ({ team, on
             Admins can change the team and its members. People can be added once they signed in to
             Agartha.
           </Typography>
+          <AccessWarning team={team} />
           {team.members.length === 0 && <Typography>Nobody is in this team yet.</Typography>}
           {team.members.map((member) => (
             <Stack

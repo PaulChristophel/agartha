@@ -43,6 +43,8 @@ export interface TeamInput {
 
 export interface Team extends TeamInput {
   id: number;
+  /** Groups in Salt's external_auth whose permissions the members get. */
+  salt_groups: string[];
   members: TeamMember[];
   /** Whether the user is in the team. */
   member: boolean;
@@ -77,6 +79,12 @@ export const useKnownUsers = () =>
     queryFn: async ({ signal }) =>
       (await apiClient.get<KnownUser[]>(`${URL}/users`, { signal })).data,
   });
+
+/** Starts the names of the groups in Salt whose members Agartha chooses. */
+const AGARTHA_PREFIX = 'agartha/';
+
+/** Tells whether teams can get the permissions of a group in Salt, which is no LDAP group then. */
+export const isAgarthaGroup = (name: string) => name.startsWith(AGARTHA_PREFIX);
 
 export interface SaltGroup {
   name: string;
@@ -149,6 +157,12 @@ function useTeamChange<T>(change: (input: T) => Promise<unknown>) {
 export const useSaveTeam = () =>
   useTeamChange(({ id, input }: { id?: number; input: TeamInput }) =>
     id === undefined ? apiClient.post(URL, input) : apiClient.put(`${URL}/${id}`, input)
+  );
+
+/** Chooses what the members of a team may run in Salt. */
+export const useSetSaltGroups = () =>
+  useTeamChange(({ team, groups }: { team: number; groups: string[] }) =>
+    apiClient.put(`${URL}/${team}/salt_groups`, { salt_groups: groups })
   );
 
 export const useDeleteTeam = () => useTeamChange((id: number) => apiClient.delete(`${URL}/${id}`));

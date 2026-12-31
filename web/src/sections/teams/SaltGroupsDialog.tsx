@@ -13,7 +13,7 @@ import DialogContent from '@mui/material/DialogContent';
 import CircularProgress from '@mui/material/CircularProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { useTeams, useAddTeams, useSaltGroups } from 'src/hooks/teams/useTeams.ts';
+import { useTeams, useAddTeams, useSaltGroups, isAgarthaGroup } from 'src/hooks/teams/useTeams.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
@@ -27,7 +27,8 @@ const SaltGroupsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const add = useAddTeams();
   const [chosen, setChosen] = useState<string[]>([]);
   const known = new Set(teams.data?.flatMap((team) => team.groups.map(commonName)));
-  const missing = (groups.data ?? []).filter(({ name }) => !known.has(commonName(name)));
+  const directory = (groups.data ?? []).filter(({ name }) => !isAgarthaGroup(name));
+  const missing = directory.filter(({ name }) => !known.has(commonName(name)));
   // Those that have a team by now are no longer in the list.
   const wanted = chosen.filter((group) => missing.some(({ name }) => name === group));
   const error = groups.error ?? teams.error ?? add.error;
@@ -45,9 +46,9 @@ const SaltGroupsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           {!loaded && !error && <CircularProgress color="success" />}
           {loaded && missing.length === 0 && (
             <Typography>
-              {groups.data.length > 0
-                ? 'Every group in Salt has a team.'
-                : 'Salt’s external_auth has no groups.'}
+              {directory.length > 0
+                ? 'Every LDAP group in Salt has a team.'
+                : 'Salt’s external_auth has no LDAP groups.'}
             </Typography>
           )}
           {loaded &&

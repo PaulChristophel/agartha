@@ -38,6 +38,17 @@ type TeamGroup struct {
 
 func (TeamGroup) TableName() string { return "team_groups" }
 
+// TeamSaltGroup gives the members of a team what Salt's external_auth allows a group of Agartha. The
+// agartha module on the Salt master reads this table.
+type TeamSaltGroup struct {
+	TeamID uint `gorm:"primaryKey;autoIncrement:false"`
+	Team   Team `gorm:"foreignKey:TeamID;references:ID;constraint:OnDelete:CASCADE"`
+	// Name is the group as external_auth has it, without the % at the end.
+	Name string `gorm:"primaryKey;type:varchar(255)"`
+}
+
+func (TeamSaltGroup) TableName() string { return "team_salt_groups" }
+
 // DirectoryGroup is an LDAP group that a user was in at the last sign-in.
 type DirectoryGroup struct {
 	UserID uint     `gorm:"primaryKey;autoIncrement:false"`

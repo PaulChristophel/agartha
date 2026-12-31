@@ -21,6 +21,7 @@ const team = {
   name: 'Web team',
   description: '',
   groups: ['web-admins'],
+  salt_groups: [] as string[],
   members: [
     { ...member, directory: false },
     { ...member, user_id: 2, username: 'bob', admin: false, added: false, directory: true },
@@ -73,7 +74,15 @@ describe('teams', () => {
       if (url === '/api/v1/netapi/') {
         return {
           data: {
-            return: [{ 'ops%': ['.*'], megaman: ['test.ping'], 'Web-Admins%': [], 'db%': [] }],
+            return: [
+              {
+                'ops%': ['.*'],
+                'agartha/web%': [],
+                megaman: ['test.ping'],
+                'Web-Admins%': [],
+                'db%': [],
+              },
+            ],
           },
         };
       }
@@ -116,6 +125,38 @@ describe('teams', () => {
       'web*: state.*, test.ping'
     );
     expect(screen.getByText('Not in Salt’s external_auth')).toBeInTheDocument();
+  });
+
+  it('gives a team permissions of Agartha’s own groups', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockResolvedValue({ data: [{ ...team, salt_groups: ['agartha/old'] }] });
+    mocks.post.mockResolvedValue({
+      data: { return: [{ 'web-admins%': ['test.ping'], 'agartha/web%': ['service.restart'] }] },
+    });
+    wrapped(<TeamsView />);
+    await user.click(await screen.findByRole('button', { name: 'Salt permissions' }));
+    expect(await screen.findByText('Salt')).toBeInTheDocument();
+    expect(screen.getAllByText('Agartha')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByRole('checkbox', { name: 'web-admins' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'agartha/web' }));
+    await user.click(screen.getByRole('checkbox', { name: 'agartha/old' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mocks.put).toHaveBeenCalledWith('/api/v1/teams/4/salt_groups', {
+      salt_groups: ['agartha/web'],
+    });
+  });
+
+  it('warns when members get permissions in Salt', async () => {
+    const user = userEvent.setup();
+    session.superuser = false;
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/users') ? [] : [{ ...team, salt_groups: ['agartha/web'] }],
+    }));
+    wrapped(<TeamsView />);
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('through agartha/web');
+    expect(screen.queryByRole('button', { name: 'Salt permissions' })).not.toBeInTheDocument();
   });
 
   it('tells when Salt fails', async () => {

@@ -25,6 +25,7 @@ import { useSession } from 'src/api/session.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import TeamDialog from './TeamDialog.tsx';
+import SourceChip from './SourceChip.tsx';
 import MembersDialog from './MembersDialog.tsx';
 import SaltGroupsDialog from './SaltGroupsDialog.tsx';
 import SaltPermissionsDialog from './SaltPermissionsDialog.tsx';
@@ -48,6 +49,7 @@ const TeamsView: React.FC = () => {
       team.name,
       team.description,
       ...team.groups,
+      ...team.salt_groups,
       ...team.members.flatMap(({ username, name }) => [username, name]),
     ].some((text) => text?.toLowerCase().includes(wanted))
   );
@@ -67,7 +69,8 @@ const TeamsView: React.FC = () => {
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Saved jobs, playbooks, inventories and credentials can be shared with a team instead of
-        everyone. Teams grant no access to minions: Salt still decides who can run what where.
+        everyone. Salt decides what can run where. Teams only give access to minions through the
+        Salt groups that superusers choose for them.
       </Typography>
       {superuser && (
         <FormControlLabel
@@ -102,6 +105,7 @@ const TeamsView: React.FC = () => {
                 <TableCell>Name</TableCell>
                 <TableCell>Members</TableCell>
                 <TableCell>LDAP groups</TableCell>
+                <TableCell>Salt groups</TableCell>
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
@@ -126,6 +130,13 @@ const TeamsView: React.FC = () => {
                   </TableCell>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>{team.groups.join('; ')}</TableCell>
                   <TableCell>
+                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                      {team.salt_groups.map((name) => (
+                        <SourceChip key={name} group={name} label={name} />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
                     {team.editable && (
                       <>
                         <Button size="small" onClick={() => setMembers(team.id)}>
@@ -136,7 +147,7 @@ const TeamsView: React.FC = () => {
                         </Button>
                       </>
                     )}
-                    {superuser && team.groups.length > 0 && (
+                    {superuser && (
                       <Button size="small" onClick={() => setInspecting(team)}>
                         Salt permissions
                       </Button>

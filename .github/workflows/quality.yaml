@@ -56,6 +56,8 @@ jobs:
           --output server/docs/v1
       - name: Run Go tests
         run: go test ./...
+      - name: Run Python tests
+        run: python3 -m unittest discover -s extras/tests
       - name: Run Go vet
         run: go vet ./...
       - name: Run Go lint

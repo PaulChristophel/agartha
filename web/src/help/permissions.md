@@ -33,7 +33,7 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 - Only you see what you save, until you share it with everyone or with a [team](/teams). Superusers can also see the names of all credentials, but not what is in them.
 - A team can use it, or use and edit it. Only you can delete it, or a superuser once it is shared.
 - Credentials can be shared for use, but nobody can read them afterwards, not even you.
-- Sharing never gives anyone access to machines. Whoever runs your job needs Salt's permission for it.
+- Sharing never gives anyone access to machines. Whoever runs your job needs Salt's permission for it. Teams can have such permissions too: superusers choose them on the [Teams](/teams) page, and the admins of a team decide who is in it.
 
 ## Why did my schedule stop?
 
