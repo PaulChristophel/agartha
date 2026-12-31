@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +74,7 @@ func AddRoute(rg *gin.RouterGroup, database *gorm.DB, finder Finder, token strin
 // serve answers with the metrics.
 //
 //	@Summary		Metrics for Prometheus.
-//	@Description	Returns numbers about all minions and jobs in the text format of Prometheus: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail more than usual, the returns of today by function and result, and unfinished runs. It needs the token from metrics.token in the configuration as a bearer token; without one there, the metrics are off.
+//	@Description	Returns numbers about all minions and jobs in the text format of Prometheus: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail more than usual, the returns of today by function and result, unfinished runs, and the database connections of this server. It needs the token from metrics.token in the configuration as a bearer token; without one there, the metrics are off.
 //	@Tags			Metrics
 //	@Produce		plain
 //	@Success		200	{string}	string
@@ -87,7 +89,13 @@ func (c *collector) serve(ctx *gin.Context) {
 		httputil.NewError(ctx, http.StatusInternalServerError, "Failed to collect metrics.")
 		return
 	}
-	ctx.Data(http.StatusOK, "text/plain; version=0.0.4; charset=utf-8", text)
+	pool, err := c.database.DB()
+	if err != nil {
+		c.log.Error("Failed to collect metrics", zap.Error(err))
+		httputil.NewError(ctx, http.StatusInternalServerError, "Failed to collect metrics.")
+		return
+	}
+	ctx.Data(http.StatusOK, "text/plain; version=0.0.4; charset=utf-8", slices.Concat(text, connections(pool.Stats())))
 }
 
 func (c *collector) collect(ctx context.Context, now time.Time) ([]byte, error) {
@@ -182,10 +190,29 @@ func (c *collector) collect(ctx context.Context, now time.Time) ([]byte, error) 
 	return c.text, nil
 }
 
+// connections tells how this server uses its database connections. That needs no query, so it is
+// always current.
+func connections(stats sql.DBStats) []byte {
+	out := &writer{}
+	out.gauge("agartha_database_connections", "Open database connections of this server.")
+	out.sample("agartha_database_connections", stats.InUse, "state", "in_use")
+	out.sample("agartha_database_connections", stats.Idle, "state", "idle")
+	out.gauge("agartha_database_connections_limit", "db.max_open_connections of this server. 0 means no limit.")
+	out.sample("agartha_database_connections_limit", stats.MaxOpenConnections)
+	out.counter("agartha_database_connection_waits_total", "How often something had to wait for a free database connection.")
+	out.sample("agartha_database_connection_waits_total", int(stats.WaitCount))
+	out.counter("agartha_database_connection_wait_seconds_total", "How long all of them waited for a free database connection.")
+	_, _ = fmt.Fprintf(out, "agartha_database_connection_wait_seconds_total %.3f\n", stats.WaitDuration.Seconds())
+	return out.Bytes()
+}
+
 type writer struct{ bytes.Buffer }
 
-func (w *writer) gauge(name, help string) {
-	_, _ = fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name)
+func (w *writer) gauge(name, help string)   { w.describe(name, help, "gauge") }
+func (w *writer) counter(name, help string) { w.describe(name, help, "counter") }
+
+func (w *writer) describe(name, help, kind string) {
+	_, _ = fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, kind)
 }
 
 var escape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)

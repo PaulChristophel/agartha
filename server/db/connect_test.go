@@ -25,6 +25,7 @@ func TestConnectToDatabase(t *testing.T) {
 		RetryInitialBackoff: time.Second,
 		RetryMaxBackoff:     5 * time.Second,
 		RetryMultiplier:     2,
+		MaxOpenConnections:  7,
 	}
 
 	// Create a new mock database
@@ -41,11 +42,13 @@ func TestConnectToDatabase(t *testing.T) {
 	}), &gorm.Config{})
 	require.NoError(t, err)
 
+	originalDB, originalProbe := DB, probe
 	originalOpenDatabase := openDatabase
 	originalRetryDelay := retryDelay
 	openDatabase = func(string) (*gorm.DB, error) { return mockDB, nil }
 	retryDelay = func(time.Duration) {}
 	t.Cleanup(func() {
+		DB, probe = originalDB, originalProbe
 		openDatabase = originalOpenDatabase
 		retryDelay = originalRetryDelay
 	})
@@ -55,6 +58,7 @@ func TestConnectToDatabase(t *testing.T) {
 
 	// Ensure all expectations are met
 	require.Same(t, mockDB, DB)
+	require.Equal(t, 7, sqlDB.Stats().MaxOpenConnections)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

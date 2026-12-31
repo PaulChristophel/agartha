@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -36,6 +38,12 @@ func ConnectToDatabase(options config.DBOptions) error {
 	for attempt := 1; attempt <= options.RetryAttempts; attempt++ {
 		candidate, err := openDatabase(dsn)
 		if err == nil {
+			if err := limitPool(candidate, options); err != nil {
+				return err
+			}
+			if err := openProbe(dsn); err != nil {
+				return err
+			}
 			DB = candidate
 			log.Printf("Connection Opened to Database postgres://%s:***@%s:%d/%s?sslmode=%s", options.User, options.Host, options.Port, options.DBName, options.SSLMode)
 			return nil
@@ -52,6 +60,33 @@ func ConnectToDatabase(options config.DBOptions) error {
 	return fmt.Errorf("failed to connect to database after %d attempts: %w", options.RetryAttempts, lastErr)
 }
 
+// limitPool keeps this server from using up the connections of PostgreSQL, which Salt needs too.
+func limitPool(database *gorm.DB, options config.DBOptions) error {
+	pool, err := database.DB()
+	if err != nil {
+		return fmt.Errorf("get database handle: %w", err)
+	}
+	pool.SetMaxOpenConns(options.MaxOpenConnections)
+	pool.SetMaxIdleConns(options.MaxIdleConnections)
+	pool.SetConnMaxLifetime(options.ConnectionMaxLifetime)
+	pool.SetConnMaxIdleTime(options.ConnectionMaxIdleTime)
+	return nil
+}
+
+// probe checks the database while the pool is busy. It opens at most one connection, and keeps none.
+var probe *sql.DB
+
+func openProbe(dsn string) error {
+	opened, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return fmt.Errorf("prepare the readiness check: %w", err)
+	}
+	opened.SetMaxOpenConns(1)
+	opened.SetMaxIdleConns(-1)
+	probe = opened
+	return nil
+}
+
 func nextBackoff(current, maximum time.Duration, multiplier float64) time.Duration {
 	next := time.Duration(float64(current) * multiplier)
 	if next <= 0 || next > maximum {
@@ -60,7 +95,12 @@ func nextBackoff(current, maximum time.Duration, multiplier float64) time.Durati
 	return next
 }
 
-// Ready verifies that the configured database handle can serve requests.
+// pingLimit is how long Ready waits for the pool before it asks the database directly.
+const pingLimit = 500 * time.Millisecond
+
+// Ready verifies that the database answers. A pool whose connections are all in use doesn't count as
+// a failure: requests get their turn, and taking busy servers out of service would only move their
+// load to the others.
 func Ready(ctx context.Context) error {
 	if DB == nil {
 		return fmt.Errorf("database is not initialized")
@@ -69,7 +109,22 @@ func Ready(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get database handle: %w", err)
 	}
-	if err := sqlDB.PingContext(ctx); err != nil {
+	if probe == nil {
+		return ping(ctx, sqlDB)
+	}
+	if stats := sqlDB.Stats(); stats.MaxOpenConnections == 0 || stats.InUse < stats.MaxOpenConnections {
+		limited, cancel := context.WithTimeout(ctx, pingLimit)
+		err := ping(limited, sqlDB)
+		cancel()
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+	}
+	return ping(ctx, probe)
+}
+
+func ping(ctx context.Context, pool *sql.DB) error {
+	if err := pool.PingContext(ctx); err != nil {
 		return fmt.Errorf("ping database: %w", err)
 	}
 	return nil
