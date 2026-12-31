@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.65.0](https://github.com/PaulChristophel/agartha/compare/v0.64.10...v0.65.0) (2026-12-31)
+
+
+### Features
+
+* add teams from Salt groups and show Salt permissions ([3b7b400](https://github.com/PaulChristophel/agartha/commit/3b7b400902edc9f13a92b4fa8e722af8021c4a8a))
+* let teams have permissions in Salt ([691ecd9](https://github.com/PaulChristophel/agartha/commit/691ecd93af10d37290e934ffe06dee594223962c))
+* let teams have permissions in Salt ([0edc112](https://github.com/PaulChristophel/agartha/commit/0edc1126be1a8299547edc7c55f541a45994ed34))
+
+
+### Bug Fixes
+
+* stop returning the sign-in token hash with user settings ([83fa5aa](https://github.com/PaulChristophel/agartha/commit/83fa5aa28d79f4dd5d770a4cdcde729bbb29748d))
+* stop returning the sign-in token hash with user settings ([70f78f6](https://github.com/PaulChristophel/agartha/commit/70f78f68470a409abee6572d41374fd96d01b19f))
+
 ## [0.64.10](https://github.com/PaulChristophel/agartha/compare/v0.64.9...v0.64.10) (2026-12-30)
 
 
