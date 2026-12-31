@@ -235,6 +235,7 @@ func (h handler) create(c *gin.Context) {
 //	@Failure		400			{object}	httputil.HTTPError400
 //	@Failure		401			{object}	httputil.HTTPError401
 //	@Failure		404			{object}	httputil.HTTPError404
+//	@Failure		409			{object}	httputil.HTTPError
 //	@Failure		503			{object}	httputil.HTTPError
 //	@Router			/api/v1/credentials/{id} [put]
 //	@Security		Bearer
@@ -247,6 +248,7 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
+	before := credential.Secret
 	if input.Secret == nil && input.StoreID == nil && input.Kind != model.CredentialCustom && (input.Kind != credential.Kind || credential.StoreID != nil) {
 		httputil.NewError(c, http.StatusBadRequest, "A new kind or place needs a new secret.")
 		return
@@ -257,18 +259,40 @@ func (h handler) update(c *gin.Context) {
 	}
 	credential.UpdatedAt = time.Now()
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		err := tx.Model(&credential).
-			Select("Name", "Kind", "Description", "Username", "Names", "Settings", "StoreID", "References", "Secret", "Shared", "UpdatedAt", "TypeID", "Inputs").Updates(&credential).Error
-		if err != nil || sharing.Note == "" {
+		if err := save(tx, &credential, before); err != nil || sharing.Note == "" {
 			return err
 		}
 		return teams.Save(tx, model.SharedCredential, credential.ID, sharing.Teams)
 	})
+	if errors.Is(err, errChanged) {
+		httputil.NewError(c, http.StatusConflict, "The credential was changed or deleted meanwhile. Load it again.")
+		return
+	}
 	if err != nil {
 		fail(c, "change", err)
 		return
 	}
 	h.answer(c, http.StatusOK, user, credential)
+}
+
+var errChanged = errors.New("the credential was changed meanwhile")
+
+// save stores a changed credential. If its secret is still the one from before, that must not have
+// changed in the database: writing it back could undo "agartha reencrypt", after which nobody may have
+// the old key any more.
+func save(tx *gorm.DB, credential *model.Credential, before []byte) error {
+	columns := []any{"Kind", "Description", "Username", "Names", "Settings", "StoreID", "References", "Shared", "UpdatedAt", "TypeID", "Inputs"}
+	query := tx.Model(credential)
+	if bytes.Equal(before, credential.Secret) {
+		query = query.Where("secret = ?", before)
+	} else {
+		columns = append(columns, "Secret")
+	}
+	result := query.Select("Name", columns...).Updates(credential)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return errChanged
+	}
+	return result.Error
 }
 
 // share checks with whom the credential is shared after a change, and answers if that isn't allowed.

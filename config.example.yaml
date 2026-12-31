@@ -133,10 +133,14 @@ conformity:
   refresh_hours: 24
 credentials:
   # Encrypts the credentials that playbooks use: 32 random bytes in base64, from
-  # "openssl rand -base64 32". Leave it empty to turn the credential store off. Changing it makes
-  # the stored credentials unreadable. Delivering them also needs the agartha ext_pillar on the
-  # Salt master; see the README.
+  # "openssl rand -base64 32". Leave it empty to turn the credential store off. Keep a copy apart from
+  # the backups of the database: without it, nobody can read the stored credentials. To change it, use
+  # old_key. Delivering them also needs the agartha ext_pillar on the Salt master; see the README.
   key: ""
+  # The key from before, while you change key. It only decrypts. Set both on all servers, run
+  # "agartha reencrypt", and empty it once that says that the database doesn't need it any more. Keep
+  # the old key as long as backups from before. See "Changing the main key" in the README.
+  old_key: ""
   # Encrypts credentials on their way to the Salt master. Required with key: make another one the
   # same way, and set it as agartha.delivery_key in the configuration of the Salt master too.
   delivery_key: ""

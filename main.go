@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/PaulChristophel/agartha/server/config"
+	"github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/routes"
 	"github.com/akamensky/argparse"
@@ -37,6 +41,7 @@ func main() {
 	// Define commands
 	migrateCmd := parser.NewCommand("migrate", "Run migrations.")
 	serveCmd := parser.NewCommand("serve", "Creates a listener service that runs the server.")
+	reencryptCmd := parser.NewCommand("reencrypt", "Encrypts the stored credentials that need credentials.old_key with credentials.key, and reports those that can't be decrypted.")
 	versionCmd := parser.NewCommand("version", "Returns the version of the server.")
 
 	// Parse input
@@ -78,6 +83,16 @@ func main() {
 		if err != nil {
 			log.Fatalf("Server failed: %v", err)
 		}
+	case reencryptCmd.Happened():
+		if err := config.AgarthaConfig.ValidateForReencrypt(); err != nil {
+			log.Fatalf("Invalid configuration: %v", err)
+		}
+		if err := db.ConnectToDatabase(config.AgarthaConfig.DB); err != nil {
+			log.Fatalf("Database connection failed: %v", err)
+		}
+		if err := reencrypt(config.AgarthaConfig.Credentials); err != nil {
+			log.Fatal(err)
+		}
 	case versionCmd.Happened():
 		routes.PrintVersion()
 	default:
@@ -85,4 +100,21 @@ func main() {
 		log.Println(parser.Usage(nil))
 		os.Exit(1)
 	}
+}
+
+// reencrypt fails if it didn't get through, or if some credentials can't be decrypted.
+func reencrypt(options config.CredentialOptions) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	box := credentials.NewBox(options.KeyBytes(), options.DeliveryKeyBytes())
+	box.AcceptOld(options.OldKeyBytes())
+	report, err := box.Reencrypt(ctx, db.DB)
+	if err != nil {
+		return fmt.Errorf("stopped after encrypting %d credentials again; run it again to go on: %w", report.Changed, err)
+	}
+	log.Println(report)
+	if count := len(report.Unreadable); count > 0 {
+		return fmt.Errorf("%d credentials can't be decrypted; keep all keys, and set credentials.old_key to the one that they were encrypted with", count)
+	}
+	return nil
 }
