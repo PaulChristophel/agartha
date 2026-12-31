@@ -12,6 +12,9 @@ jobs:
   quality:
     uses: ./.github/workflows/quality.yaml
 
+  security:
+    uses: ./.github/workflows/security.yaml
+
   build:
     needs: quality
     uses: ./.github/workflows/image-build.yml
