@@ -40,7 +40,7 @@ func withoutPillar(c *gin.Context, query *gorm.DB) *gorm.DB {
 //	@Param			minion_id	path	string	true	"minion_id of the salt minion item to retrieve"
 //	@Security		Bearer
 func GetSaltMinionID(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	scope := saltaccess.From(c)
 	var saltMinion model.SaltMinion

@@ -26,7 +26,7 @@ import (
 //	@Param			id	path	string	false	"userSettings to return"
 //	@Security		Bearer
 func GetUserSettings(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var userSetting model.UserSettings
 

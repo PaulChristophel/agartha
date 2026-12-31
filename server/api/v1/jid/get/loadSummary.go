@@ -1,6 +1,8 @@
 package jid
 
 import (
+	"context"
+
 	"github.com/PaulChristophel/agartha/server/db"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltargs"
@@ -22,7 +24,7 @@ const summaryColumns = `jid, jsonb_build_object(
 
 // addLoads fills in the loads of jobs that were already selected. A separate query reads only these
 // loads, whereas the main query could read those of all jobs that it sorts.
-func addLoads(jobs []model.JID) error {
+func addLoads(ctx context.Context, jobs []model.JID) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -35,7 +37,7 @@ func addLoads(jobs []model.JID) error {
 		columns = summaryColumns
 	}
 	var loads []model.JID
-	if err := db.DB.Table(table).Select(columns).Where("jid IN ?", ids).Find(&loads).Error; err != nil {
+	if err := db.DB.WithContext(ctx).Table(table).Select(columns).Where("jid IN ?", ids).Find(&loads).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]model.JID, len(loads))

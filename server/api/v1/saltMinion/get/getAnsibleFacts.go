@@ -49,7 +49,7 @@ func GetAnsibleFacts(c *gin.Context) {
 	}
 
 	var stored agartha.MinionFacts
-	err := db.DB.Scopes(saltaccess.From(c).Minions("minion")).Where("minion = ?", minionID).Take(&stored).Error
+	err := db.DB.WithContext(c.Request.Context()).Scopes(saltaccess.From(c).Minions("minion")).Where("minion = ?", minionID).Take(&stored).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		httputil.NewError(c, http.StatusNotFound, "No playbook has gathered facts on this minion.")
 		return

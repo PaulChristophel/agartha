@@ -50,7 +50,7 @@ func GetFingerprints(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	found, err := fingerprints(db.DB.Table(table), req.Minions)
+	found, err := fingerprints(db.DB.WithContext(c.Request.Context()).Table(table), req.Minions)
 	if err != nil {
 		writeSaltKeysError(c, err)
 		return

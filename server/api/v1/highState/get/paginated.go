@@ -41,7 +41,7 @@ import (
 //	@Param			order_by	query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,true_count desc,success asc)"
 //	@Security		Bearer
 func GetHighStates(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var highStates []model.HighState
 

@@ -35,7 +35,7 @@ import (
 //	@Security		Bearer
 func GetSaltReturnID(c *gin.Context) {
 	scope := saltaccess.From(c)
-	db := scope.JobReturns(db.DB, table)
+	db := scope.JobReturns(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltReturn model.SaltReturn
 

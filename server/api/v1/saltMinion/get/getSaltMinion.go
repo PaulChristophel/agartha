@@ -50,7 +50,7 @@ import (
 //	@Security		Bearer
 func GetSaltMinion(c *gin.Context) {
 
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var saltMinions []model.SaltMinion
 
