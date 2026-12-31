@@ -41,7 +41,7 @@ func main() {
 	// Define commands
 	migrateCmd := parser.NewCommand("migrate", "Run migrations.")
 	serveCmd := parser.NewCommand("serve", "Creates a listener service that runs the server.")
-	reencryptCmd := parser.NewCommand("reencrypt", "Encrypts the stored credentials that need credentials.old_key with credentials.key, and reports those that can't be decrypted.")
+	reencryptCmd := parser.NewCommand("reencrypt", "Encrypts the stored credentials and second factors that need credentials.old_key with credentials.key, and reports those that can't be decrypted.")
 	versionCmd := parser.NewCommand("version", "Returns the version of the server.")
 
 	// Parse input
@@ -102,7 +102,7 @@ func main() {
 	}
 }
 
-// reencrypt fails if it didn't get through, or if some credentials can't be decrypted.
+// reencrypt fails if it didn't get through, or if some secrets can't be decrypted.
 func reencrypt(options config.CredentialOptions) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -110,11 +110,11 @@ func reencrypt(options config.CredentialOptions) error {
 	box.AcceptOld(options.OldKeyBytes())
 	report, err := box.Reencrypt(ctx, db.DB)
 	if err != nil {
-		return fmt.Errorf("stopped after encrypting %d credentials again; run it again to go on: %w", report.Changed, err)
+		return fmt.Errorf("stopped after encrypting %d secrets again; run it again to go on: %w", report.Changed, err)
 	}
 	log.Println(report)
 	if count := len(report.Unreadable); count > 0 {
-		return fmt.Errorf("%d credentials can't be decrypted; keep all keys, and set credentials.old_key to the one that they were encrypted with", count)
+		return fmt.Errorf("%d secrets can't be decrypted; keep all keys, and set credentials.old_key to the one that they were encrypted with", count)
 	}
 	return nil
 }

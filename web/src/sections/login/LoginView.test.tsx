@@ -17,12 +17,19 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   push: vi.fn(),
   postSaltAuth: vi.fn(),
+  setupTwoFactor: vi.fn(),
+  enableTwoFactor: vi.fn(),
 }));
 
 vi.mock('src/api/auth.ts', () => ({
   getAuthMethods: mocks.getAuthMethods,
   getSession: mocks.getSession,
   login: mocks.login,
+}));
+vi.mock('src/api/twoFactor.ts', async (original) => ({
+  ...(await original<object>()),
+  setupTwoFactor: mocks.setupTwoFactor,
+  enableTwoFactor: mocks.enableTwoFactor,
 }));
 vi.mock('src/routes/hooks', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('src/hooks/auth/useFetchAndStoreSaltAuth.ts', () => ({
@@ -79,6 +86,65 @@ describe('LoginView', () => {
     await user.type(screen.getByLabelText('Password'), 'wrong');
     await user.click(screen.getByRole('button', { name: 'Login' }));
     expect(await screen.findByText(message)).toBeVisible();
+  });
+
+  const lacks = (two_factor: string, message = 'Enter the code.', status = 401) =>
+    new ApiError(
+      new AxiosError('failed', undefined, undefined, undefined, {
+        status,
+        data: { message, two_factor },
+      } as AxiosResponse)
+    );
+
+  const typePassword = async () => {
+    await userEvent.type(screen.getByLabelText('Username'), 'alice');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret{Enter}');
+  };
+
+  it('asks for the second factor after the password', async () => {
+    mocks.login
+      .mockRejectedValueOnce(lacks('code'))
+      .mockRejectedValueOnce(lacks('code', 'The code is wrong.'));
+    renderLogin();
+    await typePassword();
+    const code = await screen.findByLabelText('Code');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    await userEvent.type(code, '111111{Enter}');
+    expect(await screen.findByText('The code is wrong.')).toBeVisible();
+    expect(screen.getByLabelText('Code')).toHaveValue('');
+    await userEvent.type(screen.getByLabelText('Code'), '222222{Enter}');
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/'));
+    expect(mocks.login).toHaveBeenLastCalledWith({
+      username: 'alice',
+      password: 'secret',
+      method: 'ldap',
+      code: '222222',
+    });
+  });
+
+  it('goes back to the password', async () => {
+    mocks.login.mockRejectedValueOnce(lacks('code'));
+    renderLogin();
+    await typePassword();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('sets up a second factor for whoever needs one', async () => {
+    mocks.login.mockRejectedValueOnce(lacks('setup'));
+    mocks.setupTwoFactor.mockResolvedValue({ secret: 'ABCDEFGH', address: 'otpauth://totp/x' });
+    mocks.enableTwoFactor.mockResolvedValue(['aaaa-bbbb-cccc-dddd']);
+    renderLogin();
+    await typePassword();
+    expect(await screen.findByText('ABCD EFGH')).toBeVisible();
+    await userEvent.type(screen.getByLabelText('Code'), '123456{Enter}');
+    expect(await screen.findByText('aaaa-bbbb-cccc-dddd')).toBeVisible();
+    expect(mocks.push).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'I have saved them' }));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/'));
+    expect(mocks.login).toHaveBeenCalledOnce();
   });
 
   it('creates the session and redirects after a successful login', async () => {

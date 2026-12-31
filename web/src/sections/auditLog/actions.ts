@@ -1,6 +1,12 @@
 const ACTIONS: Record<string, string> = {
   'auth.login': 'Sign in',
   'auth.logout': 'Sign out',
+  'auth.password': 'Password without second factor',
+  'two_factor.setup': 'Set up second factor',
+  'two_factor.enable': 'Turn on second factor',
+  'two_factor.disable': 'Turn off second factor',
+  'two_factor.recovery_codes': 'Make recovery codes',
+  'two_factor.reset': 'Reset second factor',
   'salt.run': 'Run Salt command',
   'salt.login': 'Connect to Salt',
   'key.accept': 'Accept minion key',

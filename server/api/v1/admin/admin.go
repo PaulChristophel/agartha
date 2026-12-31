@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/twofactor"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -34,12 +36,19 @@ type User struct {
 	DateJoined  time.Time  `json:"date_joined"`
 	// Teams counts the teams that the user was added to by hand.
 	Teams int `json:"teams"`
+	// TwoFactor tells whether the user has a second factor.
+	TwoFactor bool `json:"two_factor"`
+	// TwoFactorExempt marks a service account, which never needs a second factor.
+	TwoFactorExempt bool `json:"two_factor_exempt"`
 }
 
 // UserInput changes what a user may do. A missing field stays as it is.
 type UserInput struct {
 	IsSuperuser *bool `json:"is_superuser"`
 	IsActive    *bool `json:"is_active"`
+	// TwoFactorExempt lets a service account sign in with its password alone if
+	// auth.require_two_factor is all. Superusers and staff can't have it.
+	TwoFactorExempt *bool `json:"two_factor_exempt"`
 }
 
 // Status tells whether Agartha's parts work.
@@ -77,6 +86,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions, 
 	group := rg.Group("/admin", middleware.AdministrationRequired())
 	group.GET("/users", h.users)
 	group.PUT("/users/:id", h.update)
+	group.DELETE("/users/:id/two_factor", h.resetTwoFactor)
 	group.GET("/settings", h.settings)
 	group.PUT("/settings/:key", h.changeSetting)
 	group.DELETE("/settings/:key", h.resetSetting)
@@ -115,9 +125,14 @@ func (h handler) users(c *gin.Context) {
 	for _, count := range counts {
 		teams[count.UserID] = count.Count
 	}
+	var enabled []uint
+	if err := database.Model(&model.TwoFactor{}).Where("enabled_at IS NOT NULL").Pluck("user_id", &enabled).Error; err != nil {
+		fail(c, "load users", err)
+		return
+	}
 	users := make([]User, len(stored))
 	for i, user := range stored {
-		users[i] = toUser(user, teams[user.ID])
+		users[i] = toUser(user, teams[user.ID], slices.Contains(enabled, user.ID))
 	}
 	c.JSON(http.StatusOK, users)
 }
@@ -125,7 +140,7 @@ func (h handler) users(c *gin.Context) {
 // update changes whether a user is a superuser or may sign in.
 //
 //	@Summary		Change a user.
-//	@Description	Makes a user a superuser or not, or lets them sign in or not. Superusers can't change themselves, and the last active superuser stays one. A user who may not sign in can't use Agartha, its API tokens or webhooks any more; Salt tokens that Salt issued before keep working until they expire.
+//	@Description	Makes a user a superuser or not, or lets them sign in or not, or marks a service account that needs no second factor. Superusers can't change themselves, and the last active superuser stays one. A user who may not sign in can't use Agartha, its API tokens or webhooks any more; Salt tokens that Salt issued before keep working until they expire.
 //	@Tags			Administration
 //	@Accept			json
 //	@Produce		json
@@ -152,8 +167,8 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	var input UserInput
-	if err := c.ShouldBindJSON(&input); err != nil || (input.IsSuperuser == nil && input.IsActive == nil) {
-		httputil.NewError(c, http.StatusBadRequest, "Send is_superuser, is_active or both.")
+	if err := c.ShouldBindJSON(&input); err != nil || (input.IsSuperuser == nil && input.IsActive == nil && input.TwoFactorExempt == nil) {
+		httputil.NewError(c, http.StatusBadRequest, "Send is_superuser, is_active or two_factor_exempt.")
 		return
 	}
 	if uint(id) == me.ID {
@@ -174,6 +189,21 @@ func (h handler) update(c *gin.Context) {
 		if input.IsActive != nil && *input.IsActive != user.IsActive {
 			changes["is_active"] = *input.IsActive
 			said = append(said, map[bool]string{true: "may sign in", false: "may not sign in"}[*input.IsActive])
+		}
+		if input.TwoFactorExempt != nil && *input.TwoFactorExempt != user.TwoFactorExempt {
+			changes["two_factor_exempt"] = *input.TwoFactorExempt
+			said = append(said, map[bool]string{true: "a service account that needs no second factor", false: "no longer a service account"}[*input.TwoFactorExempt])
+		}
+		superuser, exempt := user.IsSuperuser, user.TwoFactorExempt
+		if input.IsSuperuser != nil {
+			superuser = *input.IsSuperuser
+		}
+		if input.TwoFactorExempt != nil {
+			exempt = *input.TwoFactorExempt
+		}
+		if exempt && (superuser || user.IsStaff) && len(changes) > 0 {
+			audit.From(c).Describe("%s: %s", user.Username, strings.Join(said, ", "))
+			return errPowerful
 		}
 		if len(changes) == 0 {
 			audit.From(c).Describe("%s: no change", user.Username)
@@ -205,16 +235,81 @@ func (h handler) update(c *gin.Context) {
 	case errors.Is(err, errLast):
 		httputil.NewError(c, http.StatusConflict, "This is the last active superuser. Make someone else a superuser first.")
 		return
+	case errors.Is(err, errPowerful):
+		httputil.NewError(c, http.StatusConflict, "A service account that needs no second factor can't be a superuser or staff.")
+		return
 	case err != nil:
 		fail(c, "change the user", err)
 		return
 	}
 	var teams int64
 	h.database.WithContext(c.Request.Context()).Model(&model.TeamMember{}).Where("user_id = ?", user.ID).Count(&teams)
-	c.JSON(http.StatusOK, toUser(user, int(teams)))
+	enabled, err := twofactor.Store{Database: h.database}.Get(c.Request.Context(), user.ID)
+	if err != nil {
+		fail(c, "load the user", err)
+		return
+	}
+	c.JSON(http.StatusOK, toUser(user, int(teams), enabled != nil))
 }
 
-var errLast = errors.New("last superuser")
+var (
+	errLast     = errors.New("last superuser")
+	errPowerful = errors.New("superusers and staff need a second factor")
+)
+
+// resetTwoFactor is for users who lost their authenticator app and their recovery codes.
+//
+//	@Summary		Reset a user's second factor.
+//	@Description	Removes the authenticator app and the recovery codes of a user, and ends all their sessions. They sign in with their password alone then, or set up a new app if they need one. Superusers can't reset their own. Salt tokens that Salt issued before keep working until they expire.
+//	@Tags			Administration
+//	@Produce		json
+//	@Param			id	path	int	true	"User ID"
+//	@Success		204
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		409	{object}	httputil.HTTPError
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/admin/users/{id}/two_factor [delete]
+//	@Security		Bearer
+func (h handler) resetTwoFactor(c *gin.Context) {
+	me, ok := middleware.AuthenticatedUser(c)
+	if !ok {
+		httputil.NewError(c, http.StatusUnauthorized, "User authorization context is missing.")
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
+	if err != nil {
+		httputil.NewError(c, http.StatusNotFound, "User not found.")
+		return
+	}
+	if uint(id) == me.ID {
+		// Otherwise a session that someone left open would be enough to get rid of it.
+		httputil.NewError(c, http.StatusForbidden, "You can't reset your own second factor. Turn it off in your preferences, or ask another superuser.")
+		return
+	}
+	var user model.AuthUser
+	reset := false
+	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&user, id).Error; err != nil {
+			return err
+		}
+		audit.From(c).Describe("%s: second factor reset", user.Username)
+		var err error
+		reset, err = twofactor.Store{Database: h.database}.Reset(tx, user.ID)
+		return err
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		httputil.NewError(c, http.StatusNotFound, "User not found.")
+	case err != nil:
+		fail(c, "reset the second factor", err)
+	case !reset:
+		httputil.NewError(c, http.StatusConflict, "This user has no second factor.")
+	default:
+		c.Status(http.StatusNoContent)
+	}
+}
 
 // settings returns the configuration that Agartha runs with.
 //
@@ -289,11 +384,12 @@ func (h handler) checkSalt(ctx context.Context) string {
 	return ""
 }
 
-func toUser(user model.AuthUser, teams int) User {
+func toUser(user model.AuthUser, teams int, twoFactor bool) User {
 	return User{
 		ID: user.ID, Username: user.Username, Name: strings.TrimSpace(user.FirstName + " " + user.LastName),
 		Email: user.Email, IsSuperuser: user.IsSuperuser, IsActive: user.IsActive,
 		LastLogin: user.LastLogin, DateJoined: user.DateJoined, Teams: teams,
+		TwoFactor: twoFactor, TwoFactorExempt: user.TwoFactorExempt,
 	}
 }
 

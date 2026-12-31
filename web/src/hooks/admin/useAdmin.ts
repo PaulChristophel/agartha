@@ -15,6 +15,10 @@ export interface AdminUser {
   date_joined: string;
   /** Teams that the user was added to by hand. */
   teams: number;
+  /** Whether the user has a second factor. */
+  two_factor: boolean;
+  /** A service account, which never needs a second factor. */
+  two_factor_exempt: boolean;
 }
 
 /** A notification channel as superusers see it: the address of a webhook stays secret. */
@@ -139,12 +143,28 @@ export const useResetSetting = () => {
   });
 };
 
-/** Makes a user a superuser or not, or lets them sign in or not. */
+/** Removes the second factor of a user who lost it, and ends their sessions. */
+export const useResetTwoFactor = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiClient.delete(`${URL}/users/${id}/two_factor`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
+  });
+};
+
+/** Makes a user a superuser or not, lets them sign in or not, or marks a service account. */
 export const useChangeUser = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...change }: { id: number; is_superuser?: boolean; is_active?: boolean }) =>
-      apiClient.put<AdminUser>(`${URL}/users/${id}`, change),
+    mutationFn: ({
+      id,
+      ...change
+    }: {
+      id: number;
+      is_superuser?: boolean;
+      is_active?: boolean;
+      two_factor_exempt?: boolean;
+    }) => apiClient.put<AdminUser>(`${URL}/users/${id}`, change),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   });
 };

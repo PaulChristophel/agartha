@@ -31,6 +31,12 @@ const (
 var actions = map[string]string{
 	"POST /auth/token":  "auth.login",
 	"POST /auth/logout": "auth.logout",
+
+	"POST /auth/two_factor/setup":               "two_factor.setup",
+	"POST /auth/two_factor/enable":              "two_factor.enable",
+	"POST /auth/two_factor/disable":             "two_factor.disable",
+	"POST /auth/two_factor/recovery_codes":      "two_factor.recovery_codes",
+	"DELETE /api/v1/admin/users/:id/two_factor": "two_factor.reset",
 	// Sign-in services send the browser back with GET.
 	"GET /cas":                "auth.login",
 	"GET /auth/oidc/callback": "auth.login",

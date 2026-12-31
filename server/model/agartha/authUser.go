@@ -18,6 +18,11 @@ type AuthUser struct {
 	IsStaff     bool       `json:"is_staff" gorm:"not null"`
 	IsActive    bool       `json:"is_active" gorm:"not null"`
 	DateJoined  time.Time  `json:"date_joined" gorm:"type:timestamp with time zone;not null;default:now();"`
+	// TwoFactorExempt marks a service account, which signs in with its password alone even if
+	// everyone else needs a second factor.
+	TwoFactorExempt bool `json:"-" gorm:"not null;default:false"`
+	// SessionsFrom ends the sessions and access tokens from before.
+	SessionsFrom *time.Time `json:"-" gorm:"type:timestamp with time zone"`
 }
 
 func (AuthUser) TableName() string {

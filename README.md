@@ -437,7 +437,7 @@ Whoever may use such a credential needs no access to the store; its owner does. 
 
 To turn the store on:
 
-- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets, so [back it up](#backup-and-restore). [Changing it](#changing-the-main-key) takes a few steps.
+- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets, so [back it up](#backup-and-restore). [Changing it](#changing-the-main-key) takes a few steps. The apps of [two-factor sign-in](#two-factor-sign-in) depend on it too.
 - Set `credentials.delivery_key` to a different key, made the same way. This one can be changed at any time, in Agartha and on the master together.
 - On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
 
@@ -453,16 +453,18 @@ To turn the store on:
 
 #### Changing the main key
 
-`credentials.key` encrypts the secrets of the stored credentials, and nothing else. While you change it, Agartha also accepts the key from before:
+`credentials.key` encrypts the secrets of the stored credentials and of the authenticator apps for [two-factor sign-in](#two-factor-sign-in), and nothing else. While you change it, Agartha also accepts the key from before:
 
 1. Make a new key with `openssl rand -base64 32`. Set `credentials.key` to it and `credentials.old_key` to the key from before, and restart all Agartha servers. They encrypt with the new key and decrypt with both.
 2. Once all servers have restarted, run `agartha reencrypt` once, with the same configuration, such as in the container of one of them. It encrypts what still needs the old key with the new one. Agartha can stay in use.
 3. When it says that the database doesn't need `credentials.old_key` any more, empty that and restart the servers. Keep the old key as long as you keep backups from before.
 
-- If it is interrupted, run it again. Each credential changes on its own, so nothing is lost, and running it several times or on several servers does no harm.
-- It lists the credentials that neither key decrypts, leaves them as they are and ends with an error. Usually `credentials.old_key` isn't the key that they were encrypted with. Set the right one and run it again.
-- Agartha also checks this when it starts. Its log says whether credentials still need the old key, and names those that can't be decrypted.
-- With several servers, those that haven't restarted yet in step 1 can't use credentials that someone saves on the others. To avoid even that, first restart all of them with `credentials.key` as it was and the new key as `credentials.old_key`, and then follow the steps above.
+- If it is interrupted, run it again. Each secret changes on its own, so nothing is lost, and running it several times or on several servers does no harm.
+- It lists the credentials and second factors that neither key decrypts, leaves them as they are and ends with an error. Usually `credentials.old_key` isn't the key that they were encrypted with. Set the right one and run it again.
+- If the right key is lost, enter the secrets of those credentials again. For the second factors, a superuser resets them under **Administration → Users**. One that was never finished goes away when its user sets it up again, or when you [delete its row](#two-factor-sign-in).
+- Codes for signing in work the whole time, with either key. Don't empty `credentials.old_key` early: codes fail for everyone whose second factor still needs it, and only recovery codes work.
+- Agartha also checks this when it starts. Its log says whether credentials or second factors still need the old key, and names those that can't be decrypted.
+- With several servers, those that haven't restarted yet in step 1 can't use credentials that someone saves on the others, or take the codes of apps that someone sets up there. To avoid even that, first restart all of them with `credentials.key` as it was and the new key as `credentials.old_key`, and then follow the steps above.
 - If someone else may have got hold of the old key, also change the secrets themselves where they are used. A new key doesn't protect copies of the database from before.
 
 ### salt-ssh and device lists
@@ -512,6 +514,28 @@ Authenticated, active users can request a Salt eauth token. Salt authorizes comm
 Local authentication validates passwords stored in `auth_user`; the former demonstration credentials are not accepted. LDAP identities are taken from the authenticated directory entry, and CAS identities are taken from a successful CAS service-validation assertion.
 
 After `auth.max_failed_sign_ins` wrong passwords (5 by default) for a local or LDAP name, further attempts have to wait: one more is allowed each minute, and the count fades. Nobody is locked out for good, sessions and API tokens keep working, and the attempts are in the audit log. Set `http.trusted_proxies` if a proxy is in front of Agartha. Then someone who guesses passwords from one address doesn't keep the owner of the name from signing in from another, and addresses that try many names have to wait too. Each server counts on its own and forgets at a restart.
+
+### Two-factor sign-in
+
+Local and LDAP accounts can need a code from an authenticator app (TOTP) besides the password. CAS and OpenID Connect never ask for one here, because the sign-in service can do that itself.
+
+- **Before anyone can use it,** set `credentials.key` and `credentials.delivery_key` (see [Credentials](#credentials)). The key encrypts the secrets of the apps. If you lose it, codes stop working, but recovery codes and resets still do. To change it, follow [these steps](#changing-the-main-key).
+- Everyone can turn it on under **Preferences → Two-factor sign-in**, which shows ten recovery codes once. Each works one time in place of a code.
+- `auth.require_two_factor` says who must have it: `off` (the default), `superusers`, which includes staff, or `all`. Superusers can change it on the administration page. Whoever needs it and has none sets it up at the next sign-in, right after the password. So until then, the password alone is enough to do that. Sessions that are open go on until they end, after 8 hours at most.
+- **Service accounts** that sign in with a password through `/auth/token` get the same answer as before unless you choose `all`. Before you do, switch on **Service account** for them under **Administration → Users**. Superusers and staff can't be service accounts, and a second factor that is on counts for them too. [API tokens](#api-tokens) never need a code, but they can't do everything that a sign-in can.
+- After 5 wrong codes in a row, the next try has to wait: a minute at first, up to an hour. The database counts them, so this holds for all servers. Recovery codes work meanwhile.
+- Turning it on or off or resetting it ends all other sessions of the account. Salt tokens that Salt issued before keep working until they expire (`token_expire` of the master).
+- The audit log has an entry of its own for a right password without a code. If its owner didn't sign in then, someone else knows the password.
+
+Scripts can send the code along: `POST /auth/token` takes it as `code`. Without it, the answer is 401 with `"two_factor": "code"`, or `"setup"` if the account must set it up first.
+
+**Someone lost their phone and the recovery codes:** a superuser resets them under **Administration → Users**. If that is the only superuser, delete the row in the database:
+
+```sql
+DELETE FROM user_two_factor WHERE user_id = (SELECT id FROM auth_user WHERE username = 'admin');
+```
+
+**What it doesn't cover:** Salt itself. If users can reach salt-api and the master also has other `external_auth` modules, such as `ldap`, a password alone still works there. And if you go back to a release before this feature, Agartha ignores the second factor.
 
 ### What users can read
 
@@ -598,9 +622,9 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 
 ### Administration
 
-Superusers find **Administration** in the menu. There they can make other users superusers or not, and let them sign in or not, without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
+Superusers find **Administration** in the menu. There they can make other users superusers or not, let them sign in or not, mark service accounts and [reset a second factor](#two-factor-sign-in), without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
-The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
+The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, who needs a second factor, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
 ### Database connections
 
@@ -653,12 +677,12 @@ scrape_configs:
 | --- | --- |
 | The PostgreSQL database | It holds everything that users created: accounts, teams, credentials, playbooks, device lists, saved jobs, schedules, runs, the audit log and the settings from the Administration page. |
 | The configuration | `config.yaml` and the `AGARTHA_*` environment variables. Neither is in the database. |
-| `credentials.key`, and `credentials.old_key` if it is set | They decrypt the stored credentials. |
+| `credentials.key`, and `credentials.old_key` if it is set | They decrypt the stored credentials and the secrets of authenticator apps. |
 | `http.secret` | It signs sessions, and the secrets of webhooks come from it. |
 
-Keep the keys apart from the backups of the database, such as in a password manager. Whoever has both can read all stored credentials. If `config.yaml` holds the keys, that goes for the file too. Write down which key belongs to which backup when you [change the main key](#changing-the-main-key).
+Keep the keys apart from the backups of the database, such as in a password manager. Whoever has both can read all stored credentials and make the codes of all authenticator apps. If `config.yaml` holds the keys, that goes for the file too. Write down which key belongs to which backup when you [change the main key](#changing-the-main-key).
 
-The database needs protection without the keys too. Only the secrets of credentials are encrypted. Channels and the mail password from the Administration page are stored as they are, and Salt's tables can hold pillar, the output of jobs and tokens.
+The database needs protection without the keys too. Only the secrets of credentials and authenticator apps are encrypted. Channels and the mail password from the Administration page are stored as they are, and Salt's tables can hold pillar, the output of jobs and tokens.
 
 ```bash
 pg_dump --format=custom --file=agartha.dump --host=<host> --username=<user> <database>
@@ -666,7 +690,7 @@ pg_dump --format=custom --file=agartha.dump --host=<host> --username=<user> <dat
 
 ### What is lost without a key
 
-- **`credentials.key`:** the secrets of all credentials that are stored in Agartha. Nothing brings them back. The credentials themselves stay, with their names and who may use them, so their owners can enter the secrets again after you set a new key. Custom credentials have to be deleted and created again. Credentials that refer to a secret store work again once the sign-in to the store has its secret back.
+- **`credentials.key`:** the secrets of all credentials that are stored in Agartha. Nothing brings them back. The credentials themselves stay, with their names and who may use them, so their owners can enter the secrets again after you set a new key. Custom credentials have to be deleted and created again. Credentials that refer to a secret store work again once the sign-in to the store has its secret back. Codes for [two-factor sign-in](#two-factor-sign-in) stop working too, so those users need a recovery code or a reset.
 - **`http.secret`:** with another one, everyone has to sign in again, and all webhooks get new secrets, which have to be entered at the Git servers again. API tokens and passwords keep working.
 - **`credentials.delivery_key`:** nothing. Set a new one in Agartha and on the Salt master.
 

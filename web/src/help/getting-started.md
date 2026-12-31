@@ -54,6 +54,20 @@ Each card shows only what you may see. **Arrange** hides cards and changes their
 
 **Watch live** on [Events](/events) shows new events as they arrive. **Pause** holds the list still, and tells how many events wait.
 
+## Two-factor sign-in
+
+If you sign in with a password, you can protect your account with a code from an authenticator app on your phone. Then a stolen password isn't enough.
+
+1. On [Preferences](/preferences), choose **Set up** under **Two-factor sign-in** and enter your password.
+2. Scan the QR code with the app, and enter the 6 digits that it shows.
+3. Save the recovery codes, for example in a password manager. Each one signs you in once without the app.
+
+From then on, signing in asks for a code after the password. Each code works once, so wait for the next one if you sign in twice in a row. If codes are refused, check that your phone sets its clock automatically.
+
+- **New phone:** turn it off with a code from the old one, then set it up again. If your account needs a second factor, the button says **Change app** and the next sign-in sets it up.
+- **Lost phone:** use a recovery code. Without one, ask a superuser to reset your second factor.
+- CAS and OpenID Connect don't ask for this code. They may have their own.
+
 ## Save filters
 
 [Functions](/functions) shows how often functions ran and failed on each day, for example to notice that more runners fail. Choose **All runners**, or any functions. You see it if you may read the jobs of all minions.

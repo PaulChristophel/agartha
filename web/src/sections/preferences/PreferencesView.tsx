@@ -21,6 +21,7 @@ import {
 } from 'src/api/preferences.ts';
 
 import ApiTokens from './ApiTokens.tsx';
+import TwoFactor from './TwoFactor.tsx';
 import { TARGET_TYPES } from '../run/command.ts';
 import SaltPermissions from './SaltPermissions.tsx';
 
@@ -143,6 +144,7 @@ const PreferencesView: React.FC = () => {
           Save defaults
         </Button>
       </Stack>
+      <TwoFactor />
       <SaltPermissions />
       <ApiTokens />
     </Stack>

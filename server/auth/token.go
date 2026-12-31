@@ -30,6 +30,9 @@ type credentials struct {
 	Username string `json:"username" binding:"required"`
 	Password string `json:"password" binding:"required"`
 	Method   string `json:"method" binding:"required"`
+	// Code is the second factor, if the account has one: from the authenticator app, or a recovery
+	// code.
+	Code string `json:"code,omitempty" example:"123456"`
 }
 
 type Token struct {
@@ -93,29 +96,50 @@ func GetMethod(c *gin.Context) {
 // Token generate a new jwt token
 //
 //	@Summary		Creates a new jwt token for the specified user.
-//	@Description	Creates a new jwt token for the specified user.
+//	@Description	Creates a new jwt token for the specified user. If the account has a second factor, a request without code gets 401 with two_factor set to code; send the same request with the code then. If the account needs a second factor and has none, two_factor is setup; see /auth/two_factor/setup.
 //	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			credentials	body		credentials	true	"Credentials"
 //	@Success		200			{object}	Token
 //	@Failure		400			{object}	httputil.HTTPError400
-//	@Failure		401			{object}	httputil.HTTPError401
+//	@Failure		401			{object}	SecondFactorError
 //	@Failure		403			{object}	httputil.HTTPError403
-//	@Failure		429			{object}	httputil.HTTPError429
+//	@Failure		429			{object}	SecondFactorError
 //	@Failure		500			{object}	httputil.HTTPError500
 //	@router			/auth/token [post]
 func RetrieveToken(c *gin.Context) {
-	log := logger.GetLogger()
-	sugar := log.Sugar()
-	var creds credentials
+	started := secondFactors().Clock()
+	creds, userData, ok := checkPassword(c)
+	if !ok {
+		return
+	}
+	user, failure := account(c, userData, creds.Method)
+	if failure != nil {
+		httputil.NewError(c, failure.status, failure.message)
+		return
+	}
+	// Nothing of a session may exist before this.
+	if !checkSecondFactor(c, user, creds) {
+		return
+	}
+	token, failure := startSession(c, user, userData, creds.Method, started)
+	if failure != nil {
+		httputil.NewError(c, failure.status, failure.message)
+		return
+	}
+	c.JSON(http.StatusOK, Token{Token: "Bearer " + token})
+}
 
+// checkPassword reads a sign-in from the request and checks its password. If that fails, it has
+// answered.
+func checkPassword(c *gin.Context) (creds credentials, user userData, ok bool) {
 	record := audit.From(c)
 	if err := c.ShouldBindJSON(&creds); err != nil {
 		// Nobody tried to sign in.
 		record.Skip()
 		httputil.NewError(c, http.StatusBadRequest, "Missing username or password.")
-		return
+		return creds, user, false
 	}
 
 	record.SetSignIn(creds.Username, creds.Method)
@@ -124,23 +148,18 @@ func RetrieveToken(c *gin.Context) {
 		record.Fail("too many failed sign-ins")
 		c.Header("Retry-After", strconv.Itoa(inSeconds(wait)))
 		httputil.NewError(c, http.StatusTooManyRequests, "Too many failed sign-ins. Wait a minute, then try again.")
-		return
+		return creds, user, false
 	}
-	userData, err := auth(creds, c)
+	user, err := auth(creds, c)
 	attempt.end(err)
 	if err != nil {
 		reason := failureReason(err)
 		record.Fail(reason)
-		sugar.Errorf("Error authenticating user %s: %s", creds.Username, reason)
+		logger.GetLogger().Sugar().Errorf("Error authenticating user %s: %s", creds.Username, reason)
 		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
-		return
+		return creds, user, false
 	}
-	token, failure := signIn(c, userData, creds.Method)
-	if failure != nil {
-		httputil.NewError(c, failure.status, failure.message)
-		return
-	}
-	c.JSON(http.StatusOK, Token{Token: "Bearer " + token})
+	return creds, user, true
 }
 
 // signInError is a sign-in that failed after the identity was proven.
@@ -153,19 +172,29 @@ type signInError struct {
 
 func (e *signInError) Error() string { return e.message }
 
-// signIn starts the session of a user whose identity was proven, and adds the user if needed.
+// signIn starts the session of a user whom a sign-in service sent, and adds the user if needed. The
+// service may ask for a second factor itself, so this doesn't.
 func signIn(c *gin.Context, userData userData, method string) (string, *signInError) {
+	started := secondFactors().Clock()
+	user, failure := account(c, userData, method)
+	if failure != nil {
+		return "", failure
+	}
+	return startSession(c, user, userData, method, started)
+}
+
+// account returns the account of a user whose password or single sign-on was right, and adds it if
+// needed. Whoever has a password may still lack the second factor.
+func account(c *gin.Context, userData userData, method string) (user model.AuthUser, failure *signInError) {
 	sugar := logger.GetLogger().Sugar()
 	db := db.DB
-	record := audit.From(c)
 	authenticatedUsername := userData.Username
 	if authenticatedUsername == "" {
 		sugar.Errorf("Authentication provider %s returned an empty username", method)
-		return "", &signInError{http.StatusUnauthorized, "Invalid credentials.", ssoFailed}
+		return user, &signInError{http.StatusUnauthorized, "Invalid credentials.", ssoFailed}
 	}
 
 	// Check if user exists and handle accordingly
-	var user model.AuthUser
 	result := db.Where("username = ?", authenticatedUsername).First(&user)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		// Create new user if not exist
@@ -182,30 +211,35 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 		}
 		if err := db.Create(&user).Error; err != nil {
 			sugar.Errorf("Failed to create authenticated user %s: %v", authenticatedUsername, err)
-			return "", &signInError{http.StatusInternalServerError, "Failed to create user.", ssoFailed}
+			return user, &signInError{http.StatusInternalServerError, "Failed to create user.", ssoFailed}
 		}
 	} else if result.Error != nil {
 		sugar.Errorf("Database error: %v", result.Error)
-		return "", &signInError{http.StatusInternalServerError, "Database error.", ssoFailed}
+		return user, &signInError{http.StatusInternalServerError, "Database error.", ssoFailed}
 	} else {
-		// Optionally update user data or last login time here if necessary
 		if !user.IsActive {
-			return "", &signInError{http.StatusUnauthorized, "User account is inactive.", ssoInactive}
+			return user, &signInError{http.StatusUnauthorized, "User account is inactive.", ssoInactive}
 		}
 		if (method == "cas" || method == "oidc") && user.Password != "" && !strings.HasPrefix(user.Password, "!") {
 			// Someone with the same name at the sign-in service must not take over a local account,
 			// which may belong to a superuser.
-			return "", &signInError{http.StatusForbidden, "This username belongs to a local account.", ssoLocal}
-		}
-		currentTime := time.Now()
-		user.LastLogin = &currentTime
-		if err := db.Save(&user).Error; err != nil {
-			sugar.Errorf("Failed to update authenticated user %s: %v", authenticatedUsername, err)
-			return "", &signInError{http.StatusInternalServerError, "Failed to update user.", ssoFailed}
+			return user, &signInError{http.StatusForbidden, "This username belongs to a local account.", ssoLocal}
 		}
 	}
+	audit.From(c).SetUser(user.ID, user.Username)
+	return user, nil
+}
 
-	record.SetUser(user.ID, user.Username)
+// startSession signs a user in who has proven everything. The session counts from started, which is
+// before the checks, so that it ends if the second factor changed meanwhile.
+func startSession(c *gin.Context, user model.AuthUser, userData userData, method string, started time.Time) (string, *signInError) {
+	sugar := logger.GetLogger().Sugar()
+	db := db.DB
+	authenticatedUsername := user.Username
+	if err := db.Model(&model.AuthUser{}).Where("id = ?", user.ID).Update("last_login", time.Now()).Error; err != nil {
+		sugar.Errorf("Failed to update authenticated user %s: %v", authenticatedUsername, err)
+		return "", &signInError{http.StatusInternalServerError, "Failed to update user.", ssoFailed}
+	}
 	updateGroups(c.Request.Context(), db, user, userData, method)
 
 	// Create JWT token
@@ -215,6 +249,8 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 		"username": authenticatedUsername,
 		"user_id":  user.ID,
 		"exp":      utime,
+		// Milliseconds, unlike iat, to tell sessions from before a change of the second factor.
+		"signed_in": started.UnixMilli(),
 		// "expires_at": utime,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -231,6 +267,7 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 	session.Set("auth_method", method)
 	session.Set("username", authenticatedUsername)
 	session.Set("user_id", user.ID)
+	session.Set("signed_in", started.UnixMilli())
 	session.Set("exp", strconv.FormatInt(utime, 10))
 	session.Set("auth_token", "Bearer "+tokenString)
 	// session.Set("expires_at", strconv.FormatInt(utime, 10))
@@ -266,7 +303,7 @@ func signIn(c *gin.Context, userData userData, method string) (string, *signInEr
 	}
 
 	var settings model.UserSettings
-	result = db.Where("user_id = ?", user.ID).First(&settings)
+	result := db.Where("user_id = ?", user.ID).First(&settings)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		// Create new user if not exist
 		settings = model.UserSettings{
