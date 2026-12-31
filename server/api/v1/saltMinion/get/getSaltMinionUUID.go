@@ -31,7 +31,7 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt minion item to retrieve"
 //	@Security		Bearer
 func GetSaltMinionUUID(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	scope := saltaccess.From(c)
 	var saltMinion model.SaltMinion

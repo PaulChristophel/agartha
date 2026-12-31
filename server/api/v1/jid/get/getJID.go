@@ -29,7 +29,7 @@ import (
 //	@Security		Bearer
 func GetJID(c *gin.Context) {
 	scope := saltaccess.From(c)
-	db := db.DB.Table(table).Scopes(scope.Jobs(returnsTable, useJSONB))
+	db := db.DB.WithContext(c.Request.Context()).Table(table).Scopes(scope.Jobs(returnsTable, useJSONB))
 	log := logger.GetLogger()
 	var jids model.JID
 

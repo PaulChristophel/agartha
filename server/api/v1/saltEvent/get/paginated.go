@@ -51,7 +51,7 @@ import (
 //	@Param			order_by		query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. tag,master_id desc)"
 //	@Security		Bearer
 func GetSaltEvents(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := db.DB.WithContext(c.Request.Context()).Table(table)
 	log := logger.GetLogger()
 	var saltEvents []model.SaltEvent
 

@@ -28,7 +28,7 @@ import (
 //	@Param			key		path	string	true	"Key of the salt key item to retrieve."
 //	@Security		Bearer
 func GetSaltKeysBankKey(c *gin.Context) {
-	dbConn := db.DB.Table(table)
+	dbConn := db.DB.WithContext(c.Request.Context()).Table(table)
 	log := logger.GetLogger()
 	var saltKey model.SaltKey
 

@@ -1,6 +1,8 @@
 package saltReturn
 
 import (
+	"context"
+
 	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/model/custom"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
@@ -10,7 +12,7 @@ import (
 
 // addArguments fills in the arguments of returns that were already selected. A separate query reads
 // only these returns, whereas the main query could read the output of all that it sorts.
-func addArguments(returns []model.SaltReturn) error {
+func addArguments(ctx context.Context, returns []model.SaltReturn) error {
 	if len(returns) == 0 {
 		return nil
 	}
@@ -23,7 +25,7 @@ func addArguments(returns []model.SaltReturn) error {
 		ID        string
 		Arguments custom.JSON
 	}
-	err := db.DB.Table(table).
+	err := db.DB.WithContext(ctx).Table(table).
 		Select(`jid, id, COALESCE(`+saltfilter.ReturnArguments+`, '[]'::jsonb) AS arguments`).
 		Where("(jid, id) IN ?", keys).Scan(&rows).Error
 	if err != nil {

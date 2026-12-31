@@ -32,7 +32,7 @@ import (
 //	@Param			key		path	string	true	"key of the salt cache item to retrieve"
 //	@Security		Bearer
 func GetSaltCacheBankKey(c *gin.Context) {
-	dbConn := saltaccess.Cache(db.DB, table)
+	dbConn := saltaccess.Cache(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltCache model.SaltCache
 

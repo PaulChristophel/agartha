@@ -61,7 +61,7 @@ var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
 //	@Security		Bearer
 func GetSaltReturns(c *gin.Context) {
 	scope := saltaccess.From(c)
-	db := scope.JobReturns(db.DB, table)
+	db := scope.JobReturns(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltReturns []model.SaltReturn
 
@@ -284,7 +284,7 @@ func GetSaltReturns(c *gin.Context) {
 	}
 
 	if wanted, _ := strconv.ParseBool(c.Query("load_arguments")); wanted && useJSONB {
-		if err := addArguments(saltReturns); err != nil {
+		if err := addArguments(c.Request.Context(), saltReturns); err != nil {
 			log.Error("Failed to load the arguments of salt returns", zap.Error(err))
 			httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
 			return

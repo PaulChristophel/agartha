@@ -41,6 +41,16 @@ db:
   retry_initial_backoff: 1s
   retry_max_backoff: 10s
   retry_multiplier: 2
+  # How many connections each Agartha server opens at most. The limit counts per server, so all
+  # servers together can take this many times their number. With what Salt and others need, that must
+  # stay below max_connections of PostgreSQL. See "Database connections" in README.md.
+  # Requests wait for a free connection. At least 2; 0 means no limit.
+  max_open_connections: 20
+  # How many of them stay open while nothing uses them.
+  max_idle_connections: 5
+  # When to replace a connection, and when to close one that nothing used. 0 means never.
+  connection_max_lifetime: 30m
+  connection_max_idle_time: 5m
   tables:
     jids: "jids"
     salt_cache: "salt_cache"

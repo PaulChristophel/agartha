@@ -124,6 +124,10 @@ func newQueueTest(t *testing.T) queueTest {
 	query.Set("search_path", testSchema+",public")
 	parsed.RawQuery = query.Encode()
 	database := open(parsed.String())
+	// The smallest allowed pool shows whether something holds a connection while it waits for another.
+	pool, err := database.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(
 		&model.AuthUser{}, &model.UserSettings{}, &model.JobTemplate{}, &model.Inventory{}, &model.InventorySource{}, &model.JobSchedule{}, &model.JobRun{},
 		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.Credential{}, &model.CredentialDelivery{},
@@ -210,6 +214,28 @@ func TestRunsOverlapByDefault(t *testing.T) {
 	}
 	_, tokens := test.salt.started()
 	require.Equal(t, []string{browserToken, browserToken, browserToken}, tokens)
+}
+
+// Agartha signs in to Salt for each of these runs, which takes two connections at once.
+func TestManyRunsShareASmallPool(t *testing.T) {
+	test := newQueueTest(t)
+	servers, job := []*Service{test.server(), test.server()}, test.job(model.OverlapAllow)
+	runs := make([]model.JobRun, 24)
+	var starting sync.WaitGroup
+	for i := range runs {
+		starting.Go(func() {
+			var err error
+			runs[i], err = test.start(servers[i%len(servers)], job, "", nil)
+			require.NoError(t, err)
+		})
+	}
+	starting.Wait()
+	for _, run := range runs {
+		test.atSalt(run.ID)
+	}
+	var token string
+	require.NoError(t, test.database.Raw("SELECT token FROM user_settings").Scan(&token).Error)
+	require.Equal(t, "old", token)
 }
 
 func TestRefusedRunLeavesNothing(t *testing.T) {

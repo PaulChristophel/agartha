@@ -588,6 +588,23 @@ Superusers find **Administration** in the menu. There they can make other users 
 
 The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
+### Database connections
+
+Agartha shares PostgreSQL with Salt, so each Agartha server limits how many connections it opens. When all are in use, requests and jobs wait for a free one.
+
+| Setting in `db` | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_open_connections` | `AGARTHA_DB_MAX_OPEN_CONNECTIONS` | `20` | Connections of one server at most. At least 2, or 0 for no limit. |
+| `max_idle_connections` | `AGARTHA_DB_MAX_IDLE_CONNECTIONS` | `5` | How many stay open while nothing uses them. |
+| `connection_max_lifetime` | `AGARTHA_DB_CONNECTION_MAX_LIFETIME` | `30m` | When a connection is replaced. 0 means never. |
+| `connection_max_idle_time` | `AGARTHA_DB_CONNECTION_MAX_IDLE_TIME` | `5m` | When an unused connection is closed. 0 means never. |
+
+The limit counts per server. To size it, take `max_connections` of PostgreSQL (100 by default), subtract `superuser_reserved_connections` (3), what the Salt masters need at their busiest and what other programs use, and divide the rest by the number of Agartha servers. Count the additional servers that run during a rolling update. Leave one more connection per server for `/ready`, which opens one for a moment while all others are in use, and three for `agartha migrate`. For example, two servers with a third during updates and 30 connections for Salt leave (100 - 3 - 30 - 3 - 3) / 3 = 20 for each.
+
+With PgBouncer in between, the servers share its `default_pool_size` (20 by default) with everything else that uses the same database and user. With `pool_mode = session`, Agartha's limits together must stay below that. With `pool_mode = transaction`, they may be higher, and queries then wait in PgBouncer. But a sign-in to Salt holds one connection for a lock while it uses a second one, and up to a quarter of `max_open_connections` can hold such locks. All servers' quarters together must stay well below the pool size, or sign-ins can wait for each other.
+
+`GET /ready` doesn't fail because all connections are in use, only if the database doesn't answer. The [metrics](#metrics) show how many connections are in use and how long requests waited for one. If that time grows steadily, raise the limit.
+
 ### Forwarding the audit log
 
 `forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. Agartha never sends dropped events again, but the audit log in the database has all of its entries, until you let Agartha delete old ones.
@@ -602,7 +619,7 @@ Agartha keeps the audit log for good unless `cleanup.audit_days` in the configur
 
 ### Metrics
 
-`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs by state, including queued ones. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
+`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, unfinished runs by state, including queued ones, and the [database connections](#database-connections) of the server that answers. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
 
 ```yaml
 scrape_configs:

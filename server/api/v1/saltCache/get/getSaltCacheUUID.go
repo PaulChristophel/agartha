@@ -31,7 +31,7 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt cache item to retrieve"
 //	@Security		Bearer
 func GetSaltCacheUUID(c *gin.Context) {
-	db := saltaccess.Cache(db.DB, table)
+	db := saltaccess.Cache(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltCache model.SaltCache
 

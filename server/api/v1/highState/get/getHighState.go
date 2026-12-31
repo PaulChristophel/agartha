@@ -28,7 +28,7 @@ import (
 //	@Param			id	path	string	true	"id of the salt return item to retrieve"
 //	@Security		Bearer
 func GetHighState(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var highStates []model.HighState
 

@@ -93,7 +93,7 @@ func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
 		}
 		var settings model.UserSettings
 		// Without stored permissions, the user hasn't signed in to Salt.
-		if err := database.Select("salt_permissions").Where("user_id = ?", user.ID).Limit(1).Find(&settings).Error; err != nil {
+		if err := database.WithContext(c.Request.Context()).Select("salt_permissions").Where("user_id = ?", user.ID).Limit(1).Find(&settings).Error; err != nil {
 			httputil.NewError(c, http.StatusInternalServerError, "Unable to authorize Salt access.")
 			c.Abort()
 			return
@@ -216,7 +216,7 @@ func AdministrationRequired() gin.HandlerFunc {
 
 func loadSaltPermissions(c *gin.Context, database *gorm.DB, userID uint) (any, bool) {
 	var settings model.UserSettings
-	err := database.Select("salt_permissions").Where("user_id = ?", userID).First(&settings).Error
+	err := database.WithContext(c.Request.Context()).Select("salt_permissions").Where("user_id = ?", userID).First(&settings).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			httputil.NewError(c, http.StatusForbidden, "Permission denied: no Salt permissions are available.")
