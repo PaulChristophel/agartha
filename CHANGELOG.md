@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.68.0](https://github.com/PaulChristophel/agartha/compare/v0.67.0...v0.68.0) (2026-12-31)
+
+
+### Features
+
+* API tokens for service accounts, limited to chosen actions ([4dc533f](https://github.com/PaulChristophel/agartha/commit/4dc533f7dc4a1b127e184270a4f8c2048470a667))
+* API tokens for service accounts, limited to chosen actions ([02dd98f](https://github.com/PaulChristophel/agartha/commit/02dd98f7ea2a61c95107d303a50b832cdd0d8e80))
+
+
+### Bug Fixes
+
+* keep watching runs after a failed read, without rereading their output ([83f7973](https://github.com/PaulChristophel/agartha/commit/83f79732328805dfa3f9c3ad6dbb05eab518b301))
+* keep watching runs after a failed read, without rereading their output ([b116f17](https://github.com/PaulChristophel/agartha/commit/b116f178efdaa87a1419f5884fb278f9e7833e01))
+
 ## [0.67.0](https://github.com/PaulChristophel/agartha/compare/v0.66.0...v0.67.0) (2026-12-31)
 
 
