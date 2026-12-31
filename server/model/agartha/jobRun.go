@@ -118,6 +118,8 @@ type RunStep struct {
 	Wait int `json:"wait" example:"30"`
 	// Approval tells that someone has to let the step start.
 	Approval bool `json:"approval"`
+	// ApprovalByOther tells that whoever started the rollout can't do that, as in RolloutStep.
+	ApprovalByOther bool `json:"approval_by_other,omitempty"`
 	// ApprovalTimeout is how many minutes it waits for that, as in RolloutStep.
 	ApprovalTimeout int `json:"approval_timeout,omitempty" example:"240"`
 	// TimeLimit is how many minutes the step may take.

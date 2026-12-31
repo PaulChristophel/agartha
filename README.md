@@ -271,6 +271,10 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - Playbooks can pass values on, as in Tower. If a playbook sets a variable with `set_stats`, the steps that follow it get the value if they run a playbook whose saved job asks for that variable in its survey. It wins over the answer in the step, but not over the survey of the rollout. The value must fit the question. The step fails if minions or devices set different values in the same task, or if the value has a template in it. Commands don't get values.
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
 - A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Agartha tells the channels of the schedule, or those of the saved job if someone started the rollout, unless these notify nobody.
+- **Someone other than whoever started the rollout must approve it** asks for a second person. Whoever started the rollout then can't approve that step, not even as the owner of the saved job, as a member of a team that may edit it, or as a superuser, but can still stop the rollout. The owner of the schedule counts as the starter of scheduled rollouts and those that webhooks start, whoever pushed the commit, and the owner of the token counts for API tokens. Know its limits:
+  - Whoever may edit the rollout can turn the option off and start it then. Whoever may use it can save a copy without the option. The option is read when the rollout starts, so this doesn't change rollouts that already run. The audit log shows who changed the saved job.
+  - It holds back the step, not the saved job that the step runs. Whoever may use that job can also run it on its own.
+  - Someone else has to be able to approve: the owner, a member of a team that may edit the rollout, or a superuser. Otherwise the step fails once its approval time limit is over. The dialog warns if the rollout isn't shared with a team that may edit it, but it doesn't check whether that team has other members.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
 - The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
@@ -319,7 +323,7 @@ Each team gets a role for what is shared with it:
 - **Can use** lets its members see and run it.
 - **Can use and edit** also lets them change it. Only the owner and superusers can delete it or change with whom it is shared. Teams can only use credentials, not edit them.
 
-**Runs** on the Saved jobs page shows who ran a job and with what result. Teams see the runs of the saved jobs that are shared with them, including the answers to surveys, but not the names of minions that Salt doesn't let them manage. Teams with the edit role can also approve the steps of rollouts and stop them. Commands that people start by hand are only on the Jobs page. Runs from before version 0.42 only show there if they were rollouts.
+**Runs** on the Saved jobs page shows who ran a job and with what result. Teams see the runs of the saved jobs that are shared with them, including the answers to surveys, but not the names of minions that Salt doesn't let them manage. Teams with the edit role can also approve the steps of rollouts and stop them, but members can't approve a step that needs someone else if they started the rollout. Commands that people start by hand are only on the Jobs page. Runs from before version 0.42 only show there if they were rollouts.
 
 Sharing grants no access to minions. Whoever runs a job still needs Salt's permission for it, and jobs use the credentials and inventories that this person may use.
 
@@ -368,7 +372,7 @@ To follow a run instead, `GET /api/v1/runs/<id>/stream` sends it as a server-sen
 To repeat a request safely after a timeout, send a header such as `Idempotency-Key: deploy-4711` with the POST. The same request with the same key returns the run that it started before instead of starting another.
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
-- A token that only reads can't start anything. It gets minions with their grains, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them. It only gets the pillar of minions if **Include pillar** was ticked, because pillar often holds secrets. Returns can still show pillar if a job printed it, such as `pillar.items`. Tokens from version 0.63.0 can't read pillar anymore; create a new one if a script needs it.
+- A token that only reads can't start anything. It gets minions with their grains, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them. It only gets the pillar of minions if **Include pillar** was ticked, because pillar often holds secrets. Returns can still show pillar if a job printed it, such as `pillar.items`; `salt.restrict_pillar` [hides the most common ones](#restricting-pillar). Tokens from version 0.63.0 can't read pillar anymore; create a new one if a script needs it.
 - Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.
@@ -474,6 +478,24 @@ Agartha shows users the minions that their Salt permissions let them run somethi
 Playbooks can run from the Salt master only for users who may run any command both there (`@runner` or `salt.cmd`) and on all minions (`.*` or `cmd.*`), because the master controls every minion. This decides what Agartha offers. Salt itself accepts `salt.cmd` from everyone who is granted it, so grant it only to people who may control all minions.
 
 Permissions are read at sign-in, so changes in Salt apply from the next one.
+
+#### Restricting pillar
+
+By default everyone who can see a minion can read its pillar, even if Salt only lets them run `test.ping` there. Set `salt.restrict_pillar: true` (or `AGARTHA_SALT_RESTRICT_PILLAR=true`) to open pillar only to users who could also get it from Salt:
+
+- Users see the pillar of a minion if they may run `pillar.items`, `pillar.data`, `pillar.item`, `pillar.get`, `pillar.fetch` or `pillar.raw` on it. Rules match as in Salt, so `pillar.*` and `.*` count too, with a target or for all minions. `pillar.ls`, `pillar.keys` and `pillar.obfuscate` don't count, because they show no values. Neither do rules that only allow certain arguments.
+- The runners `cache.pillar` and `pillar.show_pillar` open the pillar of all minions, also through `@runner`, `@cache` or `@pillar`.
+- Without that, the pages say that the pillar is hidden. Filters, sorting, exports and the list of pillar keys treat it as missing.
+- Results of `pillar.*` functions and of those two runners are hidden in the same way. Users still see that the job ran and whether it succeeded.
+- Events and the raw Salt cache can contain any pillar, so reading them also needs the pillar of all minions.
+- API tokens never get more than their owner. Those without **Include pillar** don't get the results of `pillar.*` either, even if their owner is a superuser.
+- Superusers and staff still see everything.
+
+The setting hides pillar by where it is stored, not by its content. These can still show pillar values to users who can see the minion:
+
+- Results of other functions that print them, such as the changes of a state, `cmd.run` or `config.get`, and with them conformity and the problems of runs.
+- The arguments of jobs, and grains, mine data and Ansible facts that were filled from pillar.
+- Salt itself. Agartha passes commands on and Salt applies its own rules: users who may run states or shell commands on a minion can usually get its pillar that way, and targeting by pillar (`I@`) can confirm guessed values.
 
 ### Single sign-on
 

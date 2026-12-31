@@ -15,8 +15,11 @@ import useMinionPaginated, {
 import { downloadBlob } from 'src/utils/downloadBlob.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import { useSaltAccess } from 'src/api/saltAccess.ts';
+
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import PillarHidden from 'src/components/PillarHidden.tsx';
 import RefreshControls from 'src/components/RefreshControls.tsx';
 
 import MinionsTable from './MinionsTable.tsx';
@@ -26,6 +29,7 @@ import { toCSV, parseKeys, parseList, toKeyParam, toFilterParam } from './minion
 const MinionsView: React.FC = () => {
   const filters = useListFilters(['minion_id'], 50);
   const auto = useAutoRefresh();
+  const access = useSaltAccess();
   const { get, set, setAll, page, limit, orderBy } = filters;
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
@@ -101,6 +105,13 @@ const MinionsView: React.FC = () => {
         pillarFilters={pillarFilters}
         setPillarFilters={(values) => set('pillar_filters', values.join(','))}
       />
+      {access && !access.all_pillar && (pillarKeys.length > 0 || pillarFilters.length > 0) && (
+        <PillarHidden>
+          {access.pillar_targets.length === 0
+            ? 'Salt doesn’t let you read pillar, so filters treat all minions as having none.'
+            : `Salt only lets you read the pillar of ${access.pillar_targets.join(', ')}. Filters treat other minions as having none.`}
+        </PillarHidden>
+      )}
       <ListNote
         of="minions"
         onlyLastWeek={false}

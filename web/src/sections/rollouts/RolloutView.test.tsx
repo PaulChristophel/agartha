@@ -147,7 +147,17 @@ describe('RolloutView', () => {
       waiting_since: '2026-12-20T10:01:00Z',
       approvals: [],
       trigger: { branch: 'main', repository: 'team/app', commit: '0123456789abcdef' },
-      steps: [step, { ...step, name: 'Everything', approval: true, run: null, state: 'approval' }],
+      steps: [
+        step,
+        {
+          ...step,
+          name: 'Everything',
+          approval: true,
+          approvable: true,
+          run: null,
+          state: 'approval',
+        },
+      ],
     });
     const [, second] = await screen.findAllByRole('listitem');
     expect(within(second).getByText('Needs approval')).toBeVisible();
@@ -156,6 +166,33 @@ describe('RolloutView', () => {
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs/7/approve', { step: 1 })
     );
+  });
+
+  it.each([
+    [null, /because you started the rollout and the step needs someone else’s approval/],
+    [3, /because your schedule started the rollout/],
+  ])('tells who started a rollout why they can’t approve it', async (schedule_id, reason) => {
+    show({
+      state: 'running',
+      schedule_id,
+      started_by: 'ann',
+      waiting_since: '2026-12-20T10:01:00Z',
+      steps: [
+        step,
+        {
+          ...step,
+          name: 'Everything',
+          approval: true,
+          approval_by_other: true,
+          approvable: false,
+          run: null,
+          state: 'approval',
+        },
+      ],
+    });
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
   });
 
   it('only shows a rollout to whoever may not approve it', async () => {

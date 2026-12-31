@@ -13,6 +13,8 @@ import useRefreshKeys from 'src/hooks/saltMinion/useRefreshKeys.ts';
 import useFetchGrainsKeys from 'src/hooks/saltMinion/useFetchGrainsKeys.ts';
 import useFetchPillarKeys from 'src/hooks/saltMinion/useFetchPillarKeys.ts';
 
+import { useSaltAccess } from 'src/api/saltAccess.ts';
+
 import FilterTypeaheadSelect, {
   type FilterTypeaheadOption,
 } from 'src/components/FilterTypeaheadSelect.tsx';
@@ -104,6 +106,9 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
     error: pillarsError,
     isEmpty: pillarsEmpty,
   } = useFetchPillarKeys(debouncedPillarInputValue, pillarPage, revision);
+  const access = useSaltAccess();
+  // Refreshing can't find keys that Salt doesn't let the user read.
+  const pillarKeysMissing = pillarsEmpty && Boolean(access?.all_pillar);
 
   useEffect(() => {
     const initialListsLoaded =
@@ -114,7 +119,7 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
       debouncedGrainInputValue === '' &&
       debouncedPillarInputValue === '';
 
-    if (initialListsLoaded && (grainsEmpty || pillarsEmpty) && !autoRefreshAttempted.current) {
+    if (initialListsLoaded && (grainsEmpty || pillarKeysMissing) && !autoRefreshAttempted.current) {
       autoRefreshAttempted.current = true;
       void refreshKeys();
     }
@@ -124,8 +129,8 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
     grainPage,
     grainsEmpty,
     grainsLoading,
+    pillarKeysMissing,
     pillarPage,
-    pillarsEmpty,
     pillarsLoading,
     refreshKeys,
   ]);
@@ -333,7 +338,11 @@ const MinionsSearch: React.FC<MinionsSearchProps> = ({
             label="SELECT Pillar"
             error={Boolean(pillarsError) && !hasMorePillars}
             helperText={
-              Boolean(pillarsError) && !hasMorePillars ? 'Failed to load pillar keys' : ''
+              Boolean(pillarsError) && !hasMorePillars
+                ? 'Failed to load pillar keys'
+                : access && !access.all_pillar
+                  ? 'Only lists pillar that Salt lets you read'
+                  : ''
             }
             slotProps={{
               ...params.slotProps,

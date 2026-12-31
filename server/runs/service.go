@@ -607,6 +607,14 @@ func describe(run model.JobRun) notify.Message {
 	if run.State == model.RunRunning && run.WaitingSince != nil {
 		message.Event, message.Title = "approval", run.Name+" waits for your approval"
 		message.Lines = []string{"The rollout goes on with the next step once you approve it."}
+		if asksOthers(run) {
+			message.Title = run.Name + " waits for someone else's approval"
+			starter := "whoever started it"
+			if run.ScheduleID != nil {
+				starter = "the owner of the schedule"
+			}
+			message.Lines = []string{"The rollout goes on with the next step once someone other than " + starter + " approves it."}
+		}
 		return message
 	}
 	switch run.State {

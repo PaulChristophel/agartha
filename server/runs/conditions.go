@@ -40,6 +40,23 @@ func approved(run model.JobRun, step int) bool {
 	return slices.ContainsFunc(run.Approvals, func(approval model.Approval) bool { return approval.Step == step })
 }
 
+// MayApprove tells whether a step lets a user approve it who may approve the steps of the rollout
+// otherwise. The user of a run is whoever started it: also the owner of a schedule or an API token.
+func MayApprove(run model.JobRun, step int, user uint) bool {
+	return !run.Steps[step].ApprovalByOther || run.UserID != user
+}
+
+// asksOthers tells whether the steps that asked last all need someone other than who started the rollout.
+func asksOthers(run model.JobRun) bool {
+	if len(run.Asked) == 0 {
+		return false
+	}
+	last := run.Asked[len(run.Asked)-1].At
+	return !slices.ContainsFunc(run.Asked, func(asked model.Asked) bool {
+		return asked.At.Equal(last) && MayApprove(run, asked.Step, run.UserID)
+	})
+}
+
 // approvalWait is how long a step waits for an approval.
 func approvalWait(step model.RunStep) time.Duration {
 	if step.ApprovalTimeout > 0 {

@@ -180,3 +180,34 @@ it('lists the minions that never answered', async () => {
   expect(screen.getAllByRole('row')).toHaveLength(2);
   expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
 });
+
+it('explains returns with pillar that Salt hides', async () => {
+  const row = { id: 'web1', jid: '7', fun: 'pillar.items', success: true, alter_time: null };
+  api.get.mockResolvedValue({
+    data: {
+      jid: '7',
+      load: { fun: 'pillar.items' },
+      returns: [
+        { ...row, pillar_hidden: true },
+        { ...row, id: 'web2' },
+      ],
+      targeted_count: 2,
+      pending_count: 0,
+      returned_count: 2,
+      successful_count: 2,
+      failed_count: 0,
+      started_at: null,
+      last_return_at: null,
+    },
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <JobDetailsPanel jid="7" />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText(/contains pillar that Salt doesn’t let you read/)).toBeVisible();
+  // Only the other minion offers its output.
+  expect(screen.getAllByText('Full return')).toHaveLength(1);
+});

@@ -100,7 +100,7 @@ func TestJobOfKeepsEverything(t *testing.T) {
 			{JobID: 7, TgtType: "glob", TimeLimit: 5},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{}},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
-			{JobID: 8, Tgt: "3", TgtType: model.TargetInventory, Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, TimeLimit: 9},
+			{JobID: 8, Tgt: "3", TgtType: model.TargetInventory, Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, ApprovalByOther: true, ApprovalTimeout: 30, TimeLimit: 9},
 		},
 	}
 	shown, err := jobOf(stored, fakeNames{})
@@ -109,7 +109,7 @@ func TestJobOfKeepsEverything(t *testing.T) {
 		{Job: "job", TimeLimit: 5},
 		{Job: "job", TimeLimit: 5, After: &[]model.StepAfter{}},
 		{Job: "job", TimeLimit: 5, After: &[]model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
-		{Job: "job", Tgt: "inventory", TgtType: "inventory", Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, TimeLimit: 9},
+		{Job: "job", Tgt: "inventory", TgtType: "inventory", Answers: map[string]any{"a": 1.0}, Wait: 2, Approval: true, ApprovalByOther: true, ApprovalTimeout: 30, TimeLimit: 9},
 	}, shown.Steps)
 	// An empty list differs from a missing one, also in the file.
 	text, err := encode(File{Agartha: format, Jobs: []Job{shown}})
@@ -151,3 +151,19 @@ func (fakeNames) playbook(_ uint, version int) (string, int, error) {
 	return "playbook", version, nil
 }
 func (fakeNames) credential(uint) (string, error) { return "credential", nil }
+
+func TestImportKeepsApprovals(t *testing.T) {
+	i := &importer{jobs: map[string]uint{"Ping": 5}}
+	for text, step := range map[string]model.RolloutStep{
+		"approval: true": {Approval: true},
+		"approval: true, approval_by_other: true": {Approval: true, ApprovalByOther: true},
+	} {
+		file, err := decode("agartha: 1\njobs: [{name: Roll, steps: [{job: Ping, time_limit: 5}, {job: Ping, time_limit: 5, " + text + "}]}]")
+		require.NoError(t, err)
+		input, err := i.input(file.Jobs[0])
+		require.NoError(t, err)
+		step.JobID, step.TimeLimit = 5, 5
+		require.Equal(t, step, input.Steps[1], text)
+		require.Empty(t, input.Validate())
+	}
+}

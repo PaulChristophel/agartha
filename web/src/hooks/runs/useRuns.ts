@@ -69,7 +69,7 @@ export interface Run {
   trigger?: Record<string, string> | null;
   /** The user whose rights the run has. */
   started_by?: string;
-  /** Whether the caller may approve the steps of a rollout and stop it. */
+  /** Whether the caller may stop a rollout, and approve its steps unless they need someone else. */
   manageable?: boolean;
 }
 
@@ -106,6 +106,10 @@ export interface RunStep {
   wait: number;
   /** Whether someone has to let it start. */
   approval?: boolean;
+  /** Whether that has to be someone other than who started the rollout. */
+  approval_by_other?: boolean;
+  /** Whether the caller may do that. */
+  approvable?: boolean;
   /** Minutes to wait for the approval; 0 or missing is 7 days. */
   approval_timeout?: number;
   time_limit: number;

@@ -16,7 +16,7 @@ import (
 // ListSaltMinionPillarKeys func retrieves the list of JSON keys from the materialized view with optional filtering and pagination
 //
 //	@Summary		Retrieve the list of JSON keys from the salt_minions pillar with optional filtering and pagination
-//	@Description	Retrieve the list of JSON keys from the salt_minions pillar with optional filtering and pagination
+//	@Description	Retrieve the list of JSON keys from the salt_minions pillar with optional filtering and pagination. It only has the keys of minions whose pillar the user can read.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json

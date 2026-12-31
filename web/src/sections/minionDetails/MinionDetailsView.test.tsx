@@ -13,13 +13,16 @@ const mocks = vi.hoisted(() => ({
   cacheError: null as Error | null,
   grains: {},
   pillar: {},
+  pillarHidden: false,
+  access: { all_pillar: true },
   facts: null as null | { run_name: string; facts: Record<string, unknown>; facts_at: string },
 }));
 
 vi.mock('src/api/client.ts', () => ({
   apiClient: { post: mocks.post },
-  isApiError: () => false,
+  isApiError: (error: object | null) => error !== null && 'status' in error,
 }));
+vi.mock('src/api/saltAccess.ts', () => ({ useSaltAccess: () => mocks.access }));
 vi.mock('src/hooks/saltCache/useCachePaginated.ts', () => ({
   default: function useMockCache({ bank, key }: { bank?: string; key?: string }) {
     const caches = useMemo(
@@ -38,7 +41,12 @@ vi.mock('src/hooks/saltCache/useCachePaginated.ts', () => ({
   },
 }));
 vi.mock('src/hooks/saltMinion/useSaltMinionID.ts', () => ({
-  default: () => ({ grains: mocks.grains, pillar: mocks.pillar, isLoading: false }),
+  default: () => ({
+    grains: mocks.grains,
+    pillar: mocks.pillar,
+    pillarHidden: mocks.pillarHidden,
+    isLoading: false,
+  }),
 }));
 vi.mock('src/hooks/saltMinion/useAnsibleFacts.ts', () => ({
   default: () => ({ data: mocks.facts, isLoading: false }),
@@ -59,6 +67,8 @@ describe('MinionDetailsView', () => {
     mocks.caches = [];
     mocks.cacheError = null;
     mocks.facts = null;
+    mocks.pillarHidden = false;
+    mocks.access = { all_pillar: true };
     mocks.post.mockReset().mockResolvedValue({ data: {} });
   });
 
@@ -73,6 +83,24 @@ describe('MinionDetailsView', () => {
     );
     return router;
   };
+
+  it('explains hidden pillar and the missing tabs instead of showing errors', () => {
+    mocks.pillarHidden = true;
+    mocks.access = { all_pillar: false };
+    mocks.cacheError = Object.assign(new Error('Permission denied'), { status: 403 });
+    renderView('/minion/minion-1?tab=pillar');
+    expect(screen.getByText(/doesn’t let you read the pillar of this minion/)).toBeInTheDocument();
+    expect(screen.getByText(/Tabs with other cached data are missing/)).toBeInTheDocument();
+    expect(screen.queryByText('data viewer')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Permission denied/)).not.toBeInTheDocument();
+  });
+
+  it('still shows other errors of the cache', () => {
+    mocks.access = { all_pillar: false };
+    mocks.cacheError = new Error('offline');
+    renderView();
+    expect(screen.getByText(/offline/)).toBeInTheDocument();
+  });
 
   it('shows Ansible facts right after grains and pillar when a playbook gathered some', async () => {
     mocks.caches = [{ bank: 'other_cache', psql_key: 'minions/minion-1', id: 'other' }];

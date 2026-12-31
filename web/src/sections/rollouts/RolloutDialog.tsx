@@ -227,6 +227,15 @@ const StepFields: React.FC<StepFieldsProps> = ({
         )}
         {!first && step.approval && (
           <>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={step.approval_by_other ?? false}
+                  onChange={(event) => onChange({ approval_by_other: event.target.checked })}
+                />
+              }
+              label="Someone other than whoever started the rollout must approve it"
+            />
             <TextField
               type="number"
               label="Minutes to wait for the approval"
@@ -237,9 +246,11 @@ const StepFields: React.FC<StepFieldsProps> = ({
               slotProps={{ htmlInput: { min: 1, max: 10_080 }, inputLabel: { shrink: true } }}
             />
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              Whoever started the rollout can approve it, and superusers. If nobody does in time, at
-              most 7 days, the step counts as failed: steps that follow its failure start, and the
-              others don’t.
+              {step.approval_by_other
+                ? 'The owner of this rollout, teams that may edit it and superusers can approve the step, but not whoever started the rollout. For schedules and webhooks, that is the owner of the schedule. Whoever may edit this rollout can turn this off for later runs.'
+                : 'Whoever started the rollout can approve it, and so can its owner, teams that may edit it, and superusers.'}{' '}
+              If nobody does in time, at most 7 days, the step counts as failed: steps that follow
+              its failure start, and the others don’t.
             </Typography>
           </>
         )}
@@ -294,6 +305,10 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     );
   };
   const hidden = steps.some((step) => !reachesAll(jobOf(step), sharing));
+  // Whoever is in a team isn't known here, so a team counts as someone else.
+  const onlySuperusers =
+    savedSteps(steps).some((step) => step.approval_by_other) &&
+    !sharing.teams.some(({ role }) => role === 'edit');
   const nextKey = () => Math.max(...steps.map(({ key }) => key)) + 1;
   const selected = Math.max(
     0,
@@ -487,6 +502,13 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
               <Alert severity="info">
                 Whoever it is shared with can see and run it, with their own Salt permissions.
                 {hidden && ' To run it, they also need the jobs of all steps.'}
+              </Alert>
+            )}
+            {onlySuperusers && (
+              <Alert severity="warning">
+                When the owner starts this rollout, only other superusers can approve the steps that
+                need someone else. Share it with a team that may edit it to let its members approve
+                them.
               </Alert>
             )}
             {!copy && job?.edited_by && (

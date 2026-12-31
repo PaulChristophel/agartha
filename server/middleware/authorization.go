@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -28,7 +29,8 @@ const (
 // superusers are explicit operational overrides; ordinary users are authorized
 // from the effective Salt permissions cached after Salt login.
 //
-// It also sets the minions whose data the handlers may return.
+// It also sets the minions whose data the handlers may return, and with salt.restrict_pillar those
+// whose pillar they may.
 func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := AuthenticatedUser(c)
@@ -37,8 +39,16 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
+		restrictPillar := config.Current().Salt.RestrictPillar
+		set := func(scope saltaccess.Scope) {
+			// The job results that hold pillar are hidden from such tokens too then.
+			if restrictPillar && !ReadsPillar(c) {
+				scope = scope.WithoutPillar()
+			}
+			saltaccess.Set(c, scope)
+		}
 		if user.IsSuperuser || user.IsStaff {
-			saltaccess.Set(c, saltaccess.Everything())
+			set(saltaccess.Everything())
 			c.Next()
 			return
 		}
@@ -57,7 +67,11 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
-		saltaccess.Set(c, saltaccess.Parse(permissions))
+		scope := saltaccess.Parse(permissions)
+		if restrictPillar {
+			scope = scope.RestrictPillar(permissions)
+		}
+		set(scope)
 		c.Next()
 	}
 }

@@ -118,11 +118,13 @@ type Step struct {
 	Tgt     string         `json:"tgt,omitempty"`
 	TgtType string         `json:"tgtType,omitempty"`
 	// After is missing if the step before has to succeed. An empty list starts with the rollout.
-	After     *[]model.StepAfter `json:"after,omitempty"`
-	Any       bool               `json:"any,omitempty"`
-	Wait      int                `json:"wait,omitempty"`
-	Approval  bool               `json:"approval,omitempty"`
-	TimeLimit int                `json:"time_limit"`
+	After    *[]model.StepAfter `json:"after,omitempty"`
+	Any      bool               `json:"any,omitempty"`
+	Wait     int                `json:"wait,omitempty"`
+	Approval bool               `json:"approval,omitempty"`
+	// ApprovalByOther keeps whoever started the rollout from approving the step.
+	ApprovalByOther bool `json:"approval_by_other,omitempty"`
+	TimeLimit       int  `json:"time_limit"`
 	// ApprovalTimeout is in minutes; 0 is 7 days.
 	ApprovalTimeout int `json:"approval_timeout,omitempty"`
 }

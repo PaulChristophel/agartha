@@ -31,6 +31,18 @@ describe('rollout steps', () => {
     expect(approvalTimeoutValid(drafts[2])).toBe(true);
   });
 
+  it('asks for someone else only in steps that need an approval', () => {
+    const drafts = [
+      { ...newStep(0), approval: true, approval_by_other: true },
+      { ...newStep(1), approval: true, approval_by_other: true },
+      { ...newStep(2), approval: false, approval_by_other: true },
+      { ...newStep(3), approval: true },
+    ];
+    const saved = savedSteps(drafts);
+    expect(saved.map((step) => step.approval_by_other)).toEqual([false, true, false, false]);
+    expect(savedSteps(draftSteps(saved))).toEqual(saved);
+  });
+
   it('drops the wait of whichever step comes first', () => {
     const drafts = [
       { ...newStep(0), job_id: 1, wait: '30' },
@@ -47,6 +59,7 @@ describe('rollout steps', () => {
         any: false,
         wait: 0,
         approval: false,
+        approval_by_other: false,
         approval_timeout: 0,
         time_limit: 60,
       },
@@ -59,6 +72,7 @@ describe('rollout steps', () => {
         any: false,
         wait: 15,
         approval: false,
+        approval_by_other: false,
         approval_timeout: 0,
         time_limit: 60,
       },

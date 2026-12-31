@@ -14,6 +14,8 @@ export interface JobReturn {
   alter_time: string | null;
   /** Only there if it is the only return of the job. useJobOutput loads the others. */
   return: unknown;
+  /** Whether the return holds pillar that Salt doesn't let the user read. */
+  pillar_hidden?: boolean;
 }
 
 export interface JobDetails {

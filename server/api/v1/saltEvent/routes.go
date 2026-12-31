@@ -9,7 +9,8 @@ import (
 )
 
 func AddRoutes(rg *gin.RouterGroup) {
-	grp := rg.Group("/salt_event", saltaccess.RequireFull)
+	// Events hold the returns of all jobs, some of which show pillar.
+	grp := rg.Group("/salt_event", saltaccess.RequireFull, saltaccess.RequireAllPillar)
 
 	grp.GET("/", get.GetSaltEvents)
 	grp.GET("/:id", get.GetSaltEvent)

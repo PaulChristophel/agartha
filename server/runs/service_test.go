@@ -75,6 +75,15 @@ func TestDescribe(t *testing.T) {
 	require.Equal(t, "Patch waits for your approval", message.Title)
 	require.Equal(t, "/rollout/9", message.Path)
 
+	message = describe(model.JobRun{Name: "Patch", ScheduleID: &schedule, State: model.RunRunning, WaitingSince: &waiting, Asked: []model.Asked{{Step: 0, At: waiting}}, Steps: []model.RunStep{{Approval: true, ApprovalByOther: true}}})
+	require.Equal(t, "approval", message.Event)
+	require.Equal(t, "Patch waits for someone else's approval", message.Title)
+	require.Contains(t, message.Lines[0], "other than the owner of the schedule")
+
+	message = describe(model.JobRun{Name: "Patch", State: model.RunRunning, WaitingSince: &waiting, Asked: []model.Asked{{Step: 0, At: waiting}}, Steps: []model.RunStep{{Approval: true, ApprovalByOther: true}}})
+	require.Equal(t, "Patch waits for someone else's approval", message.Title)
+	require.Contains(t, message.Lines[0], "other than whoever started it")
+
 	message = describe(model.JobRun{Name: "Patch", ScheduleID: &schedule, State: model.RunMissed, Message: "Late."})
 	require.Equal(t, "Patch didn't run", message.Title)
 	require.Equal(t, "/schedules?schedule=4", message.Path)
