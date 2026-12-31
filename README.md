@@ -307,7 +307,7 @@ A superuser then gives the group to a team, under **Salt permissions** on the Te
 - Users still have to be in the directory that the master asks.
 - If the master can't read the teams, users keep what they have through `external_auth` and LDAP. The master's log tells why.
 
-This needs the current [extras/auth/agartha.py](extras/auth/agartha.py) on the master. The database user in `returner.pgupsert` needs SELECT on `auth_user`, `user_settings`, `team_members`, `team_groups`, `team_salt_groups` and `directory_groups`. Update Agartha before the module, because it creates the table `team_salt_groups`.
+This needs the current [extras/auth/agartha.py](extras/auth/agartha.py) on the master. It connects with the settings in `returner.pgupsert`, or through a `pg_pool` utility module if the master has one and `master_job_cache` is `pg_pool`. The database user needs SELECT on `auth_user`, `user_settings`, `team_members`, `team_groups`, `team_salt_groups` and `directory_groups`. Update Agartha before the module, because it creates the table `team_salt_groups`.
 
 Schedules, webhooks and API tokens run with the rights of one user, so nobody else may slip in changes. If someone other than the owner changes what a job runs or the target, variables or groups of an inventory, it only runs by hand until the owner saves it again. The same goes for the latest version of a playbook, for which the job can also name a fixed version.
 
