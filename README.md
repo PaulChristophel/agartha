@@ -410,7 +410,7 @@ Whoever may use such a credential needs no access to the store; its owner does. 
 
 To turn the store on:
 
-- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets, so keep a copy. [Changing it](#changing-the-main-key) takes a few steps.
+- Set `credentials.key` in the configuration of Agartha to 32 random bytes in base64, such as from `openssl rand -base64 32`. Losing the key loses the stored secrets, so [back it up](#backup-and-restore). [Changing it](#changing-the-main-key) takes a few steps.
 - Set `credentials.delivery_key` to a different key, made the same way. This one can be changed at any time, in Agartha and on the master together.
 - On the Salt master, put [extras/pillar/agartha.py](extras/pillar/agartha.py) in `<extension_modules>/pillar/`, add it to the master configuration and restart the master:
 
@@ -584,6 +584,64 @@ scrape_configs:
     static_configs:
       - targets: [agartha.example.com]
 ```
+
+## Backup and restore
+
+### What to back up
+
+| What | Why |
+| --- | --- |
+| The PostgreSQL database | It holds everything that users created: accounts, teams, credentials, playbooks, device lists, saved jobs, schedules, runs, the audit log and the settings from the Administration page. |
+| The configuration | `config.yaml` and the `AGARTHA_*` environment variables. Neither is in the database. |
+| `credentials.key`, and `credentials.old_key` if it is set | They decrypt the stored credentials. |
+| `http.secret` | It signs sessions, and the secrets of webhooks come from it. |
+
+Keep the keys apart from the backups of the database, such as in a password manager. Whoever has both can read all stored credentials. If `config.yaml` holds the keys, that goes for the file too. Write down which key belongs to which backup when you [change the main key](#changing-the-main-key).
+
+The database needs protection without the keys too. Only the secrets of credentials are encrypted. Channels and the mail password from the Administration page are stored as they are, and Salt's tables can hold pillar, the output of jobs and tokens.
+
+```bash
+pg_dump --format=custom --file=agartha.dump --host=<host> --username=<user> <database>
+```
+
+### What is lost without a key
+
+- **`credentials.key`:** the secrets of all credentials that are stored in Agartha. Nothing brings them back. The credentials themselves stay, with their names and who may use them, so their owners can enter the secrets again after you set a new key. Custom credentials have to be deleted and created again. Credentials that refer to a secret store work again once the sign-in to the store has its secret back.
+- **`http.secret`:** with another one, everyone has to sign in again, and all webhooks get new secrets, which have to be entered at the Git servers again. API tokens and passwords keep working.
+- **`credentials.delivery_key`:** nothing. Set a new one in Agartha and on the Salt master.
+
+### Salt's tables
+
+Salt's returner and cache modules write to the same database: `jids`, `salt_returns`, `salt_events`, `salt_cache` and, if Salt keeps its keys there, `salt_keys`. The names can differ, see `db.tables` in the configuration. A dump of the whole database includes them.
+
+- Stop the Salt master and salt-api while you restore, or they write to the database meanwhile.
+- With `salt_keys`, a restore also takes the keys of minions back to the time of the backup. Minions accepted since then wait to be accepted again, and keys deleted since then are back.
+- The Salt master's own files, such as its configuration and `/etc/salt/pki`, aren't in the database. Back them up with the master.
+- Jobs, returns and events can be most of the database. If you can do without them, leave out their rows, but not the tables, because Agartha's views need those: add `--exclude-table-data='*.salt_events' --exclude-table-data='*.salt_returns' --exclude-table-data='*.jids'` to `pg_dump`. After a restore, the history of jobs is empty then, and minions show no highstate until their next one.
+
+### Restore
+
+1. Stop all Agartha servers, the Salt master and salt-api.
+2. Create an empty database and restore the dump into it. The user needs the right to create the extension `pgcrypto`.
+
+   ```bash
+   pg_restore --no-owner --exit-on-error --host=<host> --username=<user> --dbname=<database> agartha.dump
+   ```
+
+   With `--no-owner`, everything belongs to the user who restores, so use the one in `db.user`. If the Salt master has a database user of its own, check that it still has its rights.
+3. Put the configuration back, with the `credentials.key` from the time of the backup. If you changed the key since then, set `credentials.key` to the new key and `credentials.old_key` to the one from then.
+4. Run `agartha migrate`, with the version of Agartha that made the backup or a later one. It brings the tables of an older version up to date.
+5. Run `agartha reencrypt`. It checks that every stored credential can be decrypted, and encrypts those with the old key again. Without `credentials.old_key` it changes nothing.
+6. Start the Salt master, salt-api and Agartha.
+
+### What to check afterwards
+
+- `agartha reencrypt` listed no credentials that can't be decrypted, and `GET /ready` answers with 200.
+- A playbook with a stored credential runs. That also shows that `agartha.delivery_key` on the Salt master fits.
+- The Minions and Keys pages show what you expect. If Salt keeps its keys in the database, accept or delete the keys that changed since the backup.
+- Accounts and API tokens are as they were at the time of the backup. Deactivate, delete or revoke again what was removed since then, and change passwords again that were changed for a reason.
+- Schedules go on by themselves. Those whose time passed more than 10 minutes ago are listed as missed and run at their next time. Runs that were queued less than 24 hours ago still start, so cancel those that you don't want on the Saved jobs page.
+- A push to a repository with a webhook starts its schedule.
 
 ## Releases
 
