@@ -51,6 +51,8 @@ func ValidateSteps(steps []model.RolloutStep) string {
 			problem = "the approval can take at most 7 days."
 		case step.ApprovalTimeout > 0 && !step.Approval:
 			problem = "only a step that needs an approval can wait for one."
+		case step.ApprovalByOther && !step.Approval:
+			problem = "only a step that needs an approval can need it from someone else."
 		case step.TimeLimit < 1 || step.TimeLimit > maxStepMinutes:
 			problem = "the time limit must be between 1 minute and 7 days."
 		case step.Tgt != "" && (strings.TrimSpace(step.Tgt) == "" || !slices.Contains(targetTypes, step.TgtType)):
@@ -200,7 +202,7 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, in
 	}
 	prepared := model.RunStep{
 		Name: job.Name, Command: command, Playbook: playbook, After: conditions(index, step.After), Any: step.Any,
-		Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit, ApprovalTimeout: step.ApprovalTimeout,
+		Wait: step.Wait, Approval: step.Approval, ApprovalByOther: step.ApprovalByOther, TimeLimit: step.TimeLimit, ApprovalTimeout: step.ApprovalTimeout,
 	}
 	if playbook == nil {
 		switch {
@@ -282,8 +284,12 @@ func (s *Service) StopRollout(run model.JobRun, username string) bool {
 // ErrNotWaiting tells that a rollout doesn't wait for this approval, or not any more.
 var ErrNotWaiting = errors.New("the rollout isn't waiting for this approval")
 
-// Approve lets a rollout go on with a step, counted from 0.
-func (s *Service) Approve(ctx context.Context, id uint, step int, username string) error {
+// ErrOwnRollout tells that a step needs the approval of someone other than who started the rollout.
+var ErrOwnRollout = errors.New("you started this rollout, and this step needs the approval of someone else")
+
+// Approve lets a rollout go on with a step, counted from 0. Whether the user may approve the steps of
+// the rollout at all is up to the caller.
+func (s *Service) Approve(ctx context.Context, id uint, step int, user model.AuthUser) error {
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var run model.JobRun
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -300,6 +306,9 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 		if !asked(step) {
 			return ErrNotWaiting
 		}
+		if !MayApprove(run, step, user.ID) {
+			return ErrOwnRollout
+		}
 		// A step whose approval timed out has a failed run already.
 		var ran int64
 		if err := tx.Model(&model.JobRun{}).Where("parent_id = ? AND step = ?", run.ID, step).Count(&ran).Error; err != nil {
@@ -309,7 +318,7 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 			return ErrNotWaiting
 		}
 		now := time.Now()
-		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: username, At: now})
+		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: user.Username, At: now})
 		if !slices.ContainsFunc(run.Asked, func(other model.Asked) bool { return asked(other.Step) }) {
 			run.Deadline, run.WaitingSince = deadline(run, now), nil
 		}

@@ -11,10 +11,10 @@ export const runPage = (run: Run) =>
 /** Seven days, the longest and the default time that a step waits for its approval. */
 const LONGEST_WAIT = 10_080;
 
-/** What waits for an approval in a rollout, and when it fails if nobody gives it. */
+/** What waits for an approval that the user can give in a rollout, and when it fails if nobody gives it. */
 export function waitingSteps(run: Run) {
   return (run.steps ?? []).flatMap((step, index) =>
-    step.state === 'approval' && step.asked_at
+    step.state === 'approval' && step.approvable && step.asked_at
       ? [
           {
             step: index + 1,
