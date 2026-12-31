@@ -70,6 +70,10 @@ func (f *sharedSalt) results(_ context.Context, jid string) ([]result, error) {
 	return nil, nil
 }
 
+func (f *sharedSalt) outcomes(ctx context.Context, jid string) ([]result, error) {
+	return f.results(ctx, jid)
+}
+
 func (f *sharedSalt) count(ctx context.Context, jid string) (int64, error) {
 	found, err := f.results(ctx, jid)
 	return int64(len(found)), err

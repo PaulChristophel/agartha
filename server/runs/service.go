@@ -38,6 +38,10 @@ const (
 	keepDays = 90
 
 	saveTimeout = 10 * time.Second
+	// readTimeout is for the results of one run, so that a slow read doesn't hold up the others.
+	readTimeout = 30 * time.Second
+	// readTries is how often a run that ended reads what it learned about its hosts.
+	readTries = 3
 )
 
 var errForeignPlaybook = errors.New("someone else saved the latest version of the playbook, so the saved job must name a fixed version")
@@ -390,17 +394,23 @@ const (
 	tooLate     = "There was no result within the time limit."
 )
 
-// watch ends the runs whose results are complete, or whose time is up.
+// watch ends the runs whose results are complete, or whose time is up. A run whose results can't be
+// read now is left for the next round.
 func (s *Service) watch(ctx context.Context) error {
 	var running []model.JobRun
 	err := s.database.WithContext(ctx).Where("state = ? AND jid <> ''", model.RunRunning).Order("id").Find(&running).Error
 	if err != nil {
 		return err
 	}
+	var problems []error
 	for _, run := range running {
-		found, err := s.records.results(ctx, run.JID)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		found, err := s.outcomes(ctx, run)
 		if err != nil {
-			return err
+			problems = append(problems, err)
+			continue
 		}
 		late := time.Now().After(run.Deadline)
 		if run.OnMaster {
@@ -438,7 +448,19 @@ func (s *Service) watch(ctx context.Context) error {
 			s.finish(run, model.RunSucceeded, "")
 		}
 	}
-	return nil
+	return errors.Join(problems...)
+}
+
+// outcomes tells who answered a run so far. What was returned is only there for a run on the master,
+// where it decides whether the run succeeded.
+func (s *Service) outcomes(ctx context.Context, run model.JobRun) ([]result, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	found, err := s.records.outcomes(ctx, run.JID)
+	if err != nil || !run.OnMaster || len(found) == 0 {
+		return found, err
+	}
+	return s.records.results(ctx, run.JID)
 }
 
 // endAbandoned ends runs whose server stopped before Salt had the job. Rollouts are no work of a
@@ -469,11 +491,12 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 
 // end is finish for runs that are in one of the given states.
 func (s *Service) end(run model.JobRun, state, message string, from ...string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
-	defer cancel()
 	now := time.Now()
 	run.State, run.Message, run.FinishedAt = state, message, &now
-	found := s.recapHosts(ctx, run)
+	found := s.recapHosts(run)
+	// Reading large results must not use up the time to save.
+	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
+	defer cancel()
 	run.Hosts = found.recaps
 	columns := []any{"JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts"}
 	if slices.Contains(from, model.RunQueued) && run.ParentID == nil {

@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,8 @@ func TestStreamRun(t *testing.T) {
 	for range 5 {
 		load("running", nil)
 	}
+	// A failed read doesn't end it.
+	mock.ExpectQuery(`SELECT \* FROM "job_runs"`).WillReturnError(errors.New("the database is briefly unavailable"))
 	load("succeeded", time.Now())
 	router := gin.New()
 	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", model.AuthUser{ID: 7}) }), database,

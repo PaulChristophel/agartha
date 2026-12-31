@@ -358,11 +358,7 @@ func (h handler) detail(c *gin.Context) {
 		return
 	}
 	if wait > 0 && run.FinishedAt == nil {
-		err := h.waitForEnd(c, run.ID, time.Duration(wait)*time.Second)
-		if err != nil {
-			fail(c, "load", err)
-			return
-		}
+		h.waitForEnd(c, run.ID, time.Duration(wait)*time.Second)
 		if c.Request.Context().Err() != nil {
 			return
 		}
@@ -409,7 +405,7 @@ func (h handler) whole(c *gin.Context, user model.AuthUser, run model.JobRun) (R
 }
 
 // waitForEnd returns once the run ended, the time is up, the client went away or Agartha stops.
-func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) error {
+func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) {
 	httputil.KeepOpen(c, wait+30*time.Second)
 	ctx := c.Request.Context()
 	timeUp := time.NewTimer(wait)
@@ -419,20 +415,18 @@ func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-h.service.Stopping():
-			return nil
+			return
 		case <-timeUp.C:
-			return nil
+			return
 		case <-again.C:
 		}
 		var going int64
 		err := h.database.WithContext(ctx).Model(&model.JobRun{}).Where("id = ? AND finished_at IS NULL", id).Count(&going).Error
+		// The database can be briefly unavailable. The run is loaded again at the end anyway.
 		if ctx.Err() != nil || (err == nil && going == 0) {
-			return nil
-		}
-		if err != nil {
-			return err
+			return
 		}
 	}
 }

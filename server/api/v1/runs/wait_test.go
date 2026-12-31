@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,9 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
+// unreadable stands for a failed read.
+const unreadable = -1
+
 func TestWaitForRun(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	before := lookAgain
@@ -31,11 +35,12 @@ func TestWaitForRun(t *testing.T) {
 		status   int
 		want     string
 	}{
-		"ends while waiting": {"?wait=5", []int{1, 1, 1, 1, 0}, false, http.StatusOK, `"state":"succeeded"`},
-		"ended before":       {"?wait=5", nil, true, http.StatusOK, `"state":"succeeded"`},
-		"doesn't wait":       {"", nil, false, http.StatusOK, `"state":"running"`},
-		"too long":           {"?wait=61", nil, false, http.StatusBadRequest, ""},
-		"not a number":       {"?wait=x", nil, false, http.StatusBadRequest, ""},
+		"ends while waiting":          {"?wait=5", []int{1, 1, 1, 1, 0}, false, http.StatusOK, `"state":"succeeded"`},
+		"goes on after a failed read": {"?wait=5", []int{1, unreadable, 0}, false, http.StatusOK, `"state":"succeeded"`},
+		"ended before":                {"?wait=5", nil, true, http.StatusOK, `"state":"succeeded"`},
+		"doesn't wait":                {"", nil, false, http.StatusOK, `"state":"running"`},
+		"too long":                    {"?wait=61", nil, false, http.StatusBadRequest, ""},
+		"not a number":                {"?wait=x", nil, false, http.StatusBadRequest, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
@@ -55,8 +60,12 @@ func TestWaitForRun(t *testing.T) {
 					load("running", nil)
 				}
 				for _, going := range test.going {
-					mock.ExpectQuery(`SELECT count\(\*\) FROM "job_runs" WHERE id = \$1 AND finished_at IS NULL`).
-						WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(going))
+					query := mock.ExpectQuery(`SELECT count\(\*\) FROM "job_runs" WHERE id = \$1 AND finished_at IS NULL`)
+					if going == unreadable {
+						query.WillReturnError(errors.New("the database is briefly unavailable"))
+						continue
+					}
+					query.WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(going))
 				}
 				if len(test.going) > 0 {
 					load("succeeded", time.Now())
