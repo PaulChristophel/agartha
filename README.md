@@ -590,7 +590,15 @@ The page also lists every setting Agartha runs with, and whether it came from an
 
 ### Forwarding the audit log
 
-`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. The audit log in the database stays complete either way.
+`forward` in the configuration sends every audit entry and the result of every run to other systems as it happens: to the standard output for the cluster's log collector, to an HTTP address such as an input of Logstash, Fluent Bit or Vector, or to a syslog server. Each event is one JSON object, `{"type": "audit" or "run", "time": ..., "data": ...}`. Results leave out the output of jobs, which can hold secrets. An entry for a job that Salt finishes later comes again with its final status and the same `id`. Events wait in a queue of 1000, so a slow receiver never holds up Agartha; when the queue is full, new events are dropped and the server log says so. Agartha never sends dropped events again, but the audit log in the database has all of its entries, until you let Agartha delete old ones.
+
+### Deleting old audit entries
+
+Agartha keeps the audit log for good unless `cleanup.audit_days` in the configuration, or `AGARTHA_CLEANUP_AUDIT_DAYS`, says after how many days to delete entries: 30 to 3650. Deleted entries can't be restored.
+
+- Superusers see the setting on the Administration page but can't change it there, because someone could hide what they did by shortening the time. Set it to the same value on all servers that share a database, because the shortest time wins.
+- Agartha deletes the entries of whole days, in UTC, so usually once a day. Each cleanup adds an entry to the audit log with the number of deleted entries and the date before which they were made. It has the username Agartha, is found under **Audit log** in the list of kinds, and is forwarded like any other. A large backlog takes several rounds, each with an entry of its own.
+- The cleanup can't take entries from the forwarding queue, which holds its own copies. But entries that were dropped from the queue or that a receiver didn't accept exist only in the database. If the other system is your archive, keep entries here long enough to notice gaps there.
 
 ### Metrics
 

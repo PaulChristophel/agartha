@@ -191,14 +191,17 @@ alerts:
   # two weeks before. This starts once there are counts of a week.
   failures: true
 
-# Deletes what Salt stored in the database once it is this many days old: 0, which deletes nothing,
-# or 7 to 3650. Salt can do the same with keep_jobs_seconds. What is deleted can't be restored.
+# Deletes what is this many days old from the database. 0, the default, deletes nothing. What is deleted
+# can't be restored.
 cleanup:
-  # Jobs and their returns. The latest highstate of each minion stays. It must be more than
-  # alerts.quiet_days.
+  # Jobs and their returns, after 7 to 3650 days. The latest highstate of each minion stays. It must be
+  # more than alerts.quiet_days. Salt can do the same with keep_jobs_seconds.
   jobs_days: 0
-  # Events of the Salt master.
+  # Events of the Salt master, after 7 to 3650 days.
   events_days: 0
+  # Agartha's audit log, after 30 to 3650 days. Superusers can't change this on the administration page,
+  # because someone could hide what they did that way. Each cleanup is recorded in the audit log.
+  audit_days: 0
 
 # Numbers for Prometheus at /metrics. They cover all minions, so they need a token of their own, which
 # the monitoring system sends as a bearer token: at least 32 characters, such as from
