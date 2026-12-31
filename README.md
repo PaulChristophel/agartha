@@ -99,15 +99,13 @@ This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion wi
 podman build --file glibc.podmanfile --target debian --build-arg ENV=debug --tag agartha:test .
 ```
 
-## Nightly dependency update
+## Nightly dependency release
 
-Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and opens or updates a pull request from the branch `nightly/dependencies`. Merge it when its checks pass; the update then goes into the next release. Nothing reaches `master` or a release without you.
+Each night, `.github/workflows/nightly.yaml` updates the Go modules, the frontend packages and the tool versions in the podmanfiles, and runs the pull request quality gate on the result, including the [vulnerability scans](#vulnerability-scans). If it passes, the update goes to `master` and is released as the next patch version, without anyone having to do anything. The release pull request is left open if `master` also has other unreleased commits.
 
-- Without the secret `RELEASE_PLEASE_TOKEN`, GitHub holds the checks back until you choose **Approve workflows to run** on the pull request. See [Token for the pull requests](#token-for-the-pull-requests).
-- If you push commits of your own to the branch, the nightly update leaves it alone until you merge the pull request or delete the branch.
-- Closing the pull request doesn't refuse the updates: the next night opens a new one.
+Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. Dependabot updates the actions in the workflows, because they are not part of the nightly update. If the tests fail, `master` does not change, and the update stays on the `nightly/dependencies` branch until the next night. To try it without a release, start the workflow by hand with **release** off.
 
-Updates stay within the version ranges in `web/package.json`, the Go minor version, and the Node.js and pnpm major versions. Move to a newer line by hand. Dependabot updates the actions in the workflows, because they are not part of the nightly update.
+The workflow pushes to `master` with its own token. A branch rule that requires pull requests or status checks on `master` would block it.
 
 ## Vulnerability scans
 
@@ -120,7 +118,7 @@ Pull requests and a daily run on `master` look for known vulnerabilities. The su
 | Images, with Grype | high and critical ones in packages of the distribution, if it has published a fix |
 
 - Debian alone has more than a hundred high and critical entries without a fix. If they failed the checks, no pull request could be merged.
-- A new vulnerability with a fix does stop all pull requests. Usually the nightly update has the fix, so merge that first; start it by hand if you don't want to wait.
+- A new vulnerability with a fix does stop all pull requests. Usually the nightly release brings the fix; start it by hand if you don't want to wait.
 - If you can't take a fix yet, add the ID and the reason to `.github/vulnerability-exceptions.txt`.
 - A release scans its images but only reports, because its version is tagged by then and may itself be the fix.
 
@@ -626,15 +624,12 @@ and identify the exact source as
 `<version>-<commit timestamp>-<commit>`. Release builds receive their clean
 semantic version from the GitHub release tag.
 
-### Token for the pull requests
+### Checks on the release pull request
 
 GitHub doesn't start checks by itself for pull requests that a workflow opens
-with its own token. So for the release pull request and the nightly update,
-either choose **Approve workflows to run** on the pull request each time, or
-save a token as the Actions secret `RELEASE_PLEASE_TOKEN`; both workflows then
-use it. Make it a fine-grained personal access token for this repository only,
-with read and write access to **Contents** and **Pull requests**. It expires, and
-both workflows fail until you replace it.
+with its own token. To see them before you merge a release pull request, choose
+**Approve workflows to run** on it. The release runs the quality gate again
+before it publishes the images. The nightly release doesn't need this approval.
 
 ### Verifying images
 

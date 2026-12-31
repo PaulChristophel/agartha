@@ -24,7 +24,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      # With the workflow token, someone has to approve the checks on the pull request (see README.md).
+      # With the workflow token, the checks on the pull request wait for approval (see README.md).
       - name: Create or update release pull request
         id: release
         uses: googleapis/release-please-action@v5
