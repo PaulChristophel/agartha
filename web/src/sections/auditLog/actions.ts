@@ -60,6 +60,7 @@ const ACTIONS: Record<string, string> = {
   'team.remove_member': 'Remove team member',
   'cache.create': 'Write Salt cache',
   'cache.delete': 'Delete Salt cache',
+  'audit.cleanup': 'Delete old audit entries',
   'other.change': 'Other change',
 };
 

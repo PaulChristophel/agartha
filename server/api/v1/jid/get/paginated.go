@@ -48,7 +48,7 @@ import (
 //	@Security		Bearer
 func GetJIDs(c *gin.Context) {
 	scope := saltaccess.From(c)
-	db := scope.JobLoads(db.DB, table, useJSONB).Scopes(scope.Jobs(returnsTable, useJSONB))
+	db := scope.JobLoads(db.DB.WithContext(c.Request.Context()), table, useJSONB).Scopes(scope.Jobs(returnsTable, useJSONB))
 	log := logger.GetLogger()
 	var jids []model.JID
 
@@ -184,7 +184,7 @@ func GetJIDs(c *gin.Context) {
 		return
 	}
 	if loadSummary && !boolValue {
-		if err := addLoads(jids); err != nil {
+		if err := addLoads(c.Request.Context(), jids); err != nil {
 			log.Error("Failed to summarize jids", zap.Error(err))
 			httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve jids.")
 			return

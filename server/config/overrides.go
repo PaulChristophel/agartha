@@ -17,7 +17,8 @@ import (
 // effect at once, without a restart. A value in the configuration file or an environment variable
 // wins over what is stored, so that the operators of a deployment can fix a setting for good.
 // Settings that Agartha needs before it reaches the database, or that decide who can sign in or
-// read secrets, stay in the configuration.
+// read secrets, stay in the configuration. So does cleanup.audit_days, because someone could hide what
+// they did by shortening it.
 var editable = []string{
 	"alerts.channel",
 	"alerts.conformity",

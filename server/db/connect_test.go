@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ func TestConnectToDatabase(t *testing.T) {
 		RetryInitialBackoff: time.Second,
 		RetryMaxBackoff:     5 * time.Second,
 		RetryMultiplier:     2,
+		MaxOpenConnections:  7,
 	}
 
 	// Create a new mock database
@@ -41,11 +43,13 @@ func TestConnectToDatabase(t *testing.T) {
 	}), &gorm.Config{})
 	require.NoError(t, err)
 
+	originalDB, originalProbe := DB, probe
 	originalOpenDatabase := openDatabase
 	originalRetryDelay := retryDelay
 	openDatabase = func(string) (*gorm.DB, error) { return mockDB, nil }
 	retryDelay = func(time.Duration) {}
 	t.Cleanup(func() {
+		DB, probe = originalDB, originalProbe
 		openDatabase = originalOpenDatabase
 		retryDelay = originalRetryDelay
 	})
@@ -55,6 +59,7 @@ func TestConnectToDatabase(t *testing.T) {
 
 	// Ensure all expectations are met
 	require.Same(t, mockDB, DB)
+	require.Equal(t, 7, sqlDB.Stats().MaxOpenConnections)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -126,4 +131,20 @@ func TestQueriesNameTheirColumns(t *testing.T) {
 	query := database.Find(&[]model.JobRun{}).Statement.SQL.String()
 	require.NotContains(t, query, "*")
 	require.Contains(t, query, `"job_runs"."steps"`)
+}
+
+func TestQueryLogsHoldNoValues(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	mock.ExpectExec("UPDATE sessions").WillReturnError(errors.New("database unavailable"))
+	var logged bytes.Buffer
+	options := databaseConfig()
+	require.NotNil(t, options.Logger)
+	options.Logger = queryLogger(&logged)
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), options)
+	require.NoError(t, err)
+	require.Error(t, database.Exec("UPDATE sessions SET data = ?", "secret-session").Error)
+	require.Contains(t, logged.String(), "UPDATE sessions SET data = $1")
+	require.NotContains(t, logged.String(), "secret-session")
 }

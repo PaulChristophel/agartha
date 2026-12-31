@@ -78,6 +78,12 @@ func NewConfig() *Config {
 			RetryInitialBackoff: time.Second,
 			RetryMaxBackoff:     10 * time.Second,
 			RetryMultiplier:     2,
+
+			MaxOpenConnections:    20,
+			MaxIdleConnections:    5,
+			ConnectionMaxLifetime: 30 * time.Minute,
+			ConnectionMaxIdleTime: 5 * time.Minute,
+
 			Tables: SaltDBTables{
 				JIDs:        "jids",
 				SaltCache:   "salt_cache",
@@ -292,6 +298,9 @@ func (c Config) ValidateDatabase() error {
 	}
 	if c.DB.RetryMultiplier < 1 {
 		errs = append(errs, errors.New("db.retry_multiplier must be at least 1"))
+	}
+	if err := c.DB.validatePool(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

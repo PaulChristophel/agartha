@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -19,14 +20,15 @@ import (
 
 const maxPerPage = 100
 
-var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "saved_filter", "inventory", "rollout", "schedule", "notification", "token", "credential", "team", "cache", "other"}
+var categories = []string{"auth", "salt", "key", "playbook", "saved_job", "saved_filter", "inventory", "rollout", "schedule", "notification", "token", "credential", "team", "cache", "audit", "other"}
 
 // Entry is an audit entry as the API returns it.
 type Entry struct {
 	ID       uint64    `json:"id"`
 	Time     time.Time `json:"time"`
 	Username string    `json:"username" example:"megadude"`
-	// Known is false if a failed sign-in didn't name a user for certain.
+	// Known is false if a failed sign-in didn't name a user for certain. What Agartha did by itself
+	// has the username Agartha and is known.
 	Known   bool   `json:"known"`
 	Action  string `json:"action" example:"salt.run"`
 	Summary string `json:"summary" example:"state.apply on web*"`
@@ -59,7 +61,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 //	@Tags			AuditLog
 //	@Produce		json
 //	@Param			search		query		string	false	"Text in the username, the summary or the address"
-//	@Param			category	query		string	false	"Kind of action"	Enums(auth, salt, key, playbook, saved_job, saved_filter, inventory, rollout, schedule, notification, token, credential, team, cache, other)
+//	@Param			category	query		string	false	"Kind of action"	Enums(auth, salt, key, playbook, saved_job, saved_filter, inventory, rollout, schedule, notification, token, credential, team, cache, audit, other)
 //	@Param			failed		query		bool	false	"Only failed requests"
 //	@Param			since		query		string	false	"Earliest time in RFC 3339 format"
 //	@Param			until		query		string	false	"Latest time in RFC 3339 format"
@@ -121,7 +123,7 @@ func (h handler) list(c *gin.Context) {
 	}
 	for _, entry := range entries {
 		result.Results = append(result.Results, Entry{
-			ID: entry.ID, Time: entry.CreatedAt, Username: entry.Username, Known: entry.UserID != nil,
+			ID: entry.ID, Time: entry.CreatedAt, Username: entry.Username, Known: entry.UserID != nil || entry.Action == audit.CleanupAction,
 			Action: entry.Action, Summary: entry.Summary, Status: entry.Status,
 			ClientIP: entry.ClientIP, UserAgent: entry.UserAgent, Details: entry.Details,
 		})

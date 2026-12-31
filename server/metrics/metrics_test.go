@@ -28,6 +28,7 @@ func TestMetrics(t *testing.T) {
 	token := strings.Repeat("t", 32)
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(20)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
 	require.NoError(t, err)
@@ -57,6 +58,8 @@ func TestMetrics(t *testing.T) {
 		"agartha_conformity_refreshed_timestamp_seconds 1700000000", "agartha_quiet_minions 2", "agartha_waiting_keys 1",
 		"agartha_unusually_failing_functions 0", `agartha_function_returns_today{function="a\"b\\",result="failed"} 1`,
 		`agartha_runs{state="queued"} 0`, `agartha_runs{state="starting"} 0`, `agartha_runs{state="running"} 3`,
+		`agartha_database_connections{state="in_use"} 0`, "agartha_database_connections_limit 20",
+		"agartha_database_connection_waits_total 0", "agartha_database_connection_wait_seconds_total 0.000",
 	} {
 		require.Contains(t, response.Body.String(), "\n"+line+"\n")
 	}

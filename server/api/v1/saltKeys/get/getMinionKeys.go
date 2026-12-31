@@ -37,7 +37,7 @@ type MinionKeysResponse struct {
 //	@router			/api/v1/salt_keys/minion_keys [get]
 //	@Security		Bearer
 func GetMinionKeys(c *gin.Context) {
-	keyList, err := listMinionKeys(db.DB.Table(table))
+	keyList, err := listMinionKeys(db.DB.WithContext(c.Request.Context()).Table(table))
 	if err != nil {
 		writeSaltKeysError(c, err)
 		return

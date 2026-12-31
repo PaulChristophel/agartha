@@ -45,6 +45,7 @@ const CATEGORIES: [string, string][] = [
   ['credential', 'Credentials'],
   ['team', 'Teams'],
   ['cache', 'Salt cache'],
+  ['audit', 'Audit log'],
   ['other', 'Other'],
 ];
 

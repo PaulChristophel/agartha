@@ -28,9 +28,9 @@ func (l keyList) visible(c *gin.Context) *gorm.DB {
 	scope := saltaccess.From(c)
 	ofPillar := l == pillarKeyList
 	if scope.AllMinions && (!ofPillar || scope.AllPillar) {
-		return db.DB.Table(l.view)
+		return db.DB.WithContext(c.Request.Context()).Table(l.view)
 	}
-	minions := db.DB.Table("vw_salt_minions").
+	minions := db.DB.WithContext(c.Request.Context()).Table("vw_salt_minions").
 		Select(l.column + " AS document").
 		Where("jsonb_typeof(" + l.column + ") = 'object'").
 		Where(`POSITION('\u0000' IN ` + l.column + `::text) = 0`).
@@ -38,7 +38,7 @@ func (l keyList) visible(c *gin.Context) *gorm.DB {
 	if ofPillar {
 		minions = minions.Scopes(scope.PillarOf("minion_id"))
 	}
-	keys := db.DB.Raw(fmt.Sprintf(`WITH RECURSIVE json_tree AS (
+	keys := db.DB.WithContext(c.Request.Context()).Raw(fmt.Sprintf(`WITH RECURSIVE json_tree AS (
 	SELECT entry.value, %[1]s AS path
 	FROM (?) AS minions, LATERAL jsonb_each(minions.document) AS entry
 	UNION ALL
@@ -50,5 +50,5 @@ SELECT DISTINCT path
 FROM json_tree
 WHERE jsonb_typeof(value) IN ('string', 'number', 'boolean', 'array')
 ORDER BY path`, l.key, l.separator), minions)
-	return db.DB.Table("(?) AS keys", keys)
+	return db.DB.WithContext(c.Request.Context()).Table("(?) AS keys", keys)
 }

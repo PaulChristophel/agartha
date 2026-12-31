@@ -37,7 +37,7 @@ import (
 //	@Param			page		query	int		false	"Page number of results to retrieve"
 //	@Security		Bearer
 func ListSaltReturnFuns(c *gin.Context) {
-	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
+	db := db.DB.WithContext(c.Request.Context()).Table(table).Scopes(saltaccess.From(c).Returns("id"))
 	log := logger.GetLogger()
 	var saltReturns []string
 

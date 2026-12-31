@@ -78,7 +78,7 @@ func TestWhoHearsAboutRuns(t *testing.T) {
 			if test.title != "" {
 				mock.ExpectQuery(`FROM "auth_user"`).WithArgs(7, 1).WillReturnRows(sqlmock.NewRows([]string{"id", "email"}).AddRow(7, "me@example.com"))
 			}
-			service := New(database, config.SaltDBTables{}, "", notify.New(config.NotificationOptions{
+			service := New(database, config.SaltDBTables{}, config.SaltOptions{}, notify.New(config.NotificationOptions{
 				URL: "https://agartha.test", Channels: []config.NotificationChannel{{Name: "ops", Type: config.ChannelWebhook, URL: server.URL}},
 			}), zap.NewNop(), nil)
 			service.tell(test.run)

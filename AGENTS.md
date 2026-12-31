@@ -63,3 +63,5 @@ Run both backend and frontend validation for cross-cutting changes.
 
 - Use conventional commit prefixes such as `feat:`, `fix:`, `docs:`, and
   `chore:` because Release Please derives versions from commit messages.
+- If administrators must act when they update, add a one-line footer
+  `upgrade: ...` to the commit message. See `CONTRIBUTING.md`.

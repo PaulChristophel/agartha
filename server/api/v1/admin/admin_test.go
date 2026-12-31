@@ -1,9 +1,12 @@
 package admin
 
 import (
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,6 +141,28 @@ func TestStatus(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/status", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.JSONEq(t, `{"migration":4,"dirty":false,"salt":"","salt_url":"`+salt.URL+`","users":5,"active":4,"superusers":2}`, recorder.Body.String())
+}
+
+func TestCheckSaltFollowsNoRedirect(t *testing.T) {
+	var reached atomic.Bool
+	other := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
+	t.Cleanup(other.Close)
+	salt := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	t.Cleanup(salt.Close)
+	require.Equal(t, "salt-api answered with 302 Found.", newHandler(nil, config.SaltOptions{URL: salt.URL, Insecure: true}, config.SaltDBTables{}).checkSalt(t.Context()))
+	require.False(t, reached.Load(), "salt.insecure reached a host that isn't Salt")
+}
+
+func TestCheckSaltFollowsInsecure(t *testing.T) {
+	salt := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	salt.Config.ErrorLog = log.New(io.Discard, "", 0)
+	salt.StartTLS()
+	t.Cleanup(salt.Close)
+	check := func(insecure bool) string {
+		return newHandler(nil, config.SaltOptions{URL: salt.URL, Insecure: insecure}, config.SaltDBTables{}).checkSalt(t.Context())
+	}
+	require.Contains(t, check(false), "certificate")
+	require.Empty(t, check(true))
 }
 
 func TestStorage(t *testing.T) {

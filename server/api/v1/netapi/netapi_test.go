@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,7 +26,7 @@ func TestProxyOutlivesServerWriteTimeout(t *testing.T) {
 
 	router := gin.New()
 	router.POST("/api/v1/netapi/", func(c *gin.Context) {
-		proxy(c, salt.URL, "/api/v1", nil)
+		proxy(c, config.SaltOptions{URL: salt.URL}, "/api/v1", nil)
 	})
 	server := httptest.NewUnstartedServer(router)
 	server.Config.WriteTimeout = writeTimeout

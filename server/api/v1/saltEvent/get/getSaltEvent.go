@@ -28,7 +28,7 @@ import (
 //	@Param			id	path	int	false	"return salt event with given id"
 //	@Security		Bearer
 func GetSaltEvent(c *gin.Context) {
-	db := db.DB.Table(table)
+	db := db.DB.WithContext(c.Request.Context()).Table(table)
 	log := logger.GetLogger()
 	var saltEvent model.SaltEvent
 

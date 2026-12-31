@@ -8,7 +8,6 @@ import (
 
 	_ "github.com/PaulChristophel/agartha/server/httputil"
 
-	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
@@ -57,15 +56,12 @@ type Credentials struct {
 //	@Security		Bearer
 func DecodeTokenAndCreateCredentials() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Read the request body
-		bodyBytes, err := io.ReadAll(c.Request.Body)
-		if err != nil {
+		// The credentials below replace the body of the request
+		if _, err := io.Copy(io.Discard, c.Request.Body); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read request body", "details": err.Error()})
 			c.Abort()
 			return
 		}
-
-		logger.GetLogger().Sugar().Debugf("Request Body: %s", string(bodyBytes))
 
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {

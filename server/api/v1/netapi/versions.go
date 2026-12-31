@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/PaulChristophel/agartha/server/audit"
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/saltapi"
@@ -148,8 +149,8 @@ func first(answers []any) any {
 //	@Failure		502	{object}	map[string]string	"Salt didn't answer"
 //	@Router			/api/v1/netapi/versions [get]
 //	@Security		Bearer
-func getVersions(target string, database *gorm.DB) gin.HandlerFunc {
-	client := saltapi.New(target)
+func getVersions(salt config.SaltOptions, database *gorm.DB) gin.HandlerFunc {
+	client := saltapi.New(salt)
 	return func(c *gin.Context) {
 		// The dashboard asks for this on its own, so it isn't something the user did.
 		audit.From(c).Skip()

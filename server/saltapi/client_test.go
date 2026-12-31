@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
 )
@@ -65,7 +66,7 @@ func TestSession(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := New(server.URL + "/salt")
+	client := New(config.SaltOptions{URL: server.URL + "/salt"})
 
 	_, _, err := client.Login(t.Context(), "me", "wrong", "agartha")
 	require.ErrorIs(t, err, ErrDenied)

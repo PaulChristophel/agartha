@@ -153,8 +153,9 @@ func checkPassword(c *gin.Context) (creds credentials, user userData, ok bool) {
 	user, err := auth(creds, c)
 	attempt.end(err)
 	if err != nil {
-		record.Fail(failureReason(err))
-		logger.GetLogger().Sugar().Errorf("Error authenticating user %s: %+v", creds.Username, err)
+		reason := failureReason(err)
+		record.Fail(reason)
+		logger.GetLogger().Sugar().Errorf("Error authenticating user %s: %s", creds.Username, reason)
 		httputil.NewError(c, http.StatusUnauthorized, "Invalid credentials.")
 		return creds, user, false
 	}

@@ -57,7 +57,7 @@ var orderExpression = strings.NewReplacer(
 func GetConformities(c *gin.Context) {
 	var log = logger.GetLogger()
 	var conformities []matModel.Conformity
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 
 	id := c.Query("id")
 	success := c.Query("success")

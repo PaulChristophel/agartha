@@ -45,7 +45,7 @@ import (
 //	@Param			order_by		query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. bank,psql_key desc,alter_time asc,id)"
 //	@Security		Bearer
 func GetSaltCache(c *gin.Context) {
-	db := saltaccess.Cache(db.DB, table)
+	db := saltaccess.Cache(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltCaches []model.SaltCache
 
