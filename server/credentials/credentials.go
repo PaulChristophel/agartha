@@ -68,6 +68,8 @@ const (
 // Box encrypts and decrypts secrets.
 type Box struct {
 	aead cipher.AEAD
+	// old only decrypts, while the key of the store is being changed. It is nil otherwise.
+	old cipher.AEAD
 	// delivery encrypts the deliveries to the Salt master, which has the same key.
 	delivery cipher.AEAD
 	// stores is nil without secret stores.
@@ -120,13 +122,9 @@ func (b *Box) Seal(kind string, secret Secret) ([]byte, error) {
 // Open decrypts a secret.
 func (b *Box) Open(kind string, sealed []byte) (Secret, error) {
 	var secret Secret
-	size := b.aead.NonceSize()
-	if len(sealed) < size {
-		return secret, errors.New("the secret is damaged")
-	}
-	plain, err := b.aead.Open(nil, sealed[:size], sealed[size:], []byte(kind))
+	plain, _, err := b.unseal(kind, sealed)
 	if err != nil {
-		return secret, errors.New("the secret can't be decrypted; was credentials.key changed?")
+		return secret, err
 	}
 	return secret, json.Unmarshal(plain, &secret)
 }
