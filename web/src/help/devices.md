@@ -115,6 +115,10 @@ For a quick look or a one-off fix, **Run a command** on the device list runs one
 
 **Limit** takes names or groups, **As root** uses `become`, with the become password of a device login credential if sudo asks for one, and **Check only** reports what would change. The output shows like that of a playbook, and the run counts for **Last playbook** too. Salt has to let you run commands on the runner, the same as for playbooks from it.
 
+## Limit what a runner does at once
+
+A small runner, such as a Raspberry Pi, can only take so many playbooks. Set **Playbooks at once** on the device list. While the runner works on that many, for this list or others, more playbooks on this list are queued. They start in the order in which they came, and [Saved jobs](/saved-jobs) lists them until then. Give all lists of a runner the same limit, unless some should wait sooner than others. Single commands and connection tests always start right away.
+
 ## See how each device is doing
 
 After a playbook from a runner, **Last playbook** on the device list shows how it went on each device: Ok, Changed, Failed or Unreachable. Click it for the counts of that run and the facts that Ansible gathered there: system, kernel, architecture, memory, address and the rest under **All facts**. Facts come from `gather_facts`, which playbooks do by default, or the `setup` module, and stay until a later run gathers them again. The environment of the shell is left out, and so is anything that `set_fact` sets, since those can hold secrets.

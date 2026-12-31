@@ -166,7 +166,7 @@ func (c *collector) collect(ctx context.Context, now time.Time) ([]byte, error) 
 		State string
 		Runs  int
 	}
-	states := []string{model.RunStarting, model.RunRunning}
+	states := []string{model.RunQueued, model.RunStarting, model.RunRunning}
 	if err := database.Model(&model.JobRun{}).Select("state, COUNT(*) AS runs").Where("state IN ?", states).Group("state").Scan(&unfinished).Error; err != nil {
 		return nil, fmt.Errorf("runs: %w", err)
 	}

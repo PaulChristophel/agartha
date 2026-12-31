@@ -68,6 +68,7 @@ export const queryKeys = {
     detail: (id: string) => ['runs', 'detail', id] as const,
     ofJob: (job: number) => ['runs', 'job', job] as const,
     waiting: () => ['runs', 'waiting'] as const,
+    queued: () => ['runs', 'queued'] as const,
     mine: () => ['runs', 'mine'] as const,
   },
   dashboard: {

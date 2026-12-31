@@ -137,11 +137,34 @@ Saved jobs hold a command or a playbook run. Their owner can schedule them on th
 
 Notifications can go to email, Teams, Slack and other webhooks. Set them up in the `notifications` section of the configuration, see `config.example.yaml`. Messages name the job, the result and the minions, but never include output.
 
+- A schedule says whom to tell about the runs that it starts, also those after a webhook.
+- A saved job has a setting of its own under **Notify**, for runs that someone starts by hand or with an API token: never, which is the default, after a failure, or after every run. No run is reported twice.
+- **My email address** is that of the schedule's owner, or of whoever started the run.
+- Agartha starts the commands of jobs with notifications itself, because it has to follow them. Without notifications, **Run** passes a command straight to Salt, and it shows only among Salt's jobs.
+- The steps of a rollout don't report anything themselves. The rollout does, also when a step waits for an approval.
+
 Agartha can also tell a channel about problems with minions: those that returned nothing for some days, those that no longer conform with their highstate, keys that wait to be accepted, and functions that fail far more often than in the two weeks before. Choose the channel in the `alerts` section or on the Administration page. Each problem is told about once, and again only if it comes back. `GET /api/v1/alerts` lists all of these problems as they are now, for monitoring systems, even without a channel.
 
 The tables with Salt's jobs, returns and events grow all the time, unless Salt deletes old rows itself (`keep_jobs_seconds`). The Administration page shows their sizes under **Status**. Agartha can delete what is older than some days, with the settings in the `cleanup` section or on the same page. It is off by default. The latest highstate of each minion always stays, because conformity is about that one. The database user of Agartha needs the right to delete from these tables.
 
 The **Functions** page shows how often functions ran and failed per day. Agartha counts the returns every 15 minutes and keeps the counts for two years, so they outlast the returns. The first count covers all returns that are still there.
+
+### Limits for runs
+
+Runs may overlap unless you say otherwise. There are two limits:
+
+- **A saved job**, also a rollout, has the setting **If another run hasn't finished**: start the new run anyway, let it wait, or don't start it. It counts for all runs of the job, whoever starts them.
+- **A device list** has **Playbooks at once**. While its runner works on that many playbooks, for whatever lists, more playbooks on this list wait. Two lists can share a runner with different limits. Single commands on devices, connection tests and inventory plugins don't count.
+
+A run that waits is **queued**. The Saved jobs page lists the queued runs that you can cancel: your own, and those of jobs that you own or may edit.
+
+- Runs get their turn in the order in which they were started. The queue is in the database, so it survives restarts, and several Agartha servers start each run only once.
+- Agartha signs in to Salt again when it is a run's turn, with the permissions that the user has then. It doesn't store the Salt session of the browser. So queued runs need `salt.auth: agartha`, as schedules do. Credentials are delivered only then, too.
+- A queued run keeps the command, the devices and the version of the playbook from when someone started it. Those of schedules look them up when they start.
+- Time limits don't count while a run waits. After 24 hours in the queue, it fails.
+- A schedule whose previous run hasn't finished, or is still queued, lists the next one as missed, as before. If only another run of the job is in the way, its run waits, or is missed if the job doesn't want to wait.
+- Steps of a rollout wait for other runs of their jobs, even if those would refuse to start. A rollout that waits for an approval hasn't finished, so other runs of it wait too.
+- `POST /api/v1/runs` answers with the state `queued`, or with the status 409 if the job refuses. After a 409, the same `Idempotency-Key` can be used again.
 
 ### Webhooks
 
@@ -150,7 +173,7 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The Git server must be able to send `POST` requests to `/hooks/` on Agartha. Requests without the right secret are refused.
 - A pattern can limit the branches or tags, such as `main` or `release/*`.
 - Answers to the job's survey can use `{{ commit }}`, `{{ branch }}`, `{{ tag }}` and `{{ repository }}`. Webhooks whose names have characters that a shell could act on are refused.
-- The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed.
+- The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed. The job itself can have [limits](#limits-for-runs) as well.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
 ### Following a Git repository
@@ -247,7 +270,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - A rollout fails if a step failed, unless another step ran because of that failure, such as one that rolls back. A step that runs in any case, such as cleaning up, doesn't change the result. Tower counts such a step as handling the failure; Agartha doesn't, so that failures aren't missed.
 - Playbooks can pass values on, as in Tower. If a playbook sets a variable with `set_stats`, the steps that follow it get the value if they run a playbook whose saved job asks for that variable in its survey. It wins over the answer in the step, but not over the survey of the rollout. The value must fit the question. The step fails if minions or devices set different values in the same task, or if the value has a template in it. Commands don't get values.
 - A step can wait some minutes after the one before, and has its own time limit. A minion that doesn't answer in time, for example because it is down, makes the step fail.
-- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Scheduled rollouts notify the channels of their schedule, unless it notifies nobody.
+- A step can also wait until someone approves it on the page of the rollout. Whoever started the rollout can do that, and so can the owner of the saved job, teams that may edit it, and superusers. The Saved jobs page lists the rollouts that wait for you. The step runs with the rights of whoever started the rollout. Time limits pause meanwhile. A step waits for its approval as long as its approval time limit says, at most and by default 7 days; then it counts as failed, so that steps that follow its failure start, and a late approval is refused. Agartha tells the channels of the schedule, or those of the saved job if someone started the rollout, unless these notify nobody.
 - **Someone other than whoever started the rollout must approve it** asks for a second person. Whoever started the rollout then can't approve that step, not even as the owner of the saved job, as a member of a team that may edit it, or as a superuser, but can still stop the rollout. The owner of the schedule counts as the starter of scheduled rollouts and those that webhooks start, whoever pushed the commit, and the owner of the token counts for API tokens. Know its limits:
   - Whoever may edit the rollout can turn the option off and start it then. Whoever may use it can save a copy without the option. The option is read when the rollout starts, so this doesn't change rollouts that already run. The audit log shows who changed the saved job.
   - It holds back the step, not the saved job that the step runs. Whoever may use that job can also run it on its own.
@@ -267,6 +290,8 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - What you import belongs to you and isn't shared at first. What you change that way stays shared as it was.
 - A changed playbook becomes a new version. If a job is fixed to an older version, the file holds that one too. Its number can be a different one after the import.
 - Projects are written out file by file.
+- The limits of jobs and runners are part of the file.
+- A job keeps its notifications if the other Agartha has channels with the same names. If it doesn't, the import says so.
 - Schedules, webhooks and teams aren't part of the file. API tokens can't import.
 
 ### Surveys
@@ -534,7 +559,7 @@ The page also lists every setting Agartha runs with, and whether it came from an
 
 ### Metrics
 
-`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
+`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs by state, including queued ones. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
 
 ```yaml
 scrape_configs:

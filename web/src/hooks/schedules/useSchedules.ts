@@ -17,7 +17,17 @@ export interface Webhook extends WebhookInput {
   secret?: string;
 }
 
-export interface ScheduleInput {
+/** When to tell which channels about runs. */
+export interface Notifications {
+  notify: 'never' | 'failure' | 'always';
+  channels: string[];
+}
+
+/** Whether a choice of notifications can be saved. */
+export const notifyValid = ({ notify, channels }: Notifications) =>
+  notify === 'never' || channels.length > 0;
+
+export interface ScheduleInput extends Notifications {
   job_id: number;
   /** Minute, hour, day of the month, month and weekday, or empty to run once. */
   cron: string;
@@ -30,8 +40,6 @@ export interface ScheduleInput {
   enabled: boolean;
   /** In minutes. */
   time_limit: number;
-  notify: 'never' | 'failure' | 'always';
-  channels: string[];
   /** Answers to the survey of the job. */
   answers: Record<string, unknown>;
 }

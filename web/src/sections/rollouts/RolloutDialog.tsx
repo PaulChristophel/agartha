@@ -18,6 +18,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
+import { notifyValid, type Notifications } from 'src/hooks/schedules/useSchedules.ts';
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   INVENTORY,
@@ -33,6 +34,8 @@ import ConditionFields from './ConditionFields.tsx';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import OverlapField from '../savedJobs/OverlapField.tsx';
+import NotifyFields from '../schedules/NotifyFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import {
@@ -277,6 +280,11 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     shared: (!copy && job?.shared) ?? false,
     teams: (!copy && job?.teams) || [],
   });
+  const [overlap, setOverlap] = useState(job?.overlap ?? 'allow');
+  const [notifications, setNotifications] = useState<Notifications>({
+    notify: job?.notify ?? 'never',
+    channels: job?.channels ?? [],
+  });
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const [view, setView] = useState<'graph' | 'list'>('graph');
@@ -358,6 +366,8 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
+          overlap,
+          ...notifications,
           ...sharing,
         },
       },
@@ -476,6 +486,13 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 Ask for values when it runs…
               </Button>
             )}
+            <OverlapField value={overlap} onChange={setOverlap} />
+            <NotifyFields
+              value={notifications}
+              onChange={setNotifications}
+              ownEmail="Email address of whoever runs it"
+              help="For rollouts that someone starts by hand or with an API token, also when a step waits for an approval. Schedules have their own setting."
+            />
             <SharingFields
               value={sharing}
               disabled={!copy && job?.manageable === false}
@@ -508,7 +525,12 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
           <Button
             type="submit"
             variant="contained"
-            disabled={!name.trim() || !steps.every(complete) || save.isPending}
+            disabled={
+              !name.trim() ||
+              !steps.every(complete) ||
+              !notifyValid(notifications) ||
+              save.isPending
+            }
           >
             Save
           </Button>

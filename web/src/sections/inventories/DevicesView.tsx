@@ -76,6 +76,8 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
     teams: stored?.teams ?? [],
   });
   const [saltSsh, setSaltSsh] = useState(stored?.saltSsh ?? false);
+  const [maxRuns, setMaxRuns] = useState(stored?.max_runs ? String(stored.max_runs) : '');
+  const maxRunsValid = maxRuns === '' || (/^\d+$/.test(maxRuns) && Number(maxRuns) <= 1000);
   const superuser = useSession().authUser?.is_superuser === true;
   const [changed, setChanged] = useState(!stored);
   const [search, setSearch] = useState('');
@@ -127,6 +129,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           tgtType: DEVICES,
           ...(smart ? { smart } : { devices: source ? devices : { ...devices, variables } }),
           saltSsh: smart ? false : saltSsh,
+          max_runs: Number(maxRuns),
           ...sharing,
         },
       },
@@ -147,6 +150,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
       tgtType: DEVICES,
       devices: list,
       saltSsh,
+      max_runs: Number(maxRuns),
       ...sharing,
     },
     onClose: () => setFollowing(null),
@@ -188,6 +192,19 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
           disabled={!editable}
           helperText="The ID of one minion. Whoever runs playbooks needs Salt’s permission to run commands there. That lets them read the credentials used on it, so give every group its own runner."
           onChange={(event) => change(setRunner)(event.target.value)}
+        />
+        <TextField
+          label="Playbooks at once"
+          value={maxRuns}
+          disabled={!editable}
+          error={!maxRunsValid}
+          helperText={
+            maxRunsValid
+              ? 'While the runner works on this many playbooks, from whatever lists, more on this list wait. Empty for no limit.'
+              : 'A whole number up to 1000, or empty for no limit.'
+          }
+          onChange={(event) => change(setMaxRuns)(event.target.value.trim())}
+          slotProps={{ htmlInput: { inputMode: 'numeric' } }}
         />
         <TextField
           multiline
@@ -419,6 +436,7 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
               !changed ||
               !name.trim() ||
               !runner.trim() ||
+              !maxRunsValid ||
               (smart ? !smartValid : list.devices.length === 0 || Boolean(error)) ||
               save.isPending
             }

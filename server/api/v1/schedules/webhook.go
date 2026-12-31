@@ -25,7 +25,7 @@ const (
 
 // Received tells the Git server what became of a webhook.
 type Received struct {
-	Status  string `json:"status" enums:"started,skipped,ignored"`
+	Status  string `json:"status" enums:"started,queued,skipped,ignored"`
 	Message string `json:"message"`
 }
 
@@ -90,6 +90,8 @@ func (h handler) receive(c *gin.Context) {
 		fail(c, "run", err)
 	case run.State == model.RunMissed:
 		c.JSON(http.StatusOK, Received{"skipped", run.Message})
+	case run.State == model.RunQueued:
+		c.JSON(http.StatusAccepted, Received{"queued", run.Message})
 	default:
 		c.JSON(http.StatusAccepted, Received{"started", "The job starts."})
 	}

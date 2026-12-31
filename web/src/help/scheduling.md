@@ -39,10 +39,28 @@ Under **Repeat**, choose once, every hour, every day, days of the week, every mo
 
 - **Time zone** decides what 02:00 means. Check it before you save.
 - **Time limit** decides when missing results count as a failure. It doesn't stop the job.
-- **Notify** sends a message after a failure or after every run, if notifications are set up.
+- **Notify** sends a message after a failure or after every run, if notifications are set up. It counts for the runs of this schedule. The saved job has [a setting of its own](#get-a-message-about-other-runs) for the others.
 - If the job asks for values, the schedule keeps the answers.
 
 [Schedules](/schedules) shows when each job runs next and how the last runs went. You can pause a schedule there.
+
+## Get a message about other runs
+
+Edit the job on [Saved jobs](/saved-jobs) and choose **Notify**. This is for runs that someone starts with **Run** or with an API token, and nobody gets a message unless you choose it. Runs by a schedule follow the schedule instead, so you never get two messages about one run.
+
+**Email address of whoever runs it** sends the message to the person who started that run. A rollout also sends a message when a step waits for an approval. Its steps don't send any of their own.
+
+## Keep runs from overlapping
+
+Edit the job and choose what happens **If another run hasn’t finished**:
+
+- **Start it anyway** is the default.
+- **Wait for it** queues the new run. It starts once the others are done, in the order in which they came. After 24 hours in the queue it fails.
+- **Don’t start** refuses the new run. A schedule lists it as missed.
+
+[Saved jobs](/saved-jobs) lists what is queued, with a button to cancel it. A queued run starts with the permissions that you have by then, and its time limit counts from there. Steps of a rollout always wait.
+
+A schedule also never starts a job again while its own previous run goes on or waits.
 
 ## Run a job after a push to Git
 
@@ -126,7 +144,8 @@ Use the Schedules page unless the job has to run while the minion is cut off fro
 
 ## Why didn't it run?
 
-- **Missed:** Agartha wasn't running at that time, or the run before hadn't finished.
+- **Missed:** Agartha wasn't running at that time, or the run before hadn't finished. If another run of the job was in the way, the job says that new runs don't start then.
+- **Queued:** It waits for another run of the job, or for a busy [runner](/help/devices#limit-what-a-runner-does-at-once). The message tells which.
 - **It isn't your job.** You can only schedule jobs that you own. Save a copy of a shared one first.
 - **Someone else changed it.** Schedules use your permissions, so a job that someone else edited waits until you have looked at it and saved it again. The same goes for the latest version of a playbook that someone else saved. Use a fixed version, or save the playbook yourself.
 - **You lost a permission.** Schedules use the Salt permissions that you have when the job runs. See [Permissions](/help/permissions).

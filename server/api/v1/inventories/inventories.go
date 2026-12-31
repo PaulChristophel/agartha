@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,6 +31,9 @@ const saltSSHOnly = "Only superusers can offer a device list to salt-ssh, and ch
 
 // maxBodySize has room for the largest list of devices.
 const maxBodySize = 2 << 20
+
+// maxRuns is the highest limit for a runner. Nobody needs a higher one.
+const maxRuns = 1000
 
 // Inventory is a named target as the API returns it.
 type Inventory struct {
@@ -75,6 +79,10 @@ type Input struct {
 	// SaltSSH offers the devices of a device list to salt-ssh on the Salt master. Only superusers
 	// may switch it on, and change the list while it is on.
 	SaltSSH bool `json:"saltSsh"`
+	// MaxRuns limits how many playbooks the runner of a device list works on at once, whatever lists
+	// they are for. A playbook on this list waits for its turn while there are that many. 0 means that
+	// there is no limit. Without it, that stays as it is.
+	MaxRuns *int `json:"max_runs" example:"2"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -455,7 +463,7 @@ func (h handler) update(c *gin.Context) {
 			return err
 		}
 		err := tx.Omit("User", "EditedBy", "Source").
-			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "Shared", "SaltSSH", "EditedByID", "UpdatedAt").Updates(&inventory).Error
+			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "Shared", "SaltSSH", "MaxRuns", "EditedByID", "UpdatedAt").Updates(&inventory).Error
 		if err != nil || sharing.Note == "" {
 			return err
 		}
@@ -580,6 +588,10 @@ func (input *Input) Validate() string {
 	input.Name, input.Tgt = strings.TrimSpace(input.Name), strings.TrimSpace(input.Tgt)
 	input.Description = strings.TrimSpace(input.Description)
 	switch {
+	case input.MaxRuns != nil && (*input.MaxRuns < 0 || *input.MaxRuns > maxRuns):
+		return fmt.Sprintf("The limit of runs must be between 1 and %d, or 0 for none.", maxRuns)
+	case input.MaxRuns != nil && *input.MaxRuns > 0 && input.TgtType != model.TargetDevices:
+		return "Only device lists have a runner whose runs can be limited."
 	case input.Name == "" || utf8.RuneCountInString(input.Name) > 255:
 		return "A name with at most 255 characters is required."
 	case input.TgtType == model.TargetDevices && !input.Ansible.Empty():
@@ -623,6 +635,16 @@ func (input *Input) validateDevices() string {
 	return devices.Validate(input.Devices)
 }
 
+// ApplyLimit puts the limit of the runner into a stored inventory.
+func (input *Input) ApplyLimit(inventory *model.Inventory) {
+	if input.MaxRuns != nil {
+		inventory.MaxRuns = *input.MaxRuns
+	}
+	if inventory.TgtType != model.TargetDevices {
+		inventory.MaxRuns = 0
+	}
+}
+
 // bind reads an inventory from the request into the stored one.
 func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (teams.Sharing, bool) {
 	var input Input
@@ -659,6 +681,7 @@ func bind(c *gin.Context, access teams.Access, inventory *model.Inventory) (team
 	inventory.Tgt, inventory.TgtType, inventory.Shared = input.Tgt, input.TgtType, input.Shared
 	inventory.Devices, inventory.Ansible, inventory.SaltSSH = input.Devices, input.Ansible, input.SaltSSH
 	inventory.Smart = input.Smart
+	input.ApplyLimit(inventory)
 	return sharing, true
 }
 
@@ -674,7 +697,7 @@ func toInventory(inventory model.Inventory, access teams.Access) Inventory {
 	return Inventory{
 		DeviceCount: count, Source: toSource(inventory.Source), Devices: inventory.Devices, Ansible: inventory.Ansible, Smart: inventory.Smart,
 		Name: inventory.Name, Description: inventory.Description,
-		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared, SaltSSH: inventory.SaltSSH,
+		Tgt: inventory.Tgt, TgtType: inventory.TgtType, Shared: inventory.Shared, SaltSSH: inventory.SaltSSH, MaxRuns: &inventory.MaxRuns,
 		ID: inventory.ID, Teams: access.Shares(inventory.ID), Owner: inventory.User.Username, EditedBy: editedBy,
 		Editable:   access.CanEdit(inventory.ID, inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),
 		Manageable: access.CanManage(inventory.UserID) && (!inventory.SaltSSH || access.Superuser()),

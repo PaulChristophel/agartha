@@ -56,7 +56,7 @@ func TestMetrics(t *testing.T) {
 		`agartha_minions{status="conforming"} 10`, `agartha_minions{status="no_highstate"} 0`,
 		"agartha_conformity_refreshed_timestamp_seconds 1700000000", "agartha_quiet_minions 2", "agartha_waiting_keys 1",
 		"agartha_unusually_failing_functions 0", `agartha_function_returns_today{function="a\"b\\",result="failed"} 1`,
-		`agartha_runs{state="starting"} 0`, `agartha_runs{state="running"} 3`,
+		`agartha_runs{state="queued"} 0`, `agartha_runs{state="starting"} 0`, `agartha_runs{state="running"} 3`,
 	} {
 		require.Contains(t, response.Body.String(), "\n"+line+"\n")
 	}

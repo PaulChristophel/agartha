@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -95,7 +96,7 @@ func TestProjectsSurvive(t *testing.T) {
 // The fields of the file must follow those that are stored.
 func TestJobOfKeepsEverything(t *testing.T) {
 	stored := model.JobTemplate{
-		Name: "Roll", Steps: []model.RolloutStep{
+		Name: "Roll", Notify: "failure", Channels: []string{"ops"}, Overlap: "queue", Steps: []model.RolloutStep{
 			{JobID: 7, TgtType: "glob", TimeLimit: 5},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{}},
 			{JobID: 7, TimeLimit: 5, After: []model.StepAfter{{Step: 1, When: "failure"}}, Any: true},
@@ -116,6 +117,20 @@ func TestJobOfKeepsEverything(t *testing.T) {
 	read, err := decode(string(text))
 	require.NoError(t, err)
 	require.Equal(t, shown.Steps, read.Jobs[0].Steps)
+	require.Equal(t, "failure", read.Jobs[0].Notify)
+	require.Equal(t, []string{"ops"}, read.Jobs[0].Channels)
+	require.Equal(t, "queue", read.Jobs[0].Overlap)
+
+	// Older versions of Agartha can read jobs with the defaults.
+	shown, err = jobOf(model.JobTemplate{Notify: "never", Channels: []string{"ops"}, Overlap: "allow"}, fakeNames{})
+	require.NoError(t, err)
+	require.Empty(t, shown.Notify)
+	require.Empty(t, shown.Channels)
+	require.Empty(t, shown.Overlap)
+	text, err = json.Marshal(inventoryOf(model.Inventory{Name: "Pis"}))
+	require.NoError(t, err)
+	require.NotContains(t, string(text), "max_runs")
+	require.Equal(t, 2, inventoryOf(model.Inventory{MaxRuns: 2}).MaxRuns)
 
 	shown, err = jobOf(model.JobTemplate{Playbook: &model.PlaybookJob{
 		PlaybookID: 1, Version: 4, Place: "master", Tgt: "*", TgtType: "glob", Groups: []string{"g"}, Variables: map[string]any{"v": 1.0},

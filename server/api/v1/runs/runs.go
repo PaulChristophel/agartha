@@ -45,7 +45,9 @@ type Run struct {
 	ID         uint   `json:"id"`
 	Name       string `json:"name"`
 	ScheduleID *uint  `json:"schedule_id"`
-	State      string `json:"state" enums:"starting,running,succeeded,failed,missed"`
+	// State is queued while the run waits for another run of its job, or for its runner. The message
+	// tells for which.
+	State string `json:"state" enums:"queued,starting,running,succeeded,failed,missed"`
 	// JID is empty until Salt started the job.
 	JID      string `json:"jid"`
 	OnMaster bool   `json:"on_master"`
@@ -81,7 +83,7 @@ type Run struct {
 type Step struct {
 	model.RunStep
 	// State is that of its run, if it started. Otherwise it is waiting, approval or skipped.
-	State string `json:"state" example:"waiting" enums:"starting,running,succeeded,failed,waiting,approval,skipped"`
+	State string `json:"state" example:"waiting" enums:"queued,starting,running,succeeded,failed,waiting,approval,skipped"`
 	// Due is when the step starts or asks for an approval, if its conditions are met.
 	Due *time.Time `json:"due"`
 	// AskedAt is since when the step waits for an approval.
@@ -128,7 +130,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.POST("/runs/adhoc", h.adHoc)
 	rg.GET("/runs/:id", h.detail)
 	rg.GET("/runs/:id/stream", h.stream)
-	rg.POST("/runs/:id/stop", h.stopRollout)
+	rg.POST("/runs/:id/stop", h.stopRun)
 	rg.POST("/runs/:id/approve", h.approve)
 	rg.POST("/runs/master/:run/stop", h.stop)
 	rg.POST("/runs/runner/:runner/:run/stop", h.stopOnRunner)
@@ -143,6 +145,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 //	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
 //	@Param			saved_job_id	query		int		false	"Only the runs of this saved job"
 //	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give, with the state of their steps"
+//	@Param			queued			query		bool	false	"Only queued runs that the caller can cancel"
 //	@Param			jid				query		string	false	"Only the run of this Salt job"
 //	@Param			before			query		int		false	"Only runs with a lower ID. The ID of the last run in a list gets the next older ones"
 //	@Success		200				{array}		Run
@@ -200,9 +203,13 @@ func (h handler) list(c *gin.Context) {
 	} else {
 		query = query.Limit(maxListed)
 	}
+	queued := c.Query("queued") == "true"
+	if queued {
+		query = query.Where("state = ?", model.RunQueued)
+	}
 	switch {
-	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting):
-	case waiting:
+	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting || queued):
+	case waiting || queued:
 		query = query.Where(h.reachable(user, model.RoleEdit))
 	case job != "":
 		query = query.Where(h.reachable(user, model.RoleUse, model.RoleEdit))
@@ -430,28 +437,34 @@ func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) error {
 	}
 }
 
-// stopRollout ends a rollout before its next step.
+// stopRun ends a rollout before its next step, and a queued run before it starts.
 //
-//	@Summary		Stop a rollout.
-//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers, even if a step needs the approval of someone else.
+//	@Summary		Stop a rollout, or cancel a queued run.
+//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. A run that is queued ends without starting. Whoever started the run can do that, the owner of the saved job, teams with the edit role for it, and superusers, even if a step needs the approval of someone else.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
 //	@Success		200	{object}	Stopped
+//	@Failure		400	{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs/{id}/stop [post]
 //	@Security		Bearer
-func (h handler) stopRollout(c *gin.Context) {
+func (h handler) stopRun(c *gin.Context) {
 	user, run, ok := h.find(c, model.RoleEdit)
 	if !ok {
 		return
 	}
 	audit.From(c).Describe("%s", run.Name)
+	if run.State == model.RunQueued && h.service.Cancel(run, user.Username) {
+		c.JSON(http.StatusOK, Stopped{Stopping: true})
+		return
+	}
 	if len(run.Steps) == 0 {
-		httputil.NewError(c, http.StatusBadRequest, "Only rollouts can be stopped here.")
+		// A queued run can have started just now.
+		httputil.NewError(c, http.StatusBadRequest, "Only rollouts and queued runs can be stopped here.")
 		return
 	}
 	c.JSON(http.StatusOK, Stopped{Stopping: h.service.StopRollout(run, user.Username)})
@@ -530,7 +543,7 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 // create runs a saved job or a playbook.
 //
 //	@Summary		Run a saved job or a playbook.
-//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed. With an Idempotency-Key, sending the same request again returns the run that it started before instead of starting another, for as long as the run is kept.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. If another run of a saved job hasn't finished, the new one is queued or refused, as the job says. Runs from a runner are queued while it works on as many playbooks as the device list allows. A queued run starts later with the rights that the caller has then. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed. With an Idempotency-Key, sending the same request again returns the run that it started before instead of starting another, for as long as the run is kept.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
@@ -542,6 +555,7 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		409	{object}	httputil.HTTPError	"Another run of the saved job hasn't finished, and the job doesn't wait. The Idempotency-Key can be used again"
 //	@Failure		422	{object}	httputil.HTTPError	"The key was used for a different request"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs [post]
@@ -668,11 +682,8 @@ func (h handler) create(c *gin.Context) {
 	// The job adds its ID to this entry later.
 	record.Save()
 	run, err := h.service.Start(c.Request.Context(), user, job, token, master, record.ID())
-	if errors.Is(err, runs.ErrRepeated) && h.repeated(c, user, *input.request) {
-		return
-	}
 	if err != nil {
-		fail(c, "start", err)
+		h.refuse(c, user, input.request, err)
 		return
 	}
 	run.User = user
@@ -702,6 +713,19 @@ func (h handler) repeated(c *gin.Context, user model.AuthUser, request runs.Requ
 	return true
 }
 
+// refuse answers a request whose run didn't start. The same request can have been faster, and be the
+// very run that keeps the job busy.
+func (h handler) refuse(c *gin.Context, user model.AuthUser, request *runs.Request, err error) {
+	busy := errors.Is(err, runs.ErrBusy)
+	switch {
+	case request != nil && (busy || errors.Is(err, runs.ErrRepeated)) && h.repeated(c, user, *request):
+	case busy:
+		httputil.NewError(c, http.StatusConflict, "Another run of this job hasn't finished.")
+	default:
+		fail(c, "start", err)
+	}
+}
+
 func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, input Input, start runs.Start) {
 	record := audit.From(c)
 	record.SetAction("rollout.run")
@@ -721,11 +745,8 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 		return
 	}
 	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps, input.request)
-	if errors.Is(err, runs.ErrRepeated) && h.repeated(c, user, *input.request) {
-		return
-	}
 	if err != nil {
-		fail(c, "start", err)
+		h.refuse(c, user, input.request, err)
 		return
 	}
 	run.User = user

@@ -17,19 +17,18 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
-  useChannels,
-  type Channel,
+  notifyValid,
   type Schedule,
-  useTestChannel,
   useSaveSchedule,
   type WebhookInput,
-  type ScheduleInput,
+  type Notifications,
 } from 'src/hooks/schedules/useSchedules.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import NotifyFields from './NotifyFields.tsx';
 import { totalMinutes } from '../rollouts/steps.ts';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import WebhookDetails, { CopyField } from './WebhookDetails.tsx';
@@ -54,15 +53,6 @@ const REPEATS: [Repeat, string][] = [
   ['cron', 'Cron expression'],
 ];
 
-const NOTIFY: [ScheduleInput['notify'], string][] = [
-  ['never', 'Nobody'],
-  ['failure', 'If it fails or doesn’t run'],
-  ['always', 'After every run'],
-];
-
-const labelOf = ({ name, type }: Channel) =>
-  name === '@me' ? 'My email address' : `${name} (${type})`;
-
 interface ScheduleDialogProps {
   /** An existing schedule to change. */
   schedule?: Schedule;
@@ -74,9 +64,7 @@ interface ScheduleDialogProps {
 const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClose }) => {
   const username = useSession().authUser?.username;
   const { data: jobs = [], isPending } = useSavedJobs();
-  const { data: channels = [] } = useChannels();
   const save = useSaveSchedule();
-  const test = useTestChannel();
   const own = jobs.filter(({ owner }) => owner === username);
   const [job, setJob] = useState(schedule?.job_id ?? jobId ?? 0);
   const [timeZone, setTimeZone] = useState(schedule?.time_zone ?? browserTimeZone());
@@ -88,8 +76,10 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   );
   const [newSecret, setNewSecret] = useState(false);
   const [chosenLimit, setTimeLimit] = useState(schedule ? String(schedule.time_limit) : null);
-  const [notify, setNotify] = useState<ScheduleInput['notify']>(schedule?.notify ?? 'never');
-  const [chosen, setChosen] = useState(schedule?.channels ?? []);
+  const [notifications, setNotifications] = useState<Notifications>({
+    notify: schedule?.notify ?? 'never',
+    channels: schedule?.channels ?? [],
+  });
   const [answers, setAnswers] = useState<Answers>(schedule?.answers ?? {});
   const selected = own.find(({ id }) => id === job);
   const isRollout = Boolean(selected?.steps?.length);
@@ -107,17 +97,11 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const created = save.data?.webhook;
   const minutes = Number(timeLimit);
   const limitValid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 10_080;
-  // Channels that the administrator removed still show, so that they can be taken out.
-  const names = [...new Set([...channels.map(({ name }) => name), ...chosen])];
-  const channelLabel = (name: string) => {
-    const channel = channels.find((item) => item.name === name);
-    return channel ? labelOf(channel) : `${name} (no longer available)`;
-  };
   const ready =
     own.some(({ id }) => id === job) &&
     !error &&
     limitValid &&
-    (notify === 'never' || chosen.length > 0) &&
+    notifyValid(notifications) &&
     missing === null;
 
   const submit = (event: React.SyntheticEvent) => {
@@ -136,8 +120,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
           webhook,
           new_secret: newSecret,
           time_limit: minutes,
-          notify,
-          channels: chosen,
+          ...notifications,
           // Unanswered questions get the defaults that they have when the job runs.
           answers: Object.fromEntries(
             Object.entries(answered(answers)).filter(([name]) =>
@@ -356,57 +339,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
               onChange={(event) => setTimeLimit(event.target.value)}
               slotProps={{ htmlInput: { min: 1, max: 10_080 } }}
             />
-            <TextField
-              select
-              label="Notify"
-              value={notify}
-              onChange={(event) => setNotify(event.target.value as ScheduleInput['notify'])}
-            >
-              {NOTIFY.map(([value, label]) => (
-                <MenuItem key={value} value={value}>
-                  {label}
-                </MenuItem>
-              ))}
-            </TextField>
-            {notify !== 'never' && names.length === 0 && (
-              <Alert severity="info">
-                No way to send notifications is set up. An administrator can add email, Teams, Slack
-                and other webhooks in the configuration of Agartha.
-              </Alert>
-            )}
-            {notify !== 'never' && names.length > 0 && (
-              <TextField
-                select
-                label="Send to"
-                value={chosen}
-                error={chosen.length === 0}
-                helperText="Messages name the job, the result and the minions, but no output."
-                onChange={(event) => setChosen(event.target.value as unknown as string[])}
-                slotProps={{ select: { multiple: true } }}
-              >
-                {names.map((name) => (
-                  <MenuItem key={name} value={name}>
-                    {channelLabel(name)}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-            {notify !== 'never' &&
-              chosen.map((name) => (
-                <Button
-                  key={name}
-                  size="small"
-                  disabled={test.isPending}
-                  onClick={() => test.mutate(name)}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  Send a test to {channelLabel(name)}
-                </Button>
-              ))}
-            {test.data && (
-              <Alert severity="success">A test was sent to {channelLabel(test.data)}.</Alert>
-            )}
-            {test.error && <Alert severity="error">{errorMessage(test.error)}</Alert>}
+            <NotifyFields value={notifications} onChange={setNotifications} />
             <Alert severity="info">
               The job runs with the Salt permissions that you have at that time.
             </Alert>
