@@ -6,7 +6,7 @@
 
 You see the minions that Salt lets you run something on, along with their jobs and results. If a minion isn't listed under [Minions](/minions), then:
 
-- Salt doesn't let you manage it, or
+- Salt doesn't let you manage it, or only lets you try it with functions such as `test.ping`, which may not be enough to see it, or
 - it has never connected to Salt, or
 - your permissions changed after you signed in. Sign out and in again, because Agartha reads them at sign-in.
 

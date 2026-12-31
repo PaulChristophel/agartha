@@ -82,6 +82,9 @@ salt:
   url: http://salt-api.example.svc.cluster.local:8080
   external_url: https://salt.example.com
   insecure: false
+  # Only shows the minions and jobs on which users may run more than test.* and sys.*. Otherwise a
+  # bare test.ping lets someone see all minions with their grains, jobs and results.
+  restrict_minions: false
   # Only shows the pillar of a minion to users whose Salt permissions let them run a function there
   # that shows it, such as pillar.items. Otherwise everyone who can see a minion can read its pillar.
   # See "What users can read" in the README.
