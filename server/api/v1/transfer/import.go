@@ -144,7 +144,7 @@ func boolRank(value bool) int {
 }
 
 func (i *importer) storeInventory(item Inventory) (uint, string, error) {
-	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices, Ansible: item.Ansible}
+	input := inventories.Input{Name: item.Name, Description: item.Description, Tgt: item.Tgt, TgtType: cmp.Or(item.TgtType, "glob"), Devices: item.Devices, Ansible: item.Ansible, MaxRuns: &item.MaxRuns}
 	if item.Smart != nil {
 		filter := &model.SmartFilter{Sources: []uint{}, Names: item.Smart.Names, Groups: item.Smart.Groups, Variables: item.Smart.Variables, Facts: item.Smart.Facts}
 		for _, name := range item.Smart.Sources {
@@ -166,6 +166,7 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	next := stored
 	next.Name, next.Description, next.Tgt, next.TgtType = input.Name, input.Description, input.Tgt, input.TgtType
 	next.Devices, next.Ansible, next.Smart = input.Devices, input.Ansible, input.Smart
+	input.ApplyLimit(&next)
 	next.EditedByID = nil
 	if !found {
 		next.UserID = i.user.ID
@@ -179,7 +180,7 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 		} else if err != nil {
 			return 0, "", err
 		}
-		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "MaxRuns", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
@@ -339,7 +340,7 @@ func (i *importer) storeJob(item Job) (uint, string, error) {
 	}
 	action := i.action(same(before, item))
 	if action == updated {
-		err = i.tx.Select("Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "EditedByID", "UpdatedAt").Updates(&next).Error
+		err = i.tx.Select("Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "Overlap", "EditedByID", "UpdatedAt").Updates(&next).Error
 	}
 	return stored.ID, action, err
 }
@@ -361,6 +362,9 @@ func (i *importer) checkChannels(input savedJobs.Input, stored model.JobTemplate
 func (j *Job) complete() {
 	if j.Notify == model.NotifyNever {
 		j.Notify, j.Channels = "", nil
+	}
+	if j.Overlap == model.OverlapAllow {
+		j.Overlap = ""
 	}
 	if j.Command != nil {
 		command := *j.Command
@@ -389,6 +393,7 @@ func (j *Job) complete() {
 func (i *importer) input(item Job) (savedJobs.Input, error) {
 	input := savedJobs.Input{
 		Name: item.Name, Description: item.Description, Notify: cmp.Or(item.Notify, model.NotifyNever), Channels: item.Channels,
+		Overlap: cmp.Or(item.Overlap, model.OverlapAllow),
 	}
 	kinds := 0
 	for _, set := range []bool{item.Command != nil, item.Playbook != nil, len(item.Steps) > 0} {

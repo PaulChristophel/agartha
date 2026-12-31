@@ -34,6 +34,7 @@ import ConditionFields from './ConditionFields.tsx';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import OverlapField from '../savedJobs/OverlapField.tsx';
 import NotifyFields from '../schedules/NotifyFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
@@ -268,6 +269,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     shared: (!copy && job?.shared) ?? false,
     teams: (!copy && job?.teams) || [],
   });
+  const [overlap, setOverlap] = useState(job?.overlap ?? 'allow');
   const [notifications, setNotifications] = useState<Notifications>({
     notify: job?.notify ?? 'never',
     channels: job?.channels ?? [],
@@ -349,6 +351,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
+          overlap,
           ...notifications,
           ...sharing,
         },
@@ -468,6 +471,7 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 Ask for values when it runs…
               </Button>
             )}
+            <OverlapField value={overlap} onChange={setOverlap} />
             <NotifyFields
               value={notifications}
               onChange={setNotifications}

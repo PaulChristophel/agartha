@@ -108,6 +108,15 @@ type RolloutStep struct {
 	TimeLimit int `json:"time_limit" example:"60"`
 }
 
+// What a saved job does if another run of it hasn't finished.
+const (
+	OverlapAllow = "allow"
+	// OverlapRefuse doesn't start the new run.
+	OverlapRefuse = "refuse"
+	// OverlapQueue lets the new run wait.
+	OverlapQueue = "queue"
+)
+
 // JobTemplate is a saved job. Only its owner can see it unless it is shared with everyone or a team.
 type JobTemplate struct {
 	ID          uint       `gorm:"primaryKey;autoIncrement:true"`
@@ -124,9 +133,11 @@ type JobTemplate struct {
 	// an API token. Schedules have settings of their own.
 	Notify   string   `gorm:"type:varchar(16);not null;default:'never'"`
 	Channels []string `gorm:"type:jsonb;serializer:json"`
-	UserID   uint     `gorm:"not null;index"`
-	User     AuthUser `gorm:"foreignKey:UserID;references:ID"`
-	Shared   bool     `gorm:"index"`
+	// Overlap is one of allow, refuse and queue. Steps of a rollout wait in both of the last cases.
+	Overlap string   `gorm:"type:varchar(16);not null;default:'allow'"`
+	UserID  uint     `gorm:"not null;index"`
+	User    AuthUser `gorm:"foreignKey:UserID;references:ID"`
+	Shared  bool     `gorm:"index"`
 	// EditedByID is set if someone other than the owner changed what the job runs, until the owner
 	// saves it. Such a job never runs unattended with the rights of the owner.
 	EditedByID *uint     `gorm:"column:edited_by_id"`

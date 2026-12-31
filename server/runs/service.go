@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -92,6 +93,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.report("follow runs", s.watch(ctx))
 		s.report("end abandoned runs", s.endAbandoned(ctx))
 		s.report("advance rollouts", s.advance(ctx))
+		s.report("start queued runs", s.dispatch(ctx))
 		if time.Since(cleaned) > time.Hour {
 			cleaned = time.Now()
 			s.report("clean up the history", s.cleanUp(ctx))
@@ -139,11 +141,11 @@ type Request struct {
 var ErrRepeated = errors.New("a request with this key started a run already")
 
 // create stores a new run.
-func (s *Service) create(ctx context.Context, run *model.JobRun, request *Request) error {
+func create(tx *gorm.DB, run *model.JobRun, request *Request) error {
 	if request != nil {
 		run.RequestKey, run.RequestHash = &request.Key, request.Hash
 	}
-	err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(run).Error
+	err := tx.Omit("User", "Schedule", "Parent").Create(run).Error
 	if exists, ok := errors.AsType[*pgconn.PgError](err); ok && exists.ConstraintName == "idx_job_runs_request" {
 		return ErrRepeated
 	}
@@ -163,7 +165,9 @@ type session struct {
 
 // Start runs a job for a user. With the Salt token of the user's browser session, it runs with that
 // session; without one, such as for API tokens, Agartha signs the user in to Salt as for schedules.
-// It returns right away: copying a playbook and installing what it needs can take minutes.
+// It returns right away: copying a playbook and installing what it needs can take minutes. If the
+// job or its runner is busy, the run may be queued, and Agartha signs in for it later. The token is
+// never stored. It returns ErrBusy, and stores nothing, if the job refuses to run then.
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, NotifiesJob: job.SavedJobID != nil, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
@@ -172,17 +176,50 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	if job.AdHoc != nil {
 		run.AdHoc = &job.AdHoc.Command
 	}
-	if err := s.create(ctx, &run, job.Request); err != nil {
+	book(&run, job.Playbook)
+	signIn, start := s.signInAs(user), ByToken
+	if token != "" {
+		start = ByHand
+	}
+	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := place(tx, &run); err != nil {
+			return err
+		}
+		if run.State == model.RunQueued {
+			run.AuditID = entry
+			if run.Playbook = pinned(ctx, tx, user, job.Playbook, start); run.Playbook == nil {
+				run.Command = &job.Command
+			}
+		}
+		return create(tx, &run, job.Request)
+	})
+	if err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
-	signIn, start := s.signInAs(user), ByToken
+	if run.State == model.RunQueued {
+		return run, nil
+	}
 	if token != "" {
 		signedIn := session{salt: s.salt.Session(token), masterCommands: masterCommands}
 		signIn = func(context.Context) (session, func(), error) { return signedIn, func() {}, nil }
-		start = ByHand
 	}
 	s.pending.Go(func() { s.execute(run, user, job, entry, start, signIn) })
 	return run, nil
+}
+
+// pinned returns a playbook with the version that is the latest now, so that changes don't reach a
+// run that waits. If the user can't run it, the run fails with the reason once it is its turn.
+func pinned(ctx context.Context, tx *gorm.DB, user model.AuthUser, job *model.PlaybookJob, start Start) *model.PlaybookJob {
+	if job == nil || job.Version != 0 {
+		return job
+	}
+	stored, err := playbooks.Load(ctx, tx, user, job.PlaybookID, 0)
+	if err != nil || start.checkPlaybook(user, *job, stored) != nil {
+		return job
+	}
+	fixed := *job
+	fixed.Version = stored.ContentVersion
+	return &fixed
 }
 
 // signInAs signs the owner of a schedule in to Salt.
@@ -420,21 +457,31 @@ func (s *Service) endAbandoned(ctx context.Context) error {
 func (s *Service) cleanUp(ctx context.Context) error {
 	s.report("delete unused credentials", credentials.Sweep(ctx, s.database))
 	return s.database.WithContext(ctx).
-		Where("state NOT IN ? AND created_at < now() - make_interval(days => ?)", active, keepDays).
+		Where("state NOT IN ? AND created_at < now() - make_interval(days => ?)", unfinished, keepDays).
 		Delete(&model.JobRun{}).Error
 }
 
 // finish stores the result and tells about it. If several servers come to the result at the same
 // time, only one of them does, and gets true.
 func (s *Service) finish(run model.JobRun, state, message string) bool {
+	return s.end(run, state, message, active...)
+}
+
+// end is finish for runs that are in one of the given states.
+func (s *Service) end(run model.JobRun, state, message string, from ...string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
 	now := time.Now()
 	run.State, run.Message, run.FinishedAt = state, message, &now
 	found := s.recapHosts(ctx, run)
 	run.Hosts = found.recaps
-	result := s.database.WithContext(ctx).Model(&run).Where("state IN ?", active).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts").Updates(&run)
+	columns := []any{"JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts"}
+	if slices.Contains(from, model.RunQueued) && run.ParentID == nil {
+		// What was only stored to start the run later can hold secrets.
+		run.Playbook, run.Command = run.Playbook.Short(), nil
+		columns = append(columns, "Playbook", "Command")
+	}
+	result := s.database.WithContext(ctx).Model(&run).Where("state IN ?", from).Select("State", columns...).Updates(&run)
 	if result.Error != nil {
 		s.log.Error("Failed to store the result of a run", zap.Uint("run", run.ID), zap.Error(result.Error))
 		return false
@@ -456,6 +503,9 @@ func (s *Service) finish(run model.JobRun, state, message string) bool {
 	}
 	if result.RowsAffected == 1 && run.ParentID != nil {
 		s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
+	}
+	if result.RowsAffected == 1 && (jobOf(run) != nil || run.Runner != "") {
+		s.pending.Go(func() { s.report("start queued runs", s.dispatch(s.work)) })
 	}
 	return result.RowsAffected == 1
 }

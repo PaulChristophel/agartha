@@ -41,8 +41,12 @@ export interface RolloutStep {
   time_limit: number;
 }
 
+/** What happens to a new run of a job while another one hasn’t finished. */
+export type Overlap = 'allow' | 'refuse' | 'queue';
+
 /** The notifications are for runs that someone starts by hand or with an API token. */
 export interface SavedJobInput extends Sharing, Partial<Notifications> {
+  overlap?: Overlap;
   name: string;
   description: string;
   /** Empty if the job runs a playbook. */
@@ -67,11 +71,16 @@ export interface SavedJob extends SavedJobInput {
 }
 
 /**
- * Whether the server has to start a job, because it follows the job afterwards. Salt gets other
- * commands right away.
+ * Whether the server has to start a job, because it follows the job afterwards or may have to queue
+ * it. Salt gets other commands right away.
  */
-export const startsOnServer = ({ playbook, steps, notify = 'never' }: SavedJob) =>
-  Boolean(playbook) || Boolean(steps?.length) || notify !== 'never';
+export const startsOnServer = ({
+  playbook,
+  steps,
+  notify = 'never',
+  overlap = 'allow',
+}: SavedJob) =>
+  Boolean(playbook) || Boolean(steps?.length) || notify !== 'never' || overlap !== 'allow';
 
 const URL = '/api/v1/saved_jobs';
 

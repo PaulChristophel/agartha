@@ -40,6 +40,8 @@ async function startRetry(
           ? { ...run.playbook, limit: tgt }
           : { ...run.playbook, tgt, tgtType: 'list' },
     });
+    // The runner is busy. The Saved jobs page lists what is queued.
+    if (started.state === 'queued') return null;
     if (!started.jid) throw new Error(started.message || 'The playbook did not start.');
     return { jid: started.jid, onMaster: started.on_master, submittedAt };
   }
@@ -73,7 +75,14 @@ export default function JobActions({ job }: { job: JobDetails }) {
   });
   const retry = useMutation({
     mutationFn: (targets: string[]) => startRetry(targets, command, run),
-    onSuccess: ({ jid, ...state }) => navigate(`/job/${encodeURIComponent(jid)}`, { state }),
+    onSuccess: (started) => {
+      if (!started) {
+        navigate('/saved-jobs');
+        return;
+      }
+      const { jid, ...state } = started;
+      navigate(`/job/${encodeURIComponent(jid)}`, { state });
+    },
   });
   if (!command && !playbook) return null;
 

@@ -1,6 +1,7 @@
 package savedJobs
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -43,7 +44,10 @@ type SavedJob struct {
 	// Schedules have settings of their own.
 	Notify   string   `json:"notify" enums:"never,failure,always"`
 	Channels []string `json:"channels"`
-	Shared   bool     `json:"shared"`
+	// Overlap is what happens to a new run while another one of the job hasn't finished: allow starts
+	// it anyway, refuse doesn't start it, and queue lets it wait. Steps of a rollout wait for both.
+	Overlap string `json:"overlap" enums:"allow,refuse,queue"`
+	Shared  bool   `json:"shared"`
 	// Teams that may use or edit it.
 	Teams    []teams.Share `json:"teams"`
 	Owner    string        `json:"owner"`
@@ -72,7 +76,11 @@ type Input struct {
 	// job tells nobody.
 	Notify   string   `json:"notify" enums:"never,failure,always"`
 	Channels []string `json:"channels"`
-	Shared   bool     `json:"shared"`
+	// Overlap is what happens to a new run while another one of the job hasn't finished: allow starts
+	// it anyway, refuse doesn't start it, and queue lets it wait. Without it, that stays as it is; a
+	// new job allows it.
+	Overlap string `json:"overlap" enums:"allow,refuse,queue"`
+	Shared  bool   `json:"shared"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -261,7 +269,7 @@ func (h handler) update(c *gin.Context) {
 	audit.From(c).Describe("%s%s", template.Name, sharing.Note)
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Omit("User", "EditedBy").
-			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "Shared", "EditedByID", "UpdatedAt").
+			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "Overlap", "Shared", "EditedByID", "UpdatedAt").
 			Updates(&template).Error
 		if err != nil || sharing.Note == "" {
 			return err
@@ -521,6 +529,8 @@ func (input Input) Validate() string {
 		return "A name is required."
 	case utf8.RuneCountInString(input.Name) > 255:
 		return "The name can't be longer than 255 characters."
+	case !slices.Contains([]string{"", model.OverlapAllow, model.OverlapRefuse, model.OverlapQueue}, input.Overlap):
+		return "Overlap must be allow, refuse or queue."
 	case survey.Validate(input.Survey) != "":
 		return survey.Validate(input.Survey)
 	case len(input.Steps) > 0 && input.Playbook != nil:
@@ -552,6 +562,7 @@ func (input Input) Apply(template *model.JobTemplate) {
 	if template.Notify == "" {
 		template.Notify = model.NotifyNever
 	}
+	template.Overlap = cmp.Or(input.Overlap, template.Overlap, model.OverlapAllow)
 	if input.Playbook != nil || len(input.Steps) > 0 {
 		template.Job = model.JobCommand{}
 	}
@@ -587,6 +598,7 @@ func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 		Survey:      template.Survey,
 		Notify:      template.Notify,
 		Channels:    template.Channels,
+		Overlap:     cmp.Or(template.Overlap, model.OverlapAllow),
 		Shared:      template.Shared,
 		Teams:       access.Shares(template.ID),
 		EditedBy:    editedBy,

@@ -28,6 +28,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import { useSession } from 'src/api/session.ts';
 
+import OverlapField from './OverlapField.tsx';
 import type { RunCommand } from '../run/command.ts';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
@@ -67,6 +68,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
     shared: (!copy && job?.shared) ?? false,
     teams: (!copy && job?.teams) || [],
   });
+  const [overlap, setOverlap] = useState(job?.overlap ?? 'allow');
   const [notifications, setNotifications] = useState<Notifications>({
     notify: job?.notify ?? 'never',
     channels: job?.channels ?? [],
@@ -116,6 +118,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
+          overlap,
           ...notifications,
           ...sharing,
         },
@@ -214,6 +217,7 @@ const SaveJobDialog: React.FC<SaveJobDialogProps> = ({ copy = false, job, onClos
                 Ask for values when it runs…
               </Button>
             )}
+            <OverlapField value={overlap} onChange={setOverlap} />
             <NotifyFields
               value={notifications}
               onChange={setNotifications}

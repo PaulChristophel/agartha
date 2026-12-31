@@ -71,6 +71,7 @@ function stepColor(state: RunStepState | undefined, { palette }: Theme): string 
       return palette.error.main;
     case 'approval':
       return palette.warning.main;
+    case 'queued':
     case 'starting':
     case 'running':
       return palette.info.main;

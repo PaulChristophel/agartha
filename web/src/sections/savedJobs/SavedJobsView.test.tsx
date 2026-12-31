@@ -65,8 +65,11 @@ const finished = {
   problems: [],
 };
 
+let queued: object[] = [];
+
 const renderJobs = async (jobs: object[], path = '/saved-jobs') => {
-  mocks.get.mockImplementation((url: string) => {
+  mocks.get.mockImplementation((url: string, config?: { params?: { queued?: boolean } }) => {
+    if (config?.params?.queued) return Promise.resolve({ data: queued });
     if (url.endsWith('saved_jobs')) return Promise.resolve({ data: jobs });
     if (url.endsWith('notifications/channels'))
       return Promise.resolve({
@@ -92,6 +95,7 @@ const renderJobs = async (jobs: object[], path = '/saved-jobs') => {
 describe('SavedJobsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queued = [];
     mocks.post.mockResolvedValue({ data: { return: [{ web1: true }] } });
   });
 
@@ -162,6 +166,43 @@ describe('SavedJobsView', () => {
     expect(await screen.findByRole('dialog', { name: /Update/ })).toBeInTheDocument();
   });
 
+  it('follows a queued run until its result', async () => {
+    const user = userEvent.setup();
+    const waits = {
+      ...finished,
+      name: 'Update',
+      state: 'queued',
+      message: 'It waits until another run of the same job ends.',
+      manageable: true,
+    };
+    mocks.post.mockResolvedValue({ data: waits });
+    await renderJobs([{ ...job, overlap: 'queue' }]);
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs', { saved_job_id: 3, answers: {} });
+    // By then it ended, as the server tells.
+    expect(await screen.findByText(finished.message)).toBeInTheDocument();
+  });
+
+  it('lists what is queued', async () => {
+    const user = userEvent.setup();
+    queued = [
+      {
+        ...finished,
+        name: 'Displays',
+        state: 'queued',
+        message: 'It waits for the runner a, which is busy with other playbooks.',
+        started_by: 'me',
+        manageable: true,
+        created_at: '2026-12-31T10:00:00Z',
+      },
+    ];
+    await renderJobs([job]);
+    expect(await screen.findByText(/It waits for the runner a/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel Displays' }));
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/runs/4/stop');
+  });
+
   it('notifies nobody by default, and asks for a channel otherwise', async () => {
     const user = userEvent.setup();
     await renderJobs([]);
@@ -169,6 +210,9 @@ describe('SavedJobsView', () => {
     await user.type(screen.getByLabelText(/Name/), 'Apply');
     await user.type(screen.getByLabelText(/Command/), 'salt web1 state.apply');
     expect(screen.getByRole('combobox', { name: /Notify/ })).toHaveTextContent('Nobody');
+    expect(screen.getByRole('combobox', { name: /If another run/ })).toHaveTextContent(
+      'Start it anyway'
+    );
     await user.click(screen.getByRole('combobox', { name: /Notify/ }));
     await user.click(screen.getByRole('option', { name: 'After every run' }));
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -177,7 +221,11 @@ describe('SavedJobsView', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.post).toHaveBeenCalled());
-    expect(mocks.post.mock.calls[0][1]).toMatchObject({ notify: 'always', channels: ['@me'] });
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      notify: 'always',
+      channels: ['@me'],
+      overlap: 'allow',
+    });
   });
 
   it('copies a shared playbook run with its version', async () => {

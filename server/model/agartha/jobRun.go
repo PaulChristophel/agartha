@@ -4,6 +4,9 @@ import "time"
 
 // The states of a run.
 const (
+	// RunQueued means that the run waits for another run of its job, or for its runner. No server
+	// works on it.
+	RunQueued = "queued"
 	// RunStarting means that the job isn't at Salt yet. Copying a playbook and installing what it
 	// needs comes first.
 	RunStarting  = "starting"
@@ -37,7 +40,8 @@ type JobRun struct {
 	Playbook *PlaybookJob `gorm:"type:jsonb;serializer:json"`
 	// AdHoc is set for a module that a runner ran on devices without a playbook.
 	AdHoc *AdHocCommand `gorm:"type:jsonb;serializer:json"`
-	// Command is set for the steps of a rollout that run a command.
+	// Command is set for the steps of a rollout that run a command, and for other commands while they
+	// are queued.
 	Command *JobCommand `gorm:"type:jsonb;serializer:json"`
 	// SavedJobID is the saved job that the run came from, if any. Who has the job through a team can
 	// see the run. The job may be gone.
@@ -46,6 +50,17 @@ type JobRun struct {
 	// someone started it by hand or with an API token. Those of the schedule do for its runs, and a
 	// schedule that is gone tells nobody.
 	NotifiesJob bool `gorm:"not null;default:false"`
+	// StepJobID is the saved job of a step of a rollout. Its runs may not overlap either, but unlike
+	// SavedJobID, it lets nobody see the run.
+	StepJobID *uint
+	// Runner is the minion from which a playbook reaches devices, and DeviceListID the inventory that
+	// chose it. Both count for the limit of the runner.
+	Runner       string `gorm:"type:varchar(255);not null;default:''"`
+	DeviceListID *uint
+	// QueuedSince is set while the run is queued.
+	QueuedSince *time.Time `gorm:"type:timestamp with time zone"`
+	// AuditID is the audit entry that a queued run completes once it starts.
+	AuditID uint64 `gorm:"not null;default:0"`
 	// Steps are set for a rollout. Each of them becomes a run of its own, which has the rollout as
 	// its parent.
 	Steps    []RunStep `gorm:"type:jsonb;serializer:json"`
@@ -89,6 +104,8 @@ func (JobRun) TableName() string {
 
 // RunStep is a step of a rollout as it runs, with the surveys answered.
 type RunStep struct {
+	// JobID is the saved job that the step runs.
+	JobID    uint         `json:"job_id,omitempty" example:"3"`
 	Name     string       `json:"name" example:"Update web servers"`
 	Command  JobCommand   `json:"command"`
 	Playbook *PlaybookJob `json:"playbook"`

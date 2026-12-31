@@ -38,6 +38,8 @@ type Inventory struct {
 	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
 	// Smart chooses the devices from other device lists, which it names.
 	Smart *SmartFilter `json:"smart,omitempty"`
+	// MaxRuns limits how many playbooks the runner works on at once. Without it, there is no limit.
+	MaxRuns int `json:"max_runs,omitempty"`
 }
 
 // SmartFilter is the filter of a smart device list, with the names of the lists to look in.
@@ -72,6 +74,8 @@ type Job struct {
 	// configuration, by name, and @me.
 	Notify   string   `json:"notify,omitempty"`
 	Channels []string `json:"channels,omitempty"`
+	// Overlap is refuse or queue. Without it, runs of the job may overlap.
+	Overlap string `json:"overlap,omitempty"`
 }
 
 // Command is a model.JobCommand without its empty fields. An inventory is given by name.

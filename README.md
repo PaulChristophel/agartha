@@ -136,6 +136,23 @@ The tables with Salt's jobs, returns and events grow all the time, unless Salt d
 
 The **Functions** page shows how often functions ran and failed per day. Agartha counts the returns every 15 minutes and keeps the counts for two years, so they outlast the returns. The first count covers all returns that are still there.
 
+### Limits for runs
+
+Runs may overlap unless you say otherwise. There are two limits:
+
+- **A saved job**, also a rollout, has the setting **If another run hasn't finished**: start the new run anyway, let it wait, or don't start it. It counts for all runs of the job, whoever starts them.
+- **A device list** has **Playbooks at once**. While its runner works on that many playbooks, for whatever lists, more playbooks on this list wait. Two lists can share a runner with different limits. Single commands on devices, connection tests and inventory plugins don't count.
+
+A run that waits is **queued**. The Saved jobs page lists the queued runs that you can cancel: your own, and those of jobs that you own or may edit.
+
+- Runs get their turn in the order in which they were started. The queue is in the database, so it survives restarts, and several Agartha servers start each run only once.
+- Agartha signs in to Salt again when it is a run's turn, with the permissions that the user has then. It doesn't store the Salt session of the browser. So queued runs need `salt.auth: agartha`, as schedules do. Credentials are delivered only then, too.
+- A queued run keeps the command, the devices and the version of the playbook from when someone started it. Those of schedules look them up when they start.
+- Time limits don't count while a run waits. After 24 hours in the queue, it fails.
+- A schedule whose previous run hasn't finished, or is still queued, lists the next one as missed, as before. If only another run of the job is in the way, its run waits, or is missed if the job doesn't want to wait.
+- Steps of a rollout wait for other runs of their jobs, even if those would refuse to start. A rollout that waits for an approval hasn't finished, so other runs of it wait too.
+- `POST /api/v1/runs` answers with the state `queued`, or with the status 409 if the job refuses. After a 409, the same `Idempotency-Key` can be used again.
+
 ### Webhooks
 
 A schedule can start its job after a push or a new tag in Git instead of at a time. Choose **After a push or tag in Git** under **Repeat**. After saving, Agartha shows an address and a secret for the Git server. GitHub, GitLab, Gitea and Forgejo work.
@@ -143,7 +160,7 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The Git server must be able to send `POST` requests to `/hooks/` on Agartha. Requests without the right secret are refused.
 - A pattern can limit the branches or tags, such as `main` or `release/*`.
 - Answers to the job's survey can use `{{ commit }}`, `{{ branch }}`, `{{ tag }}` and `{{ repository }}`. Webhooks whose names have characters that a shell could act on are refused.
-- The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed.
+- The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed. The job itself can have [limits](#limits-for-runs) as well.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
 ### Following a Git repository
@@ -256,6 +273,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - What you import belongs to you and isn't shared at first. What you change that way stays shared as it was.
 - A changed playbook becomes a new version. If a job is fixed to an older version, the file holds that one too. Its number can be a different one after the import.
 - Projects are written out file by file.
+- The limits of jobs and runners are part of the file.
 - A job keeps its notifications if the other Agartha has channels with the same names. If it doesn't, the import says so.
 - Schedules, webhooks and teams aren't part of the file. API tokens can't import.
 
@@ -465,7 +483,7 @@ The page also lists every setting Agartha runs with, and whether it came from an
 
 ### Metrics
 
-`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
+`GET /metrics` has numbers for Prometheus and similar systems: minions by conformity and when that was collected, quiet minions, waiting keys, functions that fail far more often than usual, today's returns by function and result, and unfinished runs by state, including queued ones. They cover all minions, so they need the token from `metrics.token` in the configuration. Without a token there, the metrics are off.
 
 ```yaml
 scrape_configs:

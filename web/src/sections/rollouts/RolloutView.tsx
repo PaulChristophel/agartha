@@ -81,7 +81,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
       </Box>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {run
-          ? `Started ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
+          ? `${run.state === 'queued' ? 'Queued since' : 'Started'} ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
           : asks
             ? `Waiting since ${formatTime(step.asked_at ?? undefined)}, fails without an approval at ${formatTime(
                 new Date(
@@ -136,7 +136,10 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
         </Alert>
       )}
       {run && (run.message || run.problems.length > 0) && (
-        <Alert severity="error" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+        <Alert
+          severity={run.state === 'queued' ? 'info' : 'error'}
+          sx={{ mt: 1, overflowWrap: 'anywhere' }}
+        >
           {run.message}
           {run.problems.map(({ minion, message }) => (
             <div key={`${minion} ${message}`}>
@@ -199,7 +202,9 @@ const RolloutView: React.FC = () => {
         </Stack>
       </Box>
       {rollout.message && (
-        <Alert severity={rollout.state === 'succeeded' ? 'info' : 'error'}>{rollout.message}</Alert>
+        <Alert severity={['succeeded', 'queued'].includes(rollout.state) ? 'info' : 'error'}>
+          {rollout.message}
+        </Alert>
       )}
       {steps.length === 0 && <Alert severity="info">This run isn’t a rollout.</Alert>}
       <RolloutGraph steps={steps} />

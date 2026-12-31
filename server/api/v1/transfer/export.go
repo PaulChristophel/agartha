@@ -88,7 +88,7 @@ func twice(kind, name string) error {
 }
 
 func inventoryOf(stored model.Inventory) Inventory {
-	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType, Devices: stored.Devices, Ansible: stored.Ansible}
+	return Inventory{Name: stored.Name, Description: stored.Description, Tgt: stored.Tgt, TgtType: stored.TgtType, Devices: stored.Devices, Ansible: stored.Ansible, MaxRuns: stored.MaxRuns}
 }
 
 // playbook adds a version of a playbook, or the latest one for version 0.
@@ -186,6 +186,9 @@ func jobOf(stored model.JobTemplate, names names) (Job, error) {
 	shown := Job{Name: stored.Name, Description: stored.Description}
 	if stored.Notify != model.NotifyNever {
 		shown.Notify, shown.Channels = stored.Notify, stored.Channels
+	}
+	if stored.Overlap != model.OverlapAllow {
+		shown.Overlap = stored.Overlap
 	}
 	for _, question := range stored.Survey {
 		shown.Survey = append(shown.Survey, Question(question))

@@ -20,7 +20,12 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { usePlaybooks } from 'src/hooks/playbooks/usePlaybooks.ts';
 import { useSchedules } from 'src/hooks/schedules/useSchedules.ts';
-import { startRun, useWaitingRuns, useSavedJobRuns } from 'src/hooks/runs/useRuns.ts';
+import {
+  startRun,
+  useQueuedRuns,
+  useWaitingRuns,
+  useSavedJobRuns,
+} from 'src/hooks/runs/useRuns.ts';
 import {
   type Inventory,
   useInventories,
@@ -49,6 +54,7 @@ import SaveJobDialog from './SaveJobDialog.tsx';
 import { useRunner } from '../run/useRunner.ts';
 import { formatCommandLine } from '../run/cli.ts';
 import type { Answers } from '../survey/survey.ts';
+import CancelRun from '../schedules/CancelRun.tsx';
 import SharingChips from '../teams/SharingChips.tsx';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
 import RolloutDialog from '../rollouts/RolloutDialog.tsx';
@@ -113,6 +119,7 @@ const SavedJobsView: React.FC = () => {
   const { data: schedules = [] } = useSchedules();
   const { data: inventories = [] } = useInventories();
   const { data: waiting = [] } = useWaitingRuns();
+  const { data: queued = [] } = useQueuedRuns();
   const username = useSession().authUser?.username;
   const playbookRun = useMutation({
     mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
@@ -161,6 +168,17 @@ const SavedJobsView: React.FC = () => {
             <div key={run.id}>
               <Link to={`/rollout/${run.id}`}>{run.name}</Link> waits for an approval.{' '}
               {run.started_by} started it {formatTime(run.created_at)}.
+            </div>
+          ))}
+        </Alert>
+      )}
+      {queued.length > 0 && (
+        <Alert severity="info">
+          {queued.map((run) => (
+            <div key={run.id}>
+              {run.steps?.length ? <Link to={`/rollout/${run.id}`}>{run.name}</Link> : run.name} is
+              queued. {run.message} {run.started_by} started it {formatTime(run.created_at)}.
+              <CancelRun run={run} />
             </div>
           ))}
         </Alert>
