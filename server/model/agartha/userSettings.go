@@ -11,7 +11,7 @@ import (
 // UserSettings represents the settings and permissions for a user.
 type UserSettings struct {
 	UserID          uint        `json:"user_id" gorm:"primaryKey"`
-	Token           string      `json:"token" gorm:"type:varchar(255);not null"`
+	Token           string      `json:"-" gorm:"type:varchar(255);not null"`
 	Created         time.Time   `json:"created" gorm:"type:timestamp with time zone;not null"`
 	SaltPermissions string      `json:"salt_permissions" gorm:"type:text;not null"`
 	Settings        custom.JSON `json:"settings" gorm:"type:jsonb;not null"`
