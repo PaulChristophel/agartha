@@ -3,12 +3,15 @@ package db
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
+	"os"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 // Declare the variable for the database
@@ -18,7 +21,18 @@ var DB *gorm.DB
 // PgBouncer keep prepared queries after Agartha restarts, and PostgreSQL refuses those with SELECT *
 // once an update has added a column.
 func databaseConfig() *gorm.Config {
-	return &gorm.Config{QueryFields: true}
+	return &gorm.Config{QueryFields: true, Logger: queryLogger(os.Stdout)}
+}
+
+// queryLogger logs failed and slow queries as gorm does by default, but without their values, which
+// can be tokens, sessions, pillar or the arguments of jobs.
+func queryLogger(out io.Writer) gormlogger.Interface {
+	return gormlogger.New(log.New(out, "\r\n", log.LstdFlags), gormlogger.Config{
+		SlowThreshold:        200 * time.Millisecond,
+		LogLevel:             gormlogger.Warn,
+		ParameterizedQueries: true,
+		Colorful:             true,
+	})
 }
 
 var openDatabase = func(dsn string) (*gorm.DB, error) {

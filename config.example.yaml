@@ -81,6 +81,10 @@ salt:
   auth: agartha
   url: http://salt-api.example.svc.cluster.local:8080
   external_url: https://salt.example.com
+  # Set to true to accept any certificate from salt-api, such as a self-signed one, when url uses
+  # https. Anyone who can get between Agartha and salt-api can then pose as it, and read and change
+  # sign-ins, Salt tokens, commands and results. Prefer to trust the CA that signed the certificate.
+  # See "Connecting to salt-api" in the README. Applies to nothing but salt-api.
   insecure: false
   # Only shows the minions and jobs on which users may run more than test.* and sys.*. Otherwise a
   # bare test.ping lets someone see all minions with their grains, jobs and results.

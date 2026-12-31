@@ -4,6 +4,7 @@ package saltapi
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 )
 
@@ -33,11 +35,22 @@ type Client struct {
 	http    *http.Client
 }
 
-// New creates a client for the salt-api at the address.
-func New(address string) *Client {
-	return NewWithTransport(address, &http.Transport{
+// NewTransport creates the transport for all connections to salt-api, which follows salt.insecure.
+// Nothing else may use it, because without verification anyone in between can read and change what
+// is sent.
+func NewTransport(salt config.SaltOptions) *http.Transport {
+	transport := &http.Transport{
 		DialContext: (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-	})
+	}
+	if salt.Insecure {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- the operator chose salt.insecure
+	}
+	return transport
+}
+
+// New creates a client for the salt-api in the configuration.
+func New(salt config.SaltOptions) *Client {
+	return NewWithTransport(salt.URL, NewTransport(salt))
 }
 
 // NewWithTransport creates a client that sends its requests through the transport.
