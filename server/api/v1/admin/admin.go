@@ -3,7 +3,6 @@ package admin
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net/http"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltapi"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -62,13 +62,18 @@ type handler struct {
 	client   *http.Client
 }
 
+func newHandler(database *gorm.DB, salt config.SaltOptions, tables config.SaltDBTables) handler {
+	return handler{database: database, salt: salt, tables: tables, client: &http.Client{
+		// Commands don't follow redirects either, and salt.insecure must not reach another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport:     saltapi.NewTransport(salt),
+		Timeout:       5 * time.Second,
+	}}
+}
+
 // AddRoutes registers the administration, for superusers only.
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt config.SaltOptions, tables config.SaltDBTables) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if salt.Insecure {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- the operator chose salt.insecure
-	}
-	h := handler{database: database, salt: salt, tables: tables, client: &http.Client{Transport: transport, Timeout: 5 * time.Second}}
+	h := newHandler(database, salt, tables)
 	group := rg.Group("/admin", middleware.AdministrationRequired())
 	group.GET("/users", h.users)
 	group.PUT("/users/:id", h.update)
@@ -278,7 +283,7 @@ func (h handler) checkSalt(ctx context.Context) string {
 		return "salt-api doesn't answer: " + err.Error()
 	}
 	_ = response.Body.Close()
-	if response.StatusCode >= 400 {
+	if response.StatusCode >= http.StatusMultipleChoices {
 		return "salt-api answered with " + response.Status + "."
 	}
 	return ""

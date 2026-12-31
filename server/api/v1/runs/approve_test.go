@@ -38,7 +38,7 @@ func approvals(t *testing.T, user model.AuthUser) (*gin.Engine, sqlmock.Sqlmock)
 	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent), SkipDefaultTransaction: true})
 	require.NoError(t, err)
 	router := gin.New()
-	service := runs.New(database, config.SaltDBTables{}, "", nil, zap.NewNop(), nil)
+	service := runs.New(database, config.SaltDBTables{}, config.SaltOptions{}, nil, zap.NewNop(), nil)
 	AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", user) }), database, service)
 	return router, mock
 }
