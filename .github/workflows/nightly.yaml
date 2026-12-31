@@ -1,14 +1,9 @@
-name: Nightly dependency release
+name: Nightly dependency update
 
 on:
   schedule:
     - cron: "23 7 * * *" # 02:23 or 03:23 in Atlanta
   workflow_dispatch:
-    inputs:
-      release:
-        description: Merge and release if the tests pass (off = only update and test)
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -88,67 +83,28 @@ jobs:
             web/pnpm-lock.yaml
             web/pnpm-workspace.yaml
 
-  test:
-    name: Test the update
+  # Checks out the old versions and never runs the new ones, so it can have a write token.
+  pull_request:
+    name: Open or update the pull request
     needs: update
-    if: needs.update.outputs.changed == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 10
     permissions:
-      actions: write
-      contents: write
-    outputs:
-      commit: ${{ steps.commit.outputs.commit }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.update.outputs.base }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: dependencies
-      - name: Push the update to its branch
-        id: commit
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "$COMMIT_EMAIL"
-          git commit --all --message "$COMMIT_SUBJECT"
-          git push --force origin "HEAD:refs/heads/$BRANCH"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Run the pull request quality gate on the branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ steps.commit.outputs.commit }}
-        run: .github/scripts/run-workflow.sh ci.yaml "$BRANCH" "$COMMIT"
-
-  # Also runs without new updates, to finish a release that failed on an earlier night.
-  release:
-    name: Release
-    needs: [update, test]
-    if: >-
-      ${{ !cancelled() && needs.update.result == 'success' &&
-          (needs.test.result == 'success' || needs.test.result == 'skipped') &&
-          (github.event_name == 'schedule' || inputs.release) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    permissions:
-      actions: write
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: master
+          ref: ${{ needs.update.outputs.base }}
           fetch-depth: 0
-      # Not forced: if master has moved since the tests, this fails and the next night tries again.
-      - name: Move master to the tested commit
-        if: needs.test.result == 'success'
+          # Checks only start by themselves for pull requests from another token than the workflow's.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+      - uses: actions/download-artifact@v8
+        if: needs.update.outputs.changed == 'true'
+        with:
+          name: dependencies
+      - name: Open or update the pull request
         env:
-          COMMIT: ${{ needs.test.outputs.commit }}
-        run: |
-          git fetch origin "$BRANCH"
-          git push origin "$COMMIT:refs/heads/master"
-          git push origin --delete "$BRANCH"
-      - name: Release the next patch version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-nightly.sh
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          STARTS_CHECKS: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}
+        run: .github/scripts/nightly-pull-request.sh
