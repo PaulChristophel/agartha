@@ -1,0 +1,93 @@
+# The containers of the end-to-end test. Start them with "make test-e2e", which also makes the
+# passwords, the Agartha binary and the image; see docker-compose/script/e2e-test.sh.
+volumes:
+  db:
+  salt:
+
+networks:
+  # The Salt minion can't reach Agartha or the database, as in production.
+  minions:
+  servers:
+
+x-salt-master: &salt-master
+  image: localhost/agartha-e2e-salt
+  pull_policy: never
+  volumes:
+    - salt:/var/lib/salt
+  environment:
+    DB_PASSWORD: ${E2E_DB_PASSWORD:?Run make test-e2e}
+    DELIVERY_KEY: ${E2E_DELIVERY_KEY:?Run make test-e2e}
+
+services:
+  db:
+    image: docker.io/library/postgres:19-alpine
+    networks: [servers]
+    # With a name, so that it is removed at the end.
+    volumes:
+      - db:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: agartha
+      POSTGRES_USER: agartha
+      POSTGRES_PASSWORD: ${E2E_DB_PASSWORD:?Run make test-e2e}
+
+  salt-master:
+    <<: *salt-master
+    networks: [servers, minions]
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /etc/salt/master.d
+        cat > /etc/salt/master.d/secrets.conf <<END
+        cache.pgjsonb.password: $$DB_PASSWORD
+        returner.pgupsert.passwd: $$DB_PASSWORD
+        agartha.delivery_key: $$DELIVERY_KEY
+        END
+        exec salt-master -l info
+
+  salt-api:
+    <<: *salt-master
+    # It looks for the master on its own address, as in a pod.
+    network_mode: service:salt-master
+    depends_on: [salt-master]
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /etc/salt/master.d
+        cat > /etc/salt/master.d/secrets.conf <<END
+        cache.pgjsonb.password: $$DB_PASSWORD
+        returner.pgupsert.passwd: $$DB_PASSWORD
+        END
+        exec salt-api -l info
+
+  salt-minion:
+    image: localhost/agartha-e2e-salt
+    pull_policy: never
+    networks: [minions]
+    command: [salt-minion, -l, info]
+
+  agartha:
+    image: localhost/agartha-e2e-salt
+    pull_policy: never
+    networks: [servers]
+    volumes:
+      - ${E2E_BINARY:?Run make test-e2e}:/usr/local/bin/agartha:ro
+    # Another folder, so that no configuration file can change the test.
+    working_dir: /tmp
+    command: [agartha, serve]
+    ports:
+      - "127.0.0.1::8080"
+    environment:
+      AGARTHA_HTTP_SECRET: ${E2E_HTTP_SECRET:?Run make test-e2e}
+      # The test signs in over plain HTTP.
+      AGARTHA_HTTP_COOKIE_SECURE: "false"
+      AGARTHA_AUTH_METHODS: local
+      AGARTHA_DB_HOST: db
+      AGARTHA_DB_DB_NAME: agartha
+      AGARTHA_DB_USER: agartha
+      AGARTHA_DB_PASSWORD: ${E2E_DB_PASSWORD:?Run make test-e2e}
+      AGARTHA_DB_SSLMODE: disable
+      AGARTHA_SALT_URL: http://salt-master:8000
+      AGARTHA_CREDENTIALS_KEY: ${E2E_CREDENTIALS_KEY:?Run make test-e2e}
+      AGARTHA_CREDENTIALS_DELIVERY_KEY: ${E2E_DELIVERY_KEY:?Run make test-e2e}
