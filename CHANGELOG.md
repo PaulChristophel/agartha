@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.67.0](https://github.com/PaulChristophel/agartha/compare/v0.66.0...v0.67.0) (2026-12-31)
+
+
+### Features
+
+* add two-factor sign-in for local and LDAP accounts ([9e535dc](https://github.com/PaulChristophel/agartha/commit/9e535dce7bd952f5dbae8caae7c840fee009e847))
+* add two-factor sign-in for local and LDAP accounts ([ae368f9](https://github.com/PaulChristophel/agartha/commit/ae368f9cd08bcacc1d9ad816061073284a66f82e))
+* change credentials.key without losing second factors ([4779fe3](https://github.com/PaulChristophel/agartha/commit/4779fe3be7b49a7d0da9ea1c8e5376a414e2fce4))
+* change credentials.key without losing stored credentials ([6ce1bf7](https://github.com/PaulChristophel/agartha/commit/6ce1bf7d314f84f1094ee5ea1551c6234d390219))
+* change credentials.key without losing stored credentials ([885cb24](https://github.com/PaulChristophel/agartha/commit/885cb24dcdd6a9681b060ca9d0ea71e41f5cacd5))
+* delete old audit entries after cleanup.audit_days ([41fe175](https://github.com/PaulChristophel/agartha/commit/41fe1758bdfd31c88b2ff47a078292352aec59e6))
+* delete old audit entries after cleanup.audit_days ([ef93865](https://github.com/PaulChristophel/agartha/commit/ef93865f36a838ec568ddced8b7f0c8a6cc724a8))
+* limit the database connections of each server ([d46187b](https://github.com/PaulChristophel/agartha/commit/d46187bd1f98e6a789af062a9e00334031e12a59))
+* limit the database connections of each server ([a9bbdf3](https://github.com/PaulChristophel/agartha/commit/a9bbdf314d89b1a3722131b71898ca8de2d8200e))
+* scan for vulnerabilities, sign images and add upgrade notes ([abc7bab](https://github.com/PaulChristophel/agartha/commit/abc7babef1002e86dec9ce50810fc1013f6f32c4))
+* sign the released images and attach SBOMs ([ad43ca8](https://github.com/PaulChristophel/agartha/commit/ad43ca83ba2698ba9c0c56a32066c2a2d2b2855e))
+
+
+### Bug Fixes
+
+* apply salt.insecure to all connections to salt-api ([7f55726](https://github.com/PaulChristophel/agartha/commit/7f557263e83b80224ab31ba26cd25ba6b6ccfa3b))
+* keep passwords, tokens and command arguments out of the server log ([523fca6](https://github.com/PaulChristophel/agartha/commit/523fca6f131d27cba2f9fc8985b7d96f96ab8668))
+* keep secrets out of the server log and apply salt.insecure everywhere ([82ed15a](https://github.com/PaulChristophel/agartha/commit/82ed15a43a269aa3a8944c982a214eb2e1f818e4))
+* stop reading from the database when the client is gone ([43873e0](https://github.com/PaulChristophel/agartha/commit/43873e0e4348aaf27a9d0d3e04b9c59fcc32aaee))
+
 ## [0.66.0](https://github.com/PaulChristophel/agartha/compare/v0.65.1...v0.66.0) (2026-12-31)
 
 
