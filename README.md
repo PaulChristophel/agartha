@@ -78,6 +78,19 @@ pnpm --dir web lint
 pnpm --dir web build
 ```
 
+### End-to-end test
+
+```bash
+make test-e2e
+```
+
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. The quality gate runs it too, for pull requests, nightly updates and releases.
+
+- It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, curl and OpenSSL. It takes about a minute, and some minutes more the first time, when it builds the image with Salt and Ansible.
+- The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the image `localhost/agartha-e2e-salt` stays, to make the next run faster.
+- If it fails, it prints the last lines of each container's log, without the passwords and tokens.
+- The versions of Salt, Ansible and Python are at the top of the stages in [docker-compose/e2e/podmanfile](docker-compose/e2e/podmanfile). The nightly update doesn't change them.
+
 ## Container images
 
 `glibc.podmanfile` and `musl.podmanfile` hold everything that the images need. Their first stage, `toolchain`, installs Go, Node.js, pnpm, golangci-lint and swag in the versions at the top of the files, and the compose files use it for development. `images.json` lists the images that a release publishes.

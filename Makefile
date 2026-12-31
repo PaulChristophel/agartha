@@ -129,6 +129,9 @@ docker-compose-ci-tests:
 podman-compose-base-test:
 	sh docker-compose/script/base-migration-test.sh
 
+test-e2e:
+	docker-compose/script/e2e-test.sh
+
 test-go:
 	if [ ! -d "$(src_dir)/web/dist" ]; then DEBUG=vite:* NODE_ENV=development pnpm --dir $(src_dir)/web run build --mode=development; fi
 	go test -v ./...

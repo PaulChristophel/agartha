@@ -1,0 +1,6 @@
+# The minion of the end-to-end test. It can only reach the Salt master.
+id: e2e-minion
+master: salt-master
+acceptance_wait_time: 1
+log_file: /dev/null
+log_level_logfile: quiet
