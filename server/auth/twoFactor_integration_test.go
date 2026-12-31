@@ -78,7 +78,7 @@ func newFactorTest(t *testing.T) *factorTest {
 	parsed.RawQuery = query.Encode()
 	database := open(parsed.String())
 	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.TwoFactor{}, &model.UserSettings{}, &model.Session{}, &model.SessionUserMap{},
-		&model.AuditEntry{}, &model.Team{}, &model.TeamMember{}, &model.TeamGroup{}, &model.DirectoryGroup{}))
+		&model.AuditEntry{}, &model.CredentialType{}, &model.Credential{}, &model.Team{}, &model.TeamMember{}, &model.TeamGroup{}, &model.DirectoryGroup{}))
 
 	test := &factorTest{T: t, now: time.Now(), policy: config.TwoFactorOff}
 	oldDB, oldBox, oldClock, oldPolicy, oldLimit, oldDial := db.DB, secondFactorBox, secondFactorClock, twoFactorPolicy, signInLimit, ldapDialURL
@@ -453,6 +453,46 @@ func TestLostKeyLetsNobodyIn(t *testing.T) {
 		require.Equal(t, needsCode, test.signIn("alice", "").TwoFactor)
 		require.Equal(t, http.StatusOK, test.signIn("alice", enabled.RecoveryCodes[i]).Code)
 	}
+}
+
+func TestChangingTheKey(t *testing.T) {
+	test := newFactorTest(t)
+	test.user("bob", nil)
+	boxWith := func(key, old string) *storedcredentials.Box {
+		box := storedcredentials.NewBox(bytes.Repeat([]byte(key), 32), bytes.Repeat([]byte("d"), 32))
+		if old != "" {
+			box.AcceptOld(bytes.Repeat([]byte(old), 32))
+		}
+		return box
+	}
+	alice, enabled := test.enable("alice") // With the key "k".
+
+	both := boxWith("n", "k")
+	SetTwoFactor(both)
+	used := test.next(alice)
+	require.Equal(t, http.StatusOK, test.signIn("alice", used).Code, "the old key still counts")
+	bob, _ := test.enable("bob")
+	report, err := both.Inspect(t.Context(), db.DB)
+	require.NoError(t, err)
+	require.False(t, report.OldKeyDone())
+
+	// The new key alone doesn't do yet, and trying it breaks nothing.
+	SetTwoFactor(boxWith("n", ""))
+	require.GreaterOrEqual(t, test.signIn("alice", test.next(alice)).Code, 500)
+	SetTwoFactor(both)
+
+	report, err = both.Reencrypt(t.Context(), db.DB)
+	require.NoError(t, err)
+	require.Equal(t, storedcredentials.Report{Current: 1, Changed: 1, HasOld: true}, report)
+	require.True(t, report.OldKeyDone())
+	require.Equal(t, http.StatusUnauthorized, test.signIn("alice", used).Code, "a used code stays used")
+	require.Equal(t, http.StatusOK, test.signIn("alice", test.next(alice)).Code)
+
+	SetTwoFactor(boxWith("n", ""))
+	require.Equal(t, http.StatusOK, test.signIn("alice", test.next(alice)).Code)
+	require.Equal(t, http.StatusOK, test.signIn("bob", test.next(bob)).Code)
+	require.Equal(t, http.StatusOK, test.signIn("alice", enabled.RecoveryCodes[0]).Code)
+	require.Equal(t, needsCode, test.signIn("alice", "").TwoFactor)
 }
 
 func TestLDAPNamesLeadToTheSameSecondFactor(t *testing.T) {

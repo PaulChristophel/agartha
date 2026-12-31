@@ -2,6 +2,10 @@ package model
 
 import "time"
 
+// SecretTwoFactor is what the secrets of authenticator apps are bound to when they are encrypted, as
+// credentials are to their kind.
+const SecretTwoFactor = "two_factor"
+
 // TwoFactor is the authenticator app of a user. While EnabledAt is empty, it is being set up and
 // doesn't count.
 type TwoFactor struct {

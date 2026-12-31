@@ -236,7 +236,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	return err
 }
 
-// checkCredentials logs once whether the keys fit the stored credentials: after a restore, or while
+// checkCredentials logs once whether the keys fit the stored credentials and second factors: after a restore, or while
 // credentials.key is being changed.
 func checkCredentials(ctx context.Context, database *gorm.DB, box *storedcredentials.Box, log *zap.Logger) {
 	if box == nil {
@@ -245,16 +245,16 @@ func checkCredentials(ctx context.Context, database *gorm.DB, box *storedcredent
 	report, err := box.Inspect(ctx, database)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			log.Error("Failed to check whether the stored credentials can be decrypted", zap.Error(err))
+			log.Error("Failed to check whether the stored credentials and second factors can be decrypted", zap.Error(err))
 		}
 		return
 	}
 	if len(report.Unreadable) > 0 {
-		log.Warn("Some stored credentials can't be decrypted. The configuration needs the credentials.key that they were encrypted with, as credentials.old_key if there is a new one",
-			zap.Stringers("credentials", report.Unreadable))
+		log.Warn("Some stored credentials or second factors can't be decrypted. The configuration needs the credentials.key that they were encrypted with, as credentials.old_key if there is a new one",
+			zap.Stringers("secrets", report.Unreadable))
 	}
 	if report.Old > 0 {
-		log.Warn(`Some stored credentials still need credentials.old_key. Run "agartha reencrypt" once all servers have the new credentials.key`, zap.Int("credentials", report.Old))
+		log.Warn(`Some stored credentials or second factors still need credentials.old_key. Run "agartha reencrypt" once all servers have the new credentials.key`, zap.Int("secrets", report.Old))
 	}
 	if report.OldKeyDone() {
 		log.Info("The database doesn't need credentials.old_key any more. Backups from before still do")

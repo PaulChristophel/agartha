@@ -56,6 +56,13 @@ func TestReport(t *testing.T) {
 	require.False(t, Report{Old: 1, HasOld: true}.OldKeyDone())
 	bad := Report{Current: 1, Changed: 2, HasOld: true, Unreadable: []Unreadable{{ID: 7, Kind: "ssh_key", Name: "a\nb"}}}
 	require.False(t, bad.OldKeyDone())
-	require.Equal(t, "Credentials encrypted with credentials.key: 3, of which 2 were encrypted again now.\n"+
+	require.Equal(t, "Secrets encrypted with credentials.key: 3, of which 2 were encrypted again now.\n"+
 		`Can't decrypt credential 7 (ssh_key "a\nb"). It stays as it is.`, bad.String())
+}
+
+func TestReportOfSecondFactors(t *testing.T) {
+	bad := Report{HasOld: true, Unreadable: []Unreadable{{ID: 3, Kind: model.SecretTwoFactor, Name: "alice"}}}
+	require.False(t, bad.OldKeyDone())
+	require.Contains(t, bad.String(), `Can't decrypt the second factor of user 3 ("alice"). It stays as it is.`)
+	require.NotContains(t, bad.String(), "any more")
 }

@@ -46,7 +46,7 @@ func testDatabase(t *testing.T) *gorm.DB {
 	query.Set("search_path", testSchema)
 	parsed.RawQuery = query.Encode()
 	database := open(parsed.String())
-	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.CredentialType{}, &model.Credential{}))
+	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.CredentialType{}, &model.Credential{}, &model.TwoFactor{}))
 	require.NoError(t, database.Create(&model.AuthUser{Username: "alice", IsActive: true}).Error)
 	return database
 }

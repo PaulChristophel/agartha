@@ -18,9 +18,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Kind is what the secrets are bound to when they are encrypted. Rotating credentials.key needs it.
-const Kind = "two_factor"
-
 const (
 	secretSize    = 20
 	recoveryCount = 10
@@ -107,7 +104,7 @@ func (s Store) Begin(ctx context.Context, user model.AuthUser) (Setup, error) {
 		return Setup{}, err
 	}
 	text := base32Text.EncodeToString(secret)
-	sealed, err := s.Box.Seal(Kind, credentials.Secret{Token: text})
+	sealed, err := s.Box.Seal(model.SecretTwoFactor, credentials.Secret{Token: text})
 	if err != nil {
 		return Setup{}, fmt.Errorf("encrypt the secret: %w", err)
 	}
@@ -286,7 +283,7 @@ func (s Store) open(row *model.TwoFactor) ([]byte, error) {
 	if s.Box == nil {
 		return nil, ErrNoKey
 	}
-	secret, err := s.Box.Open(Kind, row.Secret)
+	secret, err := s.Box.Open(model.SecretTwoFactor, row.Secret)
 	if err != nil {
 		return nil, err
 	}
