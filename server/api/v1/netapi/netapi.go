@@ -233,7 +233,8 @@ func cacheSaltPermissions(c *gin.Context, database *gorm.DB) func(*http.Response
 
 		result := database.Model(&struct {
 			UserID uint `gorm:"column:user_id"`
-		}{}).Table("user_settings").Where("user_id = ?", userID).Update("salt_permissions", string(permissions))
+		}{}).Table("user_settings").Where("user_id = ?", userID).
+			Updates(map[string]any{"salt_permissions": string(permissions), "salt_permissions_at": time.Now()})
 		if result.Error != nil {
 			return fmt.Errorf("cache Salt permissions: %w", result.Error)
 		}

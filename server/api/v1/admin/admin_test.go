@@ -87,6 +87,30 @@ func TestServiceAccountsStayPowerless(t *testing.T) {
 	}
 }
 
+func TestOnlyServiceAccountsAreLimitedToTokens(t *testing.T) {
+	for name, test := range map[string]struct {
+		body           string
+		exempt, tokens bool
+	}{
+		"not a service account":          {body: `{"tokens_only":true}`},
+		"no longer a service account":    {body: `{"two_factor_exempt":false}`, exempt: true, tokens: true},
+		"both, but the wrong way around": {body: `{"tokens_only":true,"two_factor_exempt":false}`, exempt: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder, mock := serveNow(t, model.AuthUser{ID: 1, IsSuperuser: true}, http.MethodPut, "/admin/users/2", test.body,
+				func(mock sqlmock.Sqlmock) {
+					mock.ExpectBegin()
+					mock.ExpectQuery(`FROM "auth_user".*FOR UPDATE`).WillReturnRows(
+						sqlmock.NewRows([]string{"id", "username", "is_active", "two_factor_exempt", "tokens_only"}).
+							AddRow(2, "bot", true, test.exempt, test.tokens))
+					mock.ExpectRollback()
+				})
+			require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestResetTwoFactorNeedsAnotherSuperuser(t *testing.T) {
 	recorder, _ := serveNow(t, model.AuthUser{ID: 1}, http.MethodDelete, "/admin/users/2/two_factor", "", nil)
 	require.Equal(t, http.StatusForbidden, recorder.Code)

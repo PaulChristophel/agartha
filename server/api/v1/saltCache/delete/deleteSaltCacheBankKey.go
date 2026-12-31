@@ -30,7 +30,7 @@ import (
 //	@Param			key		path	string	true	"key of the salt cache item to delete"
 //	@Security		Bearer
 func DeleteSaltCacheBankKey(c *gin.Context) {
-	dbConn := saltaccess.Cache(db.DB, table)
+	dbConn := saltaccess.DeletableCache(c, db.DB, table)
 
 	rawBank := c.Param("bank")
 	rawRest := c.Param("key")

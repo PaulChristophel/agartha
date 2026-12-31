@@ -30,7 +30,7 @@ import (
 //	@Param			key		path	string	true	"key of the salt cache item to delete"
 //	@Security		Bearer
 func DeleteSaltCacheBank(c *gin.Context) {
-	db := saltaccess.Cache(db.DB, table)
+	db := saltaccess.DeletableCache(c, db.DB, table)
 
 	bank, ok := httputil.MustUnescapeParam(c, "bank")
 	if !ok {
@@ -39,6 +39,10 @@ func DeleteSaltCacheBank(c *gin.Context) {
 
 	if bank == "" {
 		httputil.NewError(c, http.StatusBadRequest, "bank is required.")
+		return
+	}
+	if !saltaccess.DeletesBank(c, bank) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can only delete the banks of single minions, such as minions/web1.")
 		return
 	}
 

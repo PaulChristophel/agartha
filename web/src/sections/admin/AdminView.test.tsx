@@ -22,7 +22,8 @@ const user = (id: number, username: string, superuser: boolean) => ({
   date_joined: '2026-01-01T00:00:00Z',
   teams: 0,
   two_factor: username === 'bob',
-  two_factor_exempt: false,
+  two_factor_exempt: username === 'bot',
+  tokens_only: false,
 });
 
 const setting = (key: string, more: object) => ({
@@ -70,7 +71,12 @@ describe('AdminView', () => {
     vi.clearAllMocks();
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.endsWith('/users')
-        ? [user(1, 'root', true), user(2, 'ann', false), user(3, 'bob', false)]
+        ? [
+            user(1, 'root', true),
+            user(2, 'ann', false),
+            user(3, 'bob', false),
+            user(4, 'bot', false),
+          ]
         : settings,
     }));
     mocks.put.mockResolvedValue({ data: user(2, 'ann', true) });
@@ -110,6 +116,20 @@ describe('AdminView', () => {
     await actor.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() =>
       expect(mocks.delete).toHaveBeenCalledWith('/api/v1/admin/users/3/two_factor')
+    );
+  });
+
+  it('limits only service accounts to API tokens', async () => {
+    const actor = userEvent.setup();
+    show();
+    expect(
+      await screen.findByRole('switch', { name: 'ann can only use API tokens' })
+    ).toBeDisabled();
+    await actor.click(screen.getByRole('switch', { name: 'bot can only use API tokens' }));
+    expect(screen.getByText(/won’t be able to sign in any more/)).toBeVisible();
+    await actor.click(screen.getByRole('button', { name: 'Change' }));
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith('/api/v1/admin/users/4', { tokens_only: true })
     );
   });
 

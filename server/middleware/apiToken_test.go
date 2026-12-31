@@ -102,6 +102,8 @@ func TestAPITokenAccess(t *testing.T) {
 		{access: "read", method: "POST", route: "/schedules/:id/run", path: "/schedules/1/run"},
 		{access: "read", method: "GET", route: "/credentials", path: "/credentials"},
 		{access: "", method: "GET", route: "/runs", path: "/runs"},
+		{access: "actions", method: "GET", route: "/runs", path: "/runs"},
+		{access: "actions", method: "GET", route: "/salt_minion", path: "/salt_minion"},
 		{access: "run", jobs: "[3,5]", method: "POST", route: "/runs", path: "/runs", want: true},
 		{access: "run", jobs: "[3,5]", method: "POST", route: "/saved_jobs/:id/resolve", path: "/saved_jobs/5/resolve", want: true},
 		{access: "run", jobs: "[3,5]", method: "POST", route: "/saved_jobs/:id/resolve", path: "/saved_jobs/4/resolve"},

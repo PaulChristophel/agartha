@@ -42,6 +42,7 @@ const SSO_ERRORS: Record<string, string> = {
   expired: 'This sign-in took too long or was started elsewhere. Try again.',
   denied: 'The sign-in service refused to sign you in.',
   unavailable: 'The sign-in service can’t be reached. Try again later.',
+  tokens_only: 'This account can only use API tokens.',
   inactive: 'Your Agartha account is not active.',
   local_account: 'Your username belongs to a local account. Sign in with its password instead.',
 };

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -515,4 +516,29 @@ func TestLDAPNamesLeadToTheSameSecondFactor(t *testing.T) {
 	require.Equal(t, http.StatusOK, test.post("/auth/token", "Bob@example.com", "x", "ldap", test.next(setup.Secret)).Code)
 	// Pretending to be a sign-in service needs a ticket.
 	require.Equal(t, http.StatusUnauthorized, test.post("/auth/token", "bob", "x", "cas", "").Code)
+}
+
+func TestTokensOnly(t *testing.T) {
+	test := newFactorTest(t)
+	test.now = time.Now().Add(-time.Minute)
+	test.user("root", map[string]any{"is_superuser": true})
+	service := test.user("cloudbolt", map[string]any{"two_factor_exempt": true})
+	root, before := test.signIn("root", ""), test.signIn("cloudbolt", "")
+	require.True(t, test.works(before.bearer))
+	change := func(body string) answer {
+		return test.send(http.MethodPut, "/api/v1/admin/users/"+strconv.FormatUint(uint64(service.ID), 10), body, root.bearer)
+	}
+	require.Equal(t, http.StatusOK, change(`{"tokens_only":true}`).Code)
+	require.Contains(t, test.last().Summary, "can only use API tokens")
+	// Open sessions end, and the password no longer opens one.
+	require.False(t, test.works(before.bearer))
+	require.False(t, test.works(before.browser))
+	test.now = time.Now().Add(time.Second)
+	refused := test.signIn("cloudbolt", "")
+	require.Equal(t, http.StatusForbidden, refused.Code)
+	require.Empty(t, refused.Token)
+	require.Nil(t, refused.cookie)
+	require.Equal(t, http.StatusForbidden, test.post("/auth/two_factor/setup", "cloudbolt", "right", "local", "").Code)
+	require.Equal(t, http.StatusOK, change(`{"tokens_only":false}`).Code)
+	require.Equal(t, http.StatusOK, test.signIn("cloudbolt", "").Code)
 }

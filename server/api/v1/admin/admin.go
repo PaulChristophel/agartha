@@ -40,6 +40,8 @@ type User struct {
 	TwoFactor bool `json:"two_factor"`
 	// TwoFactorExempt marks a service account, which never needs a second factor.
 	TwoFactorExempt bool `json:"two_factor_exempt"`
+	// TokensOnly tells whether a service account can only use its API tokens and not sign in.
+	TokensOnly bool `json:"tokens_only"`
 }
 
 // UserInput changes what a user may do. A missing field stays as it is.
@@ -49,6 +51,9 @@ type UserInput struct {
 	// TwoFactorExempt lets a service account sign in with its password alone if
 	// auth.require_two_factor is all. Superusers and staff can't have it.
 	TwoFactorExempt *bool `json:"two_factor_exempt"`
+	// TokensOnly keeps a service account from signing in, and ends its sessions. Its API tokens go on
+	// working.
+	TokensOnly *bool `json:"tokens_only"`
 }
 
 // Status tells whether Agartha's parts work.
@@ -140,7 +145,7 @@ func (h handler) users(c *gin.Context) {
 // update changes whether a user is a superuser or may sign in.
 //
 //	@Summary		Change a user.
-//	@Description	Makes a user a superuser or not, or lets them sign in or not, or marks a service account that needs no second factor. Superusers can't change themselves, and the last active superuser stays one. A user who may not sign in can't use Agartha, its API tokens or webhooks any more; Salt tokens that Salt issued before keep working until they expire.
+//	@Description	Makes a user a superuser or not, or lets them sign in or not, or marks a service account that needs no second factor. A service account can also be limited to API tokens, which ends its sessions. Superusers can't change themselves, and the last active superuser stays one. A user who may not sign in can't use Agartha, its API tokens or webhooks any more; Salt tokens that Salt issued before keep working until they expire.
 //	@Tags			Administration
 //	@Accept			json
 //	@Produce		json
@@ -167,8 +172,8 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	var input UserInput
-	if err := c.ShouldBindJSON(&input); err != nil || (input.IsSuperuser == nil && input.IsActive == nil && input.TwoFactorExempt == nil) {
-		httputil.NewError(c, http.StatusBadRequest, "Send is_superuser, is_active or two_factor_exempt.")
+	if err := c.ShouldBindJSON(&input); err != nil || (input.IsSuperuser == nil && input.IsActive == nil && input.TwoFactorExempt == nil && input.TokensOnly == nil) {
+		httputil.NewError(c, http.StatusBadRequest, "Send is_superuser, is_active, two_factor_exempt or tokens_only.")
 		return
 	}
 	if uint(id) == me.ID {
@@ -194,7 +199,14 @@ func (h handler) update(c *gin.Context) {
 			changes["two_factor_exempt"] = *input.TwoFactorExempt
 			said = append(said, map[bool]string{true: "a service account that needs no second factor", false: "no longer a service account"}[*input.TwoFactorExempt])
 		}
-		superuser, exempt := user.IsSuperuser, user.TwoFactorExempt
+		if input.TokensOnly != nil && *input.TokensOnly != user.TokensOnly {
+			changes["tokens_only"] = *input.TokensOnly
+			said = append(said, map[bool]string{true: "can only use API tokens", false: "may sign in without an API token"}[*input.TokensOnly])
+		}
+		superuser, exempt, tokensOnly := user.IsSuperuser, user.TwoFactorExempt, user.TokensOnly
+		if input.TokensOnly != nil {
+			tokensOnly = *input.TokensOnly
+		}
 		if input.IsSuperuser != nil {
 			superuser = *input.IsSuperuser
 		}
@@ -204,6 +216,10 @@ func (h handler) update(c *gin.Context) {
 		if exempt && (superuser || user.IsStaff) && len(changes) > 0 {
 			audit.From(c).Describe("%s: %s", user.Username, strings.Join(said, ", "))
 			return errPowerful
+		}
+		if tokensOnly && !exempt && len(changes) > 0 {
+			audit.From(c).Describe("%s: %s", user.Username, strings.Join(said, ", "))
+			return errNoService
 		}
 		if len(changes) == 0 {
 			audit.From(c).Describe("%s: no change", user.Username)
@@ -226,11 +242,19 @@ func (h handler) update(c *gin.Context) {
 		if err := tx.Model(&user).Updates(changes).Error; err != nil {
 			return err
 		}
+		if changes["tokens_only"] == true {
+			if err := twofactor.EndSessions(tx, user.ID, time.Now()); err != nil {
+				return err
+			}
+		}
 		return tx.First(&user, id).Error
 	})
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		httputil.NewError(c, http.StatusNotFound, "User not found.")
+		return
+	case errors.Is(err, errNoService):
+		httputil.NewError(c, http.StatusConflict, "Only service accounts can be limited to API tokens.")
 		return
 	case errors.Is(err, errLast):
 		httputil.NewError(c, http.StatusConflict, "This is the last active superuser. Make someone else a superuser first.")
@@ -253,8 +277,9 @@ func (h handler) update(c *gin.Context) {
 }
 
 var (
-	errLast     = errors.New("last superuser")
-	errPowerful = errors.New("superusers and staff need a second factor")
+	errLast      = errors.New("last superuser")
+	errPowerful  = errors.New("superusers and staff need a second factor")
+	errNoService = errors.New("not a service account")
 )
 
 // resetTwoFactor is for users who lost their authenticator app and their recovery codes.
@@ -389,7 +414,7 @@ func toUser(user model.AuthUser, teams int, twoFactor bool) User {
 		ID: user.ID, Username: user.Username, Name: strings.TrimSpace(user.FirstName + " " + user.LastName),
 		Email: user.Email, IsSuperuser: user.IsSuperuser, IsActive: user.IsActive,
 		LastLogin: user.LastLogin, DateJoined: user.DateJoined, Teams: teams,
-		TwoFactor: twoFactor, TwoFactorExempt: user.TwoFactorExempt,
+		TwoFactor: twoFactor, TwoFactorExempt: user.TwoFactorExempt, TokensOnly: user.TokensOnly,
 	}
 }
 

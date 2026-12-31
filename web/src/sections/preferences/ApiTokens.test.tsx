@@ -6,9 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ApiTokens from './ApiTokens.tsx';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const me = vi.hoisted(() => ({ is_superuser: false }));
 vi.mock('src/api/client.ts', () => ({ apiClient: mocks, isApiError: () => false }));
 vi.mock('src/api/session.ts', () => ({
-  useSession: () => ({ authUser: { is_superuser: false } }),
+  useSession: () => ({ authUser: me }),
 }));
 
 const show = (limits: { max_days: number; default_days: number }) => {
@@ -21,7 +22,12 @@ const show = (limits: { max_days: number; default_days: number }) => {
               { id: 3, name: 'Deploy' },
               { id: 5, name: 'Patch' },
             ]
-          : [],
+          : url.endsWith('/admin/users')
+            ? [
+                { id: 7, username: 'ann', is_active: true, two_factor_exempt: false },
+                { id: 8, username: 'cloud', is_active: true, two_factor_exempt: true },
+              ]
+            : [],
     })
   );
   mocks.post.mockResolvedValue({
@@ -106,4 +112,44 @@ it('reads pillar only when that is ticked', async () => {
     '/api/v1/tokens',
     expect.objectContaining({ access: 'read', pillar: true })
   );
+});
+
+it('creates a token for chosen actions of a service account', async () => {
+  me.is_superuser = true;
+  show({ max_days: 60, default_days: 30 });
+  mocks.post.mockResolvedValue({
+    data: {
+      id: 1,
+      name: 'Cleanup',
+      token: 'agt_secret',
+      owner: 'cloud',
+      access: 'actions',
+      actions: ['key.delete', 'cache.delete'],
+      saved_job_ids: [],
+    },
+  });
+  await waitFor(() => expect(lifetime()).toHaveTextContent('30 days'));
+  await userEvent.type(screen.getByLabelText('Name'), 'Cleanup');
+  await userEvent.click(screen.getByRole('combobox', { name: 'Can' }));
+  await userEvent.click(screen.getByRole('option', { name: 'Only do chosen actions' }));
+  const create = screen.getByRole('button', { name: 'Create token' });
+  expect(create).toBeDisabled();
+  await userEvent.click(screen.getByRole('checkbox', { name: /Delete minions from/ }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /Delete minion keys/ }));
+  await userEvent.click(await screen.findByRole('combobox', { name: 'For' }));
+  expect(screen.queryByRole('option', { name: 'ann' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('option', { name: 'cloud' }));
+  await userEvent.click(create);
+  expect(mocks.post).toHaveBeenLastCalledWith('/api/v1/tokens', {
+    name: 'Cleanup',
+    days: 30,
+    access: 'actions',
+    saved_job_ids: [],
+    pillar: false,
+    actions: ['key.delete', 'cache.delete'],
+    user_id: 8,
+  });
+  expect(await screen.findByText(/do the chosen actions as cloud/)).toBeInTheDocument();
+  expect(screen.getByText(/salt_keys\/minion_keys\/delete/)).toBeInTheDocument();
+  me.is_superuser = false;
 });

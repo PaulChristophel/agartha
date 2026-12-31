@@ -3,6 +3,24 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 
+/** What a token for chosen actions can be allowed to do, with the Salt permission that its owner needs. */
+export const TOKEN_ACTIONS = {
+  'key.list': { label: 'List minion keys', permission: '@wheel key.list_all' },
+  'key.accept': { label: 'Accept minion keys', permission: '@wheel key.accept' },
+  'key.reject': { label: 'Reject minion keys', permission: '@wheel key.reject' },
+  'key.delete': { label: 'Delete minion keys', permission: '@wheel key.delete' },
+  'cache.read': {
+    label: 'Read Salt’s cache, with all grains and pillar',
+    permission: '@runner cache.fetch',
+  },
+  'cache.delete': {
+    label: 'Delete minions from Salt’s cache',
+    permission: '@runner cache.flush',
+  },
+} as const;
+
+export type TokenAction = keyof typeof TOKEN_ACTIONS;
+
 export interface ApiToken {
   id: number;
   name: string;
@@ -11,8 +29,9 @@ export interface ApiToken {
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
-  /** Whether it runs jobs or only reads. */
-  access: 'run' | 'read';
+  /** Whether it runs jobs, only reads or can only do the chosen actions. */
+  access: 'run' | 'read' | 'actions';
+  actions: TokenAction[];
   /** The only saved jobs that it can run, if there are any. */
   saved_job_ids: number[];
   /** Whether a token that reads can also read pillar. */
