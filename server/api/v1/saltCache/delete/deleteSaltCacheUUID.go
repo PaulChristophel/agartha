@@ -29,7 +29,7 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt cache item to delete"
 //	@Security		Bearer
 func DeleteSaltCacheUUID(c *gin.Context) {
-	db := saltaccess.Cache(db.DB, table)
+	db := saltaccess.DeletableCache(c, db.DB, table)
 
 	uuid, ok := httputil.MustUnescapeParam(c, "uuid")
 	if !ok {

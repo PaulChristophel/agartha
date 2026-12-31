@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,8 +11,12 @@ import (
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/httputil"
+	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/saltlogin"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -22,6 +27,7 @@ const (
 	apiTokenKey  = "api_token"
 	tokenJobsKey = "api_token_jobs"
 	noPillarKey  = "api_token_no_pillar"
+	tokenActsKey = "api_token_acts"
 )
 
 // The routes that API tokens can use. Everything else needs a sign-in, so that a leaked token can't
@@ -88,6 +94,20 @@ var (
 		"GET /api/v1/runs/:id/stream":         true,
 		"GET /api/v1/jobs/:jid":               true,
 	}
+	// actionRoutes name the action that a token for chosen actions needs. The raw keys, whose bank
+	// also has those of the master, and writing to the cache aren't among them.
+	actionRoutes = map[string]string{
+		"GET /api/v1/salt_keys/minion_keys":         model.ActionListKeys,
+		"POST /api/v1/salt_keys/minion_keys/accept": model.ActionAcceptKeys,
+		"POST /api/v1/salt_keys/minion_keys/reject": model.ActionRejectKeys,
+		"POST /api/v1/salt_keys/minion_keys/delete": model.ActionDeleteKeys,
+		"GET /api/v1/salt_cache":                    model.ActionReadCache,
+		"GET /api/v1/salt_cache/uuid/:uuid":         model.ActionReadCache,
+		"GET /api/v1/salt_cache/:bank/*key":         model.ActionReadCache,
+		"DELETE /api/v1/salt_cache/uuid/:uuid":      model.ActionDeleteCache,
+		"DELETE /api/v1/salt_cache/bank/:bank":      model.ActionDeleteCache,
+		"DELETE /api/v1/salt_cache/:bank/*key":      model.ActionDeleteCache,
+	}
 )
 
 // HashAPIToken returns what the database stores of a token.
@@ -107,7 +127,7 @@ func APITokenAuth(database *gorm.DB, maxDays func() int) gin.HandlerFunc {
 			return
 		}
 		route := c.Request.Method + " " + c.FullPath()
-		if !runRoutes[route] && !readRoutes[route] {
+		if !runRoutes[route] && !readRoutes[route] && actionRoutes[route] == "" {
 			httputil.NewError(c, http.StatusForbidden, "API tokens can't do that.")
 			c.Abort()
 			return
@@ -141,6 +161,9 @@ func APITokenAuth(database *gorm.DB, maxDays func() int) gin.HandlerFunc {
 			}
 		case token.Access == model.TokenRuns:
 			allowed, problem = runRoutes[route], "This API token can only list saved jobs and schedules, start jobs and follow them."
+		case token.Access == model.TokenActs:
+			action := actionRoutes[route]
+			allowed, problem = action != "" && slices.Contains(token.Actions, action), "This API token isn't allowed to do that."
 		}
 		if err != nil {
 			httputil.NewError(c, http.StatusInternalServerError, "Unable to check the API token.")
@@ -160,8 +183,38 @@ func APITokenAuth(database *gorm.DB, maxDays func() int) gin.HandlerFunc {
 		c.Set("user_id", token.UserID)
 		c.Set(apiTokenKey, token.Name)
 		c.Set(tokenJobsKey, token.SavedJobIDs)
-		c.Set(noPillarKey, !token.Pillar)
+		// The cache holds pillar, so reading it includes that.
+		c.Set(noPillarKey, !token.Pillar && !slices.Contains(token.Actions, model.ActionReadCache))
+		if token.Access == model.TokenActs {
+			c.Set(tokenActsKey, true)
+			saltaccess.OnlyMinionCache(c)
+		}
 		c.Next()
+	}
+}
+
+// RefreshTokenPermissions renews the Salt permissions of the owner of a token for chosen actions,
+// who may never sign in. It must follow ActiveUserRequired. Without current permissions, the request
+// is refused. Superusers and staff need none.
+func RefreshTokenPermissions(refresh func(context.Context, model.AuthUser) error) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user, ok := AuthenticatedUser(c)
+		if !ok || !c.GetBool(tokenActsKey) || user.IsSuperuser || user.IsStaff {
+			c.Next()
+			return
+		}
+		err := refresh(c.Request.Context(), user)
+		if err == nil {
+			c.Next()
+			return
+		}
+		logger.GetLogger().Warn("Failed to renew the Salt permissions of a token's owner", zap.String("username", user.Username), zap.Error(err))
+		if errors.Is(err, saltlogin.ErrRefused) {
+			httputil.NewError(c, http.StatusForbidden, "Salt doesn't let the owner of this API token in.")
+		} else {
+			httputil.NewError(c, http.StatusServiceUnavailable, "Unable to check the Salt permissions of the owner of this API token. Try again later.")
+		}
+		c.Abort()
 	}
 }
 

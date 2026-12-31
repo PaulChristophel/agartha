@@ -400,10 +400,36 @@ To repeat a request safely after a timeout, send a header such as `Idempotency-K
 
 - A token for running jobs can only list saved jobs and schedules, start them, and follow runs and jobs. It can be limited to chosen saved jobs, and then can't use schedules.
 - A token that only reads can't start anything. It gets minions with their grains, returns, conformity, open problems, jobs, runs, saved jobs and schedules, as far as its owner may see them. It only gets the pillar of minions if **Include pillar** was ticked, because pillar often holds secrets. Returns can still show pillar if a job printed it, such as `pillar.items`; `salt.restrict_pillar` [hides the most common ones](#restricting-pillar). Tokens from version 0.63.0 can't read pillar anymore; create a new one if a script needs it.
-- Every other request is refused: tokens never reach keys, credentials, events, settings, users or other tokens.
+- A token for chosen actions is for services that manage minions. See [Tokens for service accounts](#tokens-for-service-accounts).
+- Every other request is refused: tokens never reach credentials, events, settings, users or other tokens.
 - Jobs run as the token's owner, with the Salt permissions that the owner has at that time, as scheduled jobs do. This also needs `salt.auth: agartha`.
 - How long tokens last is set in the `api_tokens` section of the configuration: `max_days` (365 unless set; 0 allows tokens that never expire) and `default_days`, the lifetime the page suggests. Users pick any lifetime up to the limit. Tokens older than `max_days` stop working, even if they were created while the limit was higher.
 - Revoking a token, or deactivating or deleting its owner, stops it at once. Superusers can see and revoke everyone's tokens.
+
+#### Tokens for service accounts
+
+A service that only cleans up minions, for example, needs neither a password nor an exemption from [two-factor sign-in](#two-factor-sign-in). Give it a token that can **Only do chosen actions**:
+
+| Action | API | The owner needs in Salt |
+| --- | --- | --- |
+| `key.list` | `GET /api/v1/salt_keys/minion_keys` | `@wheel`: `key.list_all` |
+| `key.accept`, `key.reject`, `key.delete` | `POST /api/v1/salt_keys/minion_keys/accept`, `reject` or `delete` | `@wheel`: the same name |
+| `cache.read` | `GET /api/v1/salt_cache` and single entries | `@runner`: `cache.fetch` |
+| `cache.delete` | `DELETE /api/v1/salt_cache/…` | `@runner`: `cache.flush` |
+
+- The token needs the action, and its owner the permission. Superusers and staff need no permission from Salt, as everywhere in Agartha, so a service account shouldn't be one.
+- `cache.read` opens the grains and pillar of all minions. `cache.delete` only reaches entries of minions, and no shared bank such as `grains` as a whole.
+- The raw keys, which include those of the master, and writing to the cache stay closed.
+- Agartha asks Salt for the owner's permissions again when they are older than 15 minutes, so nobody has to sign in after a change. This needs `salt.auth: agartha`. If Salt refuses the owner, the token gets 403, and if Salt can't be reached, 503.
+
+To move a service from its password to a token:
+
+1. Let the account sign in to Agartha once, if it never did, and switch on **Service account** for it under **Administration → Users**.
+2. As a superuser, create the token under **Preferences → API tokens**, with the account under **For**. The account can also create its own.
+3. Let the service send `Authorization: Bearer agt_…` with each request, instead of signing in.
+4. Once that works, switch on **API tokens only** for the account. It can't sign in any more then, and its sessions end. Salt tokens that Salt issued before keep working until they expire (`token_expire` of the master).
+
+To replace a token, create the new one first. Both work until you revoke the old one.
 
 ### Credentials
 
@@ -522,7 +548,7 @@ Local and LDAP accounts can need a code from an authenticator app (TOTP) besides
 - **Before anyone can use it,** set `credentials.key` and `credentials.delivery_key` (see [Credentials](#credentials)). The key encrypts the secrets of the apps. If you lose it, codes stop working, but recovery codes and resets still do. To change it, follow [these steps](#changing-the-main-key).
 - Everyone can turn it on under **Preferences → Two-factor sign-in**, which shows ten recovery codes once. Each works one time in place of a code.
 - `auth.require_two_factor` says who must have it: `off` (the default), `superusers`, which includes staff, or `all`. Superusers can change it on the administration page. Whoever needs it and has none sets it up at the next sign-in, right after the password. So until then, the password alone is enough to do that. Sessions that are open go on until they end, after 8 hours at most.
-- **Service accounts** that sign in with a password through `/auth/token` get the same answer as before unless you choose `all`. Before you do, switch on **Service account** for them under **Administration → Users**. Superusers and staff can't be service accounts, and a second factor that is on counts for them too. [API tokens](#api-tokens) never need a code, but they can't do everything that a sign-in can.
+- **Service accounts** that sign in with a password through `/auth/token` get the same answer as before unless you choose `all`. Before you do, switch on **Service account** for them under **Administration → Users**. Superusers and staff can't be service accounts, and a second factor that is on counts for them too. [API tokens](#api-tokens) never need a code. A service that only manages keys or the cache can [use one](#tokens-for-service-accounts) instead of its password.
 - After 5 wrong codes in a row, the next try has to wait: a minute at first, up to an hour. The database counts them, so this holds for all servers. Recovery codes work meanwhile.
 - Turning it on or off or resetting it ends all other sessions of the account. Salt tokens that Salt issued before keep working until they expire (`token_expire` of the master).
 - The audit log has an entry of its own for a right password without a code. If its owner didn't sign in then, someone else knows the password.
@@ -589,7 +615,7 @@ external_auth:
           - cache.flush
 ```
 
-Such accounts can then also run these functions in Salt itself. Agartha reads permissions at sign-in, so accounts have to sign in again after a change.
+Such accounts can then also run these functions in Salt itself. Agartha reads permissions at sign-in, so accounts have to sign in again after a change. For [tokens for chosen actions](#tokens-for-service-accounts), it reads them again by itself.
 
 **When you update:** before this setting existed, everyone who could read all minions and run anything, even just `test.ping`, could also delete from the cache and write to it. Grant the functions above to the accounts that need them, or set `salt.restrict_cache: false` (or `AGARTHA_SALT_RESTRICT_CACHE=false`) to keep the old rules.
 
@@ -622,7 +648,7 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 
 ### Administration
 
-Superusers find **Administration** in the menu. There they can make other users superusers or not, let them sign in or not, mark service accounts and [reset a second factor](#two-factor-sign-in), without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
+Superusers find **Administration** in the menu. There they can make other users superusers or not, let them sign in or not, mark service accounts, limit them to [API tokens](#tokens-for-service-accounts) and [reset a second factor](#two-factor-sign-in), without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
 The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, who needs a second factor, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 

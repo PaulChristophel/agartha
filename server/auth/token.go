@@ -220,6 +220,9 @@ func account(c *gin.Context, userData userData, method string) (user model.AuthU
 		if !user.IsActive {
 			return user, &signInError{http.StatusUnauthorized, "User account is inactive.", ssoInactive}
 		}
+		if user.TokensOnly {
+			return user, &signInError{http.StatusForbidden, "This account can only use API tokens.", ssoTokensOnly}
+		}
 		if (method == "cas" || method == "oidc") && user.Password != "" && !strings.HasPrefix(user.Password, "!") {
 			// Someone with the same name at the sign-in service must not take over a local account,
 			// which may belong to a superuser.

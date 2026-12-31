@@ -70,9 +70,12 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/metrics"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/overrides"
 	jobruns "github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/saltlogin"
 	gormsessions "github.com/gin-contrib/sessions/gorm"
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -101,6 +104,10 @@ var (
 // settingsInterval is how often each server looks for settings that superusers changed on
 // another server.
 const settingsInterval = 30 * time.Second
+
+// permissionsAge is how old the Salt permissions of a service account may be when it uses a token for
+// chosen actions.
+const permissionsAge = 15 * time.Minute
 
 func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	options = agarthaOptions.HTTP
@@ -331,12 +338,16 @@ func addServerRoutes(router *gin.Engine) {
 		middleware.ActiveUserRequired(db.DB),
 	))
 
+	saltClient := saltapi.New(saltOptions)
 	grpV1 := router.Group(
 		"/api/v1",
 		middleware.APITokenAuth(db.DB, func() int { return config.Current().APITokens.MaxDays }),
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
 		audit.Log(db.DB),
+		middleware.RefreshTokenPermissions(func(ctx context.Context, user model.AuthUser) error {
+			return saltlogin.RefreshPermissions(ctx, db.DB, saltClient, user, permissionsAge)
+		}),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)

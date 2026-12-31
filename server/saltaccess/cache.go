@@ -2,10 +2,14 @@ package saltaccess
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
+
+const onlyMinionCacheKey = "salt_cache_only_minions"
 
 // cacheRights are the functions of Salt's cache runner that the user may run.
 type cacheRights struct {
@@ -80,4 +84,23 @@ func requireCache(c *gin.Context, allowed bool, refusal string) {
 		return
 	}
 	c.Next()
+}
+
+// OnlyMinionCache limits what the request can delete from Salt's cache to the entries of minions.
+func OnlyMinionCache(c *gin.Context) { c.Set(onlyMinionCacheKey, true) }
+
+// DeletableCache starts a query on the entries of Salt's cache that the request can delete.
+func DeletableCache(c *gin.Context, database *gorm.DB, table string) *gorm.DB {
+	query := Cache(database, table)
+	if c.GetBool(onlyMinionCacheKey) {
+		// Salt 3008 has shared banks for these, and older releases one bank for each minion.
+		query = query.Where("(bank LIKE 'minions/%' OR bank IN ('grains', 'pillar', 'mine'))")
+	}
+	return query
+}
+
+// DeletesBank tells whether the request can delete a whole bank of Salt's cache.
+func DeletesBank(c *gin.Context, bank string) bool {
+	minion, own := strings.CutPrefix(bank, "minions/")
+	return !c.GetBool(onlyMinionCacheKey) || (own && minion != "")
 }

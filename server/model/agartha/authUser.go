@@ -21,6 +21,8 @@ type AuthUser struct {
 	// TwoFactorExempt marks a service account, which signs in with its password alone even if
 	// everyone else needs a second factor.
 	TwoFactorExempt bool `json:"-" gorm:"not null;default:false"`
+	// TokensOnly keeps a service account from signing in, so that only its API tokens work.
+	TokensOnly bool `json:"-" gorm:"not null;default:false"`
 	// SessionsFrom ends the sessions and access tokens from before.
 	SessionsFrom *time.Time `json:"-" gorm:"type:timestamp with time zone"`
 }

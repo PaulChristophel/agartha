@@ -47,16 +47,28 @@ type Change = {
   is_superuser?: boolean;
   is_active?: boolean;
   two_factor_exempt?: boolean;
+  tokens_only?: boolean;
   reset?: boolean;
 };
 
-const describe = ({ user, is_superuser, is_active, two_factor_exempt, reset }: Change) => {
+const describe = ({
+  user,
+  is_superuser,
+  is_active,
+  two_factor_exempt,
+  tokens_only,
+  reset,
+}: Change) => {
   if (reset)
     return `This removes the authenticator app and the recovery codes of ${user.username} and signs them out everywhere. Until they set up a new one, their password alone signs them in, so make sure that it is really them who asks.`;
   if (two_factor_exempt === true)
     return `${user.username} will never need a second factor, even if auth.require_two_factor asks everyone else for one. Only do this for scripts and other services, with a long random password. A second factor that is already on still counts.`;
   if (two_factor_exempt === false)
     return `${user.username} will need a second factor if auth.require_two_factor is “all”. A service can’t sign in any more then.`;
+  if (tokens_only === true)
+    return `${user.username} won’t be able to sign in any more, and its open sessions end. Its API tokens go on working; you create and revoke them under Preferences → API tokens. Make sure first that the service uses a token. Salt tokens that Salt already issued keep working until they expire.`;
+  if (tokens_only === false)
+    return `${user.username} will be able to sign in with its password again.`;
   if (is_superuser === true)
     return `${user.username} will be able to see and change everything in Agartha, including other users. Salt still decides which commands they may run.`;
   if (is_superuser === false) return `${user.username} will no longer be a superuser.`;
@@ -87,7 +99,7 @@ const Users: React.FC = () => {
         Everyone who has signed in to Agartha. Superusers see and change everything in Agartha; Salt
         still decides which commands they may run. You can’t change your own account, and the last
         active superuser stays one. Service accounts sign in with their password alone, even if
-        everyone else needs a second factor.
+        everyone else needs a second factor. Those with “API tokens only” can’t sign in at all.
       </Typography>
       {failure && <Alert severity="error">{errorMessage(failure)}</Alert>}
       <TextField
@@ -107,6 +119,7 @@ const Users: React.FC = () => {
               <TableCell>Superuser</TableCell>
               <TableCell>May sign in</TableCell>
               <TableCell>Service account</TableCell>
+              <TableCell>API tokens only</TableCell>
               <TableCell>Second factor</TableCell>
             </TableRow>
           </TableHead>
@@ -147,13 +160,28 @@ const Users: React.FC = () => {
                   <TableCell>
                     <Switch
                       checked={user.two_factor_exempt}
-                      disabled={mine || busy || (user.is_superuser && !user.two_factor_exempt)}
+                      disabled={
+                        mine ||
+                        busy ||
+                        user.tokens_only ||
+                        (user.is_superuser && !user.two_factor_exempt)
+                      }
                       slotProps={{
                         input: { 'aria-label': `${user.username} is a service account` },
                       }}
                       onChange={(event) =>
                         setAsking({ user, two_factor_exempt: event.target.checked })
                       }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Switch
+                      checked={user.tokens_only}
+                      disabled={mine || busy || (!user.two_factor_exempt && !user.tokens_only)}
+                      slotProps={{
+                        input: { 'aria-label': `${user.username} can only use API tokens` },
+                      }}
+                      onChange={(event) => setAsking({ user, tokens_only: event.target.checked })}
                     />
                   </TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -189,6 +217,7 @@ const Users: React.FC = () => {
             asking.is_superuser === true ||
             asking.is_active === false ||
             asking.two_factor_exempt === true ||
+            asking.tokens_only === true ||
             asking.reset
               ? 'error'
               : 'primary'

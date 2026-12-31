@@ -19,6 +19,8 @@ export interface AdminUser {
   two_factor: boolean;
   /** A service account, which never needs a second factor. */
   two_factor_exempt: boolean;
+  /** A service account that can’t sign in and only uses its API tokens. */
+  tokens_only: boolean;
 }
 
 /** A notification channel as superusers see it: the address of a webhook stays secret. */
@@ -72,8 +74,9 @@ export interface AdminStatus {
 
 const URL = '/api/v1/admin';
 
-export const useAdminUsers = () =>
+export const useAdminUsers = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['admin', 'users'],
     queryFn: async ({ signal }) =>
       (await apiClient.get<AdminUser[]>(`${URL}/users`, { signal })).data,
@@ -164,6 +167,7 @@ export const useChangeUser = () => {
       is_superuser?: boolean;
       is_active?: boolean;
       two_factor_exempt?: boolean;
+      tokens_only?: boolean;
     }) => apiClient.put<AdminUser>(`${URL}/users/${id}`, change),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   });
