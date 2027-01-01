@@ -29,6 +29,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/admin"
 	"github.com/PaulChristophel/agartha/server/api/v1/alerts"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
+	changelogAPI "github.com/PaulChristophel/agartha/server/api/v1/changelog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/dashboard"
@@ -62,6 +63,7 @@ import (
 	// saltCachev2 "github.com/PaulChristophel/agartha/server/api/v2/saltCache"
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/auth"
+	"github.com/PaulChristophel/agartha/server/changelog"
 	"github.com/PaulChristophel/agartha/server/config"
 	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
@@ -99,6 +101,8 @@ var (
 	playbookSyncer  *playbooks.Syncer
 	inventorySyncer *inventories.Syncer
 	upkeepService   *upkeep.Service
+	updateChecker   *changelog.Checker
+	changelogMD     []byte
 	log             *zap.Logger
 )
 
@@ -110,7 +114,9 @@ const settingsInterval = 30 * time.Second
 // chosen actions.
 const permissionsAge = 15 * time.Minute
 
-func Router(frontend embed.FS, agarthaOptions config.Config) error {
+// Router serves Agartha. changes is the CHANGELOG.md that was built in.
+func Router(frontend embed.FS, changes []byte, agarthaOptions config.Config) error {
+	changelogMD = changes
 	options = agarthaOptions.HTTP
 	ldapOptions = agarthaOptions.LDAP
 	casOptions = agarthaOptions.CAS
@@ -235,6 +241,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		services.Go(func() { inventorySyncer.Run(background) })
 		services.Go(func() { upkeepService.Run(background) })
 		services.Go(func() { checkCredentials(background, db.DB, credentialBox, logger.GetLogger()) })
+		services.Go(func() { updateChecker.Run(background) })
 		runService.Run(background)
 		services.Wait()
 	}()
@@ -398,6 +405,12 @@ func addServerRoutes(router *gin.Engine) {
 	playbookSyncer = playbooks.NewSyncer(follower)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer, func() string { return config.Current().Playbooks.PipIndex })
 	validate.AddRoutes(grpV1)
+	updateChecks := func() bool { return config.Current().Updates.Check }
+	updateChecker = &changelog.Checker{
+		Running: Version, Enabled: updateChecks, Log: logger.GetLogger(),
+		Client: &http.Client{Transport: http.DefaultTransport},
+	}
+	changelogAPI.AddRoutes(grpV1, changelogMD, Version, updateChecker, updateChecks)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())
 	authUser.AddRoutes(grpV1secure)

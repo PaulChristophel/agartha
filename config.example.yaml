@@ -230,6 +230,13 @@ cleanup:
 metrics:
   token: ""
 
+# Once a day Agartha asks GitHub (api.github.com and raw.githubusercontent.com) for the latest
+# release, so that the overview can say when a newer one is out and what changed in it. Nothing about
+# this installation is sent. Turn it off where Agartha can't or mustn't reach GitHub; it honours
+# HTTPS_PROXY. Superusers can also change it on the administration page.
+updates:
+  check: true
+
 # Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
 # systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.
 # Results leave out the output of jobs, which can hold secrets. Leave everything empty to turn it off.

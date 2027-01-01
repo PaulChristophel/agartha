@@ -22,7 +22,13 @@ test('every page of the menu opens without an error', async ({ page }) => {
   await expect(links.filter({ hasText: 'audit log' })).toBeVisible();
   const paths = await links.evaluateAll((found) => found.map((link) => link.getAttribute('href')!));
   expect(paths.length).toBeGreaterThan(15);
-  for (const path of new Set([...paths, '/preferences', '/events/live', '/compare-minions'])) {
+  for (const path of new Set([
+    ...paths,
+    '/preferences',
+    '/events/live',
+    '/compare-minions',
+    '/changelog',
+  ])) {
     await visit(page, path);
   }
 });

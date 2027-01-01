@@ -9,6 +9,7 @@ import {
   Link,
   Table,
   Paper,
+  Stack,
   Tooltip,
   TableRow,
   TableBody,
@@ -28,6 +29,7 @@ import { fShortenNumber } from 'src/utils/formatNumber.ts';
 import { Version } from 'src/config.ts';
 import { apiClient } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { useChangelog } from 'src/api/changelog.ts';
 import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
 
 import useStatus from './useStatus.ts';
@@ -91,6 +93,43 @@ const CountRow: React.FC<CountRowProps> = ({
 const EventsRow: React.FC = () => (
   <CountRow label="Events" to="/events" list={useEventPaginated(LATEST, 1, 1)} />
 );
+
+/** The running version links to the changelog, and tells when a newer release is out. */
+const AgarthaRow: React.FC = () => {
+  const { data } = useChangelog();
+  const update = data?.update;
+  return (
+    <TableRow>
+      <TableCell align="left">Agartha</TableCell>
+      <TableCell align="right">
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ justifyContent: 'flex-end', alignItems: 'center' }}
+        >
+          {update && (
+            <Tooltip title={`See what changed in ${update.version}`}>
+              <Chip
+                component={RouterLink}
+                to="/changelog#new"
+                clickable
+                size="small"
+                color="warning"
+                variant="outlined"
+                label={`${update.version} available`}
+              />
+            </Tooltip>
+          )}
+          <Tooltip title="What changed in each release">
+            <Link component={RouterLink} to="/changelog">
+              {Version}
+            </Link>
+          </Tooltip>
+        </Stack>
+      </TableCell>
+    </TableRow>
+  );
+};
 
 const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
   const versions = useVersions();
@@ -163,10 +202,7 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
                     )}
                   </TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell align="left">Agartha</TableCell>
-                  <TableCell align="right">{Version}</TableCell>
-                </TableRow>
+                <AgarthaRow />
                 <CountRow label="Jobs" to="/jobs" list={jobs} />
                 {fullAccess && <EventsRow />}
                 <CountRow label="Returns" to="/returns" list={returns} />
