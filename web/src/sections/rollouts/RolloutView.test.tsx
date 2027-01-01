@@ -63,6 +63,15 @@ const show = (rollout: object) => {
 describe('RolloutView', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('tells that a step takes long to start, without an error', async () => {
+    const message = 'Agartha looks for the job in Salt’s records.';
+    const run = { ...done, state: 'starting', jid: '', message, finished_at: null };
+    show({ state: 'running', steps: [{ ...step, state: 'starting', run }] });
+    expect((await screen.findByText(message)).closest('[role="alert"]')).toHaveClass(
+      'MuiAlert-colorInfo'
+    );
+  });
+
   it('shows the steps and stops the rest', async () => {
     const user = userEvent.setup();
     mocks.post.mockResolvedValue({ data: { stopping: true } });

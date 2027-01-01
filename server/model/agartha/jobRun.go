@@ -99,7 +99,7 @@ type JobRun struct {
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.
 	Hosts []HostRecap `gorm:"type:jsonb;serializer:json"`
-	// Message explains why the run as a whole failed.
+	// Message explains why the run as a whole failed, or what it waits for before it runs.
 	Message string `gorm:"type:text;not null;default:''"`
 	// NotificationError tells why nobody was told about the result.
 	NotificationError string `gorm:"type:text;not null;default:''"`

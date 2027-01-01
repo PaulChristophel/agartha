@@ -144,6 +144,7 @@ func TestLostAnswer(t *testing.T) {
 	run := start(service)
 	time.Sleep(50 * time.Millisecond)
 	require.Equal(t, model.RunStarting, test.load(run.ID).State)
+	require.Equal(t, looking, test.load(run.ID).Message)
 	record(stored, run.PlannedJID)
 	time.Sleep(50 * time.Millisecond)
 	require.Equal(t, model.RunStarting, test.load(run.ID).State)
@@ -151,6 +152,7 @@ func TestLostAnswer(t *testing.T) {
 	got := test.atSalt(run.ID)
 	require.Equal(t, run.PlannedJID, got.JID)
 	require.Equal(t, []string{"web1"}, got.Minions)
+	require.Empty(t, got.Message)
 	record(returned, run.PlannedJID)
 	require.NoError(t, service.watch(t.Context()))
 	require.Equal(t, model.RunSucceeded, test.load(run.ID).State)
@@ -186,4 +188,27 @@ func TestLostAnswerFromTheMaster(t *testing.T) {
 	run, err := test.start(service, job, browserToken, nil)
 	require.NoError(t, err)
 	require.Contains(t, test.wait(run.ID, model.RunFailed).Message, maybeRan)
+}
+
+func TestTellsWhenItLooksForALostJob(t *testing.T) {
+	test := newQueueTest(t)
+	service := test.server()
+	service.records = test.saltTables()
+	lost := func(ago time.Duration, jid string) model.JobRun {
+		return test.abandoned(func(run *model.JobRun) {
+			run.HandedOver, run.PlannedJID, run.Minions, run.Heartbeat = jid != "", jid, []string{"web1"}, time.Now().Add(-ago)
+		})
+	}
+	silent, alive, preparing := lost(time.Minute, "1"), lost(heartbeat, "2"), lost(time.Minute, "")
+	require.NoError(t, service.endAbandoned(t.Context()))
+	require.Equal(t, looking, test.load(silent.ID).Message)
+	require.Empty(t, test.load(alive.ID).Message)
+	require.Empty(t, test.load(preparing.ID).Message)
+
+	require.NoError(t, test.database.Exec("INSERT INTO jids VALUES ('1', '{}')").Error)
+	require.NoError(t, test.database.Exec("UPDATE job_runs SET heartbeat = now() - interval '1 hour' WHERE id = ?", silent.ID).Error)
+	require.NoError(t, service.endAbandoned(t.Context()))
+	found := test.load(silent.ID)
+	require.Equal(t, model.RunRunning, found.State)
+	require.Empty(t, found.Message)
 }

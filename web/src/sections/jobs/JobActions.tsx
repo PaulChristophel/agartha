@@ -33,13 +33,16 @@ async function startRetry(
   const tgt = targets.join(',');
   const submittedAt = Date.now();
   if (run?.playbook) {
-    const started = await startRun({
-      name: run.name,
-      playbook:
-        run.playbook.place === 'runner'
-          ? { ...run.playbook, limit: tgt }
-          : { ...run.playbook, tgt, tgtType: 'list' },
-    });
+    const started = await startRun(
+      {
+        name: run.name,
+        playbook:
+          run.playbook.place === 'runner'
+            ? { ...run.playbook, limit: tgt }
+            : { ...run.playbook, tgt, tgtType: 'list' },
+      },
+      true
+    );
     // The runner is busy. The Saved jobs page lists what is queued.
     if (started.state === 'queued') return null;
     if (!started.jid) throw new Error(started.message || 'The playbook did not start.');
