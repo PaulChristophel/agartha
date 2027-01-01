@@ -51,18 +51,18 @@ require (
 	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
-	github.com/go-openapi/core/json v0.0.5 // indirect
-	github.com/go-openapi/go-yaml v0.1.0 // indirect
+	github.com/go-openapi/core/json v0.0.6 // indirect
+	github.com/go-openapi/go-yaml v0.2.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.6 // indirect
 	github.com/go-openapi/jsonreference v1.0.5 // indirect
-	github.com/go-openapi/spec v1.0.5 // indirect
-	github.com/go-openapi/swag/conv v0.31.0 // indirect
-	github.com/go-openapi/swag/jsonutils v0.31.0 // indirect
-	github.com/go-openapi/swag/loading v0.31.0 // indirect
-	github.com/go-openapi/swag/pools v0.31.0 // indirect
-	github.com/go-openapi/swag/stringutils v0.31.0 // indirect
-	github.com/go-openapi/swag/typeutils v0.31.0 // indirect
-	github.com/go-openapi/swag/yamlutils v0.31.0 // indirect
+	github.com/go-openapi/spec v1.0.6 // indirect
+	github.com/go-openapi/swag/conv v0.32.0 // indirect
+	github.com/go-openapi/swag/jsonutils v0.32.0 // indirect
+	github.com/go-openapi/swag/loading v0.32.0 // indirect
+	github.com/go-openapi/swag/pools v0.32.0 // indirect
+	github.com/go-openapi/swag/stringutils v0.32.0 // indirect
+	github.com/go-openapi/swag/typeutils v0.32.0 // indirect
+	github.com/go-openapi/swag/yamlutils v0.32.0 // indirect
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
