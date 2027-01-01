@@ -157,7 +157,7 @@ func newQueueTest(t *testing.T) queueTest {
 	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(
 		&model.AuthUser{}, &model.UserSettings{}, &model.JobTemplate{}, &model.Inventory{}, &model.InventorySource{}, &model.JobSchedule{}, &model.JobRun{}, &model.ChangeFreeze{},
-		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.Credential{}, &model.CredentialDelivery{},
+		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.TeamGroup{}, &model.DirectoryGroup{}, &model.Credential{}, &model.CredentialDelivery{},
 	))
 	test := queueTest{T: t, database: database, salt: &sharedSalt{done: map[string]bool{}}, user: model.AuthUser{Username: "alice", IsActive: true}}
 	require.NoError(t, database.Create(&test.user).Error)

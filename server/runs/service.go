@@ -16,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/forward"
+	"github.com/PaulChristophel/agartha/server/gitreport"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -65,6 +66,8 @@ type Service struct {
 	// GalaxyServer returns where to install requirements from. Without it, or if it returns nothing,
 	// the configuration of Ansible decides. Set it before jobs start.
 	GalaxyServer func() string
+	// Reporter marks commits on Git servers. Without it, nothing is reported. Set it before jobs start.
+	Reporter *gitreport.Reporter
 
 	work    context.Context
 	cancel  context.CancelFunc
@@ -95,6 +98,9 @@ func (s *Service) galaxyServer() string {
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	if s.Reporter != nil {
+		s.pending.Go(func() { s.reportRuns(ctx) })
+	}
 	var cleaned time.Time
 	for {
 		s.report("start what is due", s.startDue(ctx))

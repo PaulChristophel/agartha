@@ -59,6 +59,8 @@ export interface Run {
   hosts?: HostRecap[];
   message: string;
   notification_error: string;
+  /** Why the commit of the webhook doesn’t show the result. */
+  report_error?: string;
   created_at: string;
   finished_at: string | null;
   /** The steps of a rollout. Other jobs have none. */
