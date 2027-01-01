@@ -179,6 +179,7 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"sign in", signIn},
 		{"run a Salt command", runCommand},
 		{"run a playbook with a credential", runPlaybook},
+		{"run a playbook with an older Ansible", runOldAnsible},
 		{"start a scheduled job", runSchedule},
 		{"use what an earlier release saved", afterUpdate},
 		{"hold back changes during a freeze", freezeChanges},
@@ -267,6 +268,47 @@ func runPlaybook(t *testing.T, c *client) {
 	// The job names the file with the secret instead. The calls above and below look for the secret.
 	require.Contains(t, string(done.Load), "@/var/cache/salt/agartha/playbooks/secrets-")
 	searchSecret(t, c, started.JID)
+}
+
+// runOldAnsible runs a playbook from a runner, with its own Ansible and with the oldest supported one.
+func runOldAnsible(t *testing.T, c *client) {
+	var inventory, playbook struct {
+		ID uint `json:"id"`
+	}
+	c.must(t, http.MethodPost, "/api/v1/inventories", map[string]any{
+		"name": "End-to-end devices", "tgt": minion, "tgtType": "devices",
+		"devices": map[string]any{"devices": []map[string]any{
+			{"name": "device", "variables": map[string]any{"ansible_connection": "local"}},
+		}},
+	}, &inventory)
+	c.must(t, http.MethodPost, "/api/v1/playbooks", map[string]any{"name": "End-to-end version", "content": `- hosts: all
+  tasks:
+    - ansible.builtin.debug:
+        msg: "Ansible {{ ansible_version.full }}"
+`}, &playbook)
+	start := func(environment string) run {
+		var started run
+		c.must(t, http.MethodPost, "/api/v1/runs", map[string]any{"name": "End-to-end version", "playbook": map[string]any{
+			"playbook_id": playbook.ID, "place": "runner", "tgt": fmt.Sprint(inventory.ID), "tgtType": "inventory", "environment": environment,
+		}}, &started)
+		eventually(t, runLimit, "the end of the playbook", func() bool {
+			c.must(t, http.MethodGet, fmt.Sprintf("/api/v1/runs/%d?wait=10", started.ID), nil, &started)
+			return started.FinishedAt != nil
+		})
+		return started
+	}
+	for environment, version := range map[string]string{"": "Ansible 2.22.", "2.16": "Ansible 2.16."} {
+		done := start(environment)
+		requireSucceeded(t, done)
+		require.Contains(t, string(c.result(t, done.JID).Returns[0].Return), version)
+	}
+	missing := start("1.0")
+	require.Equal(t, "failed", missing.State)
+	// result only takes jobs that succeeded. The run has finished, so the return is there.
+	var failed job
+	c.must(t, http.MethodGet, "/api/v1/jobs/"+missing.JID, nil, &failed)
+	require.Len(t, failed.Returns, 1)
+	require.Contains(t, string(failed.Returns[0].Return), "no Ansible environment 1.0. It has: 2.16")
 }
 
 // searchSecret reads what Agartha shows about jobs and credentials. The client fails if the secret

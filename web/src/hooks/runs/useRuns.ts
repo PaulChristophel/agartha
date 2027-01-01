@@ -32,6 +32,8 @@ export interface PlaybookJob {
   forks?: number;
   /** How many times a run from the master gets the option -v. */
   verbosity?: number;
+  /** One of the Ansible versions of the runner. Without it, the runner uses its default. */
+  environment?: string;
   /** IDs of the credentials that Ansible gets. */
   credentials?: number[];
 }
@@ -159,6 +161,7 @@ export interface AdHocCommand {
   check?: boolean;
   forks?: number;
   verbosity?: number;
+  environment?: string;
   credentials: number[];
 }
 

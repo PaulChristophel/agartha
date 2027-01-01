@@ -10,7 +10,8 @@ import salt.client
 INTERVAL = 2
 
 folder = sys.argv[1]
-tag = "agartha/playbook/" + os.path.basename(folder).removeprefix("agartha-")
+# Older versions of Python lack removeprefix.
+tag = "agartha/playbook/" + os.path.basename(folder)[len("agartha-") :]
 on_runner = "AGARTHA_PYTHON" in os.environ
 # Minions send events through the master. That client also reads the functions of the minion only once.
 client = salt.client.Caller() if on_runner else salt.client.LocalClient()

@@ -77,8 +77,8 @@ type versionCache struct {
 var cachedVersions = &versionCache{now: time.Now}
 
 // coreVersion finds the version in the first line of `ansible-playbook --version`, such as
-// "ansible-playbook [core 2.22.1]".
-var coreVersion = regexp.MustCompile(`\[core ([0-9][^\]\s]*)\]`)
+// "ansible-playbook [core 2.22.1]", or "ansible-playbook 2.9.27" before ansible-core.
+var coreVersion = regexp.MustCompile(`(?m)^ansible-playbook (?:\[core )?([0-9][^\]\s]*)`)
 
 type caller interface {
 	Call(ctx context.Context, command model.JobCommand) ([]any, error)

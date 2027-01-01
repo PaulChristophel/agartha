@@ -157,6 +157,7 @@ describe('RunPlaybook', () => {
       diff: false,
       forks: 20,
       verbosity: 2,
+      environment: '',
       credentials: [],
     });
   });
