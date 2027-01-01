@@ -36,7 +36,9 @@ describe('RunView', () => {
         data:
           url === '/api/v1/inventories'
             ? [{ id: 3, name: 'Web', tgt: 'web*', tgtType: 'glob' }]
-            : { results: [] },
+            : url === '/api/v1/freezes'
+              ? []
+              : { results: [] },
       })
     );
     mocks.post.mockResolvedValue({ data: { return: [{ alpha: true }] } });

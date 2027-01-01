@@ -39,6 +39,7 @@ import { useSession } from 'src/api/session.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import Storage from './Storage.tsx';
+import Freezes from '../freezes/Freezes.tsx';
 import SettingDialog from './SettingDialog.tsx';
 import CredentialTypes from './CredentialTypes.tsx';
 
@@ -398,11 +399,13 @@ const AdminView: React.FC = () => {
         <Tab label="Settings" />
         <Tab label="Status" />
         <Tab label="Credential types" />
+        <Tab label="Change freezes" />
       </Tabs>
       {tab === 0 && <Users />}
       {tab === 1 && <Settings />}
       {tab === 2 && <Status />}
       {tab === 3 && <CredentialTypes />}
+      {tab === 4 && <Freezes />}
     </Stack>
   );
 };

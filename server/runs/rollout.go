@@ -259,14 +259,15 @@ func NeedsMaster(steps []model.RunStep) bool {
 
 // StartRollout stores a rollout. The service then runs its steps as their conditions are met. It signs in to
 // Salt as the user for each, because the rollout can take longer than a browser session. While another
-// run of the job goes on, the rollout can be queued, or refused with ErrBusy.
-func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep, request *Request) (model.JobRun, error) {
+// run of the job goes on, the rollout can be queued, or refused with ErrBusy. A change
+// freeze can do the same, with a FrozenError.
+func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep, request *Request, start Start) (model.JobRun, error) {
 	limit := slack
 	for _, step := range steps {
 		limit += time.Duration(step.Wait+step.TimeLimit) * time.Minute
 	}
 	run := model.JobRun{
-		UserID: user.ID, SavedJobID: &job.ID, NotifiesJob: true, Name: job.Name, State: model.RunRunning, Steps: steps,
+		UserID: user.ID, SavedJobID: &job.ID, NotifiesJob: true, Name: job.Name, State: model.RunRunning, Steps: steps, ByHand: start == ByHand,
 		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: time.Now().Add(limit),
 	}
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -439,7 +440,7 @@ func (s *Service) advance(ctx context.Context) error {
 				}
 				// Whether it has to wait is decided afterwards: nobody may take the lock of the queue
 				// while holding a rollout.
-				if rules.concern(step) {
+				if rules.concern(step, &run) {
 					step.State, step.QueuedSince, queued = model.RunQueued, &now, true
 				}
 				if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {

@@ -102,7 +102,10 @@ func (s *Service) startDue(ctx context.Context) error {
 func (s *Service) begin(run model.JobRun) {
 	switch run.State {
 	case model.RunMissed:
-		s.pending.Go(func() { s.tell(run) })
+		// Everyone knows about a freeze, and a frequent schedule would tell about it all the time.
+		if !run.Frozen {
+			s.pending.Go(func() { s.tell(run) })
+		}
 	case model.RunStarting:
 		s.pending.Go(func() { s.runSchedule(run) })
 	}
@@ -156,9 +159,19 @@ func placeScheduled(tx *gorm.DB, run *model.JobRun) error {
 	}
 	if before > 0 {
 		miss(run, "The previous run hadn't finished.")
+		rules, err := loadRules(tx, *run)
+		if err != nil {
+			return err
+		}
+		run.Frozen = rules.frozenBy(*run, nil) != nil
 		return nil
 	}
 	err := place(tx, run)
+	if frozen, ok := errors.AsType[*FrozenError](err); ok {
+		miss(run, frozen.Error())
+		run.Frozen = true
+		return nil
+	}
 	if errors.Is(err, ErrBusy) {
 		miss(run, "Another run of the same job hadn't finished.")
 		return nil
@@ -219,9 +232,10 @@ func (s *Service) Trigger(ctx context.Context, schedule model.JobSchedule, trigg
 }
 
 // StartSchedule runs the job of a schedule now, in the same way as when its time comes. It can return
-// ErrBusy, because whoever asked for it is there to try again.
-func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string) (model.JobRun, error) {
+// ErrBusy or a FrozenError, because whoever asked for it is there to try again.
+func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string, start Start) (model.JobRun, error) {
 	run := newRun(schedule, name)
+	run.ByHand = start == ByHand
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := hold(tx, schedule.ID); err != nil {
 			return err

@@ -62,6 +62,19 @@ Edit the job and choose what happens **If another run hasn’t finished**:
 
 A schedule also never starts a job again while its own previous run goes on or waits.
 
+## Change freezes
+
+A change freeze is a time in which Agartha starts nothing on its own, such as the end of the year or every working day from 06:00 to 22:00. Superusers plan freezes under **Administration → Change freezes**. While one is on, [Saved jobs](/saved-jobs), [Schedules](/schedules), [Run](/run) and the page of each playbook say so.
+
+- Runs by schedules, webhooks and API tokens **wait for the end** or **don't start**, as the freeze says. Runs that wait are queued, and start as soon as the freeze ends. You can cancel them on [Saved jobs](/saved-jobs).
+- Each schedule queues only one run. Its next ones are listed as missed.
+- Rollouts pause before their next step and go on after the freeze.
+- What you start by hand still runs, so that you can fix things. That includes **Run now** on Schedules, and all steps of a rollout that you start during the freeze.
+- What is already running isn't stopped.
+- Superusers can choose jobs that run anyway, such as checks that change nothing. If a rollout is among them, its steps are too.
+
+For **maintenance windows**, freeze the time between them: if changes may only happen at night, freeze the day.
+
 ## Run a job after a push to Git
 
 Under **Repeat**, choose **After a push or tag in Git**. After saving, the schedule shows an address and a secret. Add both to the webhook settings of the repository on your Git server. GitHub, GitLab, Gitea and Forgejo work.
@@ -144,8 +157,8 @@ Use the Schedules page unless the job has to run while the minion is cut off fro
 
 ## Why didn't it run?
 
-- **Missed:** Agartha wasn't running at that time, or the run before hadn't finished. If another run of the job was in the way, the job says that new runs don't start then.
-- **Queued:** It waits for another run of the job, or for a busy [runner](/help/devices#limit-what-a-runner-does-at-once). The message tells which.
+- **Missed:** Agartha wasn't running at that time, or the run before hadn't finished. If another run of the job was in the way, the job says that new runs don't start then. A [change freeze](#change-freezes) can also be the reason.
+- **Queued:** It waits for another run of the job, for a busy [runner](/help/devices#limit-what-a-runner-does-at-once), or for the end of a [change freeze](#change-freezes). The message tells which.
 - **It isn't your job.** You can only schedule jobs that you own. Save a copy of a shared one first.
 - **Someone else changed it.** Schedules use your permissions, so a job that someone else edited waits until you have looked at it and saved it again. The same goes for the latest version of a playbook that someone else saved. Use a fixed version, or save the playbook yourself.
 - **You lost a permission.** Schedules use the Salt permissions that you have when the job runs. See [Permissions](/help/permissions).

@@ -171,7 +171,8 @@ type session struct {
 // session; without one, such as for API tokens, Agartha signs the user in to Salt as for schedules.
 // It returns right away: copying a playbook and installing what it needs can take minutes. If the
 // job or its runner is busy, the run may be queued, and Agartha signs in for it later. The token is
-// never stored. It returns ErrBusy, and stores nothing, if the job refuses to run then.
+// never stored. It returns ErrBusy or a FrozenError, and stores nothing, if the job or a change freeze
+// refuses to let it run then.
 func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token string, masterCommands bool, entry uint64) (model.JobRun, error) {
 	run := model.JobRun{
 		UserID: user.ID, SavedJobID: job.SavedJobID, NotifiesJob: job.SavedJobID != nil, Name: job.Name, State: model.RunStarting, Minions: []string{}, Problems: []model.RunProblem{},
@@ -183,7 +184,7 @@ func (s *Service) Start(ctx context.Context, user model.AuthUser, job Job, token
 	book(&run, job.Playbook)
 	signIn, start := s.signInAs(user), ByToken
 	if token != "" {
-		start = ByHand
+		start, run.ByHand = ByHand, true
 	}
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := place(tx, &run); err != nil {

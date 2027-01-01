@@ -32,6 +32,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/dashboard"
+	"github.com/PaulChristophel/agartha/server/api/v1/freezes"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
 	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
@@ -353,6 +354,7 @@ func addServerRoutes(router *gin.Engine) {
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, func() config.APITokenOptions { return config.Current().APITokens })
 	teams.AddRoutes(grpV1, db.DB)
+	freezes.AddRoutes(grpV1, db.DB)
 	admin.AddRoutes(grpV1, db.DB, saltOptions, saltDBTables)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
 	netapi.Handler(grpV1, saltOptions, db.DB)

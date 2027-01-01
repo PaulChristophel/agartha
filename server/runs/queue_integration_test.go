@@ -133,7 +133,7 @@ func newQueueTest(t *testing.T) queueTest {
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(
-		&model.AuthUser{}, &model.UserSettings{}, &model.JobTemplate{}, &model.Inventory{}, &model.InventorySource{}, &model.JobSchedule{}, &model.JobRun{},
+		&model.AuthUser{}, &model.UserSettings{}, &model.JobTemplate{}, &model.Inventory{}, &model.InventorySource{}, &model.JobSchedule{}, &model.JobRun{}, &model.ChangeFreeze{},
 		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.Credential{}, &model.CredentialDelivery{},
 	))
 	test := queueTest{T: t, database: database, salt: &sharedSalt{done: map[string]bool{}}, user: model.AuthUser{Username: "alice", IsActive: true}}
@@ -441,7 +441,7 @@ func (t queueTest) rollout(service *Service, job model.JobTemplate, steps ...mod
 	for _, step := range steps {
 		prepared = append(prepared, model.RunStep{JobID: step.ID, Name: step.Name, Command: step.Job, TimeLimit: 5})
 	}
-	run, err := service.StartRollout(t.Context(), t.user, job, prepared, nil)
+	run, err := service.StartRollout(t.Context(), t.user, job, prepared, nil, ByHand)
 	require.NoError(t, err)
 	return run
 }
@@ -553,7 +553,7 @@ func TestSchedulesFollowTheJob(t *testing.T) {
 	missed := due(schedule)
 	require.Equal(t, model.RunMissed, missed.State)
 	require.Equal(t, "Another run of the same job hadn't finished.", missed.Message)
-	_, err = service.StartSchedule(t.Context(), schedule, refusing.Name)
+	_, err = service.StartSchedule(t.Context(), schedule, refusing.Name, ByHand)
 	require.ErrorIs(t, err, ErrBusy)
 	test.end(service, busy.ID)
 

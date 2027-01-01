@@ -193,6 +193,18 @@ A run that waits is **queued**. The Saved jobs page lists the queued runs that y
 - Steps of a rollout wait for other runs of their jobs, even if those would refuse to start. A rollout that waits for an approval hasn't finished, so other runs of it wait too.
 - `POST /api/v1/runs` answers with the state `queued`, or with the status 409 if the job refuses. After a 409, the same `Idempotency-Key` can be used again.
 
+### Change freezes
+
+A change freeze is a time in which Agartha starts nothing on its own. Superusers plan them under **Administration → Change freezes**: once, such as over the holidays, or again and again, such as on weekdays from 06:00 for 16 hours. To get maintenance windows, freeze the time between them.
+
+- Runs by schedules, webhooks and API tokens **wait for the end** of the freeze or **don't start**, as the freeze says. If several are on, one that lets nothing start wins.
+- Runs that wait are [queued](#limits-for-runs) and start as soon as the freeze ends, even if that is in the middle of the day. Each schedule queues one run at most; its next ones are listed as missed. The 24 hours that runs may wait in the queue only count from the end of the freeze.
+- Runs that don't start are listed as missed. Requests with API tokens get the status 409. Nobody is notified about runs that are missed because of a freeze.
+- Rollouts pause before their next step, whatever the freeze says about runs, and their time limits pause too.
+- What someone starts by hand during the freeze runs, and so do all steps of a rollout that someone starts then. The pages show that a freeze is on. Salt's own schedules on minions, commands outside Agartha and what is already running aren't affected either.
+- Superusers can exempt saved jobs, such as checks that change nothing. An exempt rollout takes its steps along. Whoever can edit such a job decides what it does during the freeze.
+- `GET /api/v1/freezes` lists the freezes and whether they are on. Changes count within 10 seconds, also for runs that wait already, and are in the audit log.
+
 ### Webhooks
 
 A schedule can start its job after a push or a new tag in Git instead of at a time. Choose **After a push or tag in Git** under **Repeat**. After saving, Agartha shows an address and a secret for the Git server. GitHub, GitLab, Gitea and Forgejo work.

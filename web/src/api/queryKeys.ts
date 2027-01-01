@@ -61,6 +61,10 @@ export const queryKeys = {
     all: () => ['saved-filters'] as const,
     ofPage: (page: string) => ['saved-filters', page] as const,
   },
+  freezes: {
+    all: () => ['freezes'] as const,
+    jobs: () => ['freeze-jobs'] as const,
+  },
   savedJobs: {
     all: () => ['saved-jobs'] as const,
   },

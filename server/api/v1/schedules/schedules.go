@@ -350,7 +350,7 @@ func (h handler) remove(c *gin.Context) {
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
-//	@Failure		409	{object}	httputil.HTTPError	"Another run of the job hasn't finished, and the job doesn't wait"
+//	@Failure		409	{object}	httputil.HTTPError	"Another run of the job hasn't finished, and the job doesn't wait, or a change freeze refuses runs with API tokens"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/schedules/{id}/run [post]
 //	@Security		Bearer
@@ -359,7 +359,15 @@ func (h handler) run(c *gin.Context) {
 	if !ok {
 		return
 	}
-	run, err := h.service.StartSchedule(c.Request.Context(), schedule, schedule.Job.Name)
+	start := runs.ByHand
+	if _, viaToken := middleware.APITokenName(c); viaToken {
+		start = runs.ByToken
+	}
+	run, err := h.service.StartSchedule(c.Request.Context(), schedule, schedule.Job.Name, start)
+	if frozen, ok := errors.AsType[*runs.FrozenError](err); ok {
+		httputil.NewError(c, http.StatusConflict, frozen.Error())
+		return
+	}
 	if errors.Is(err, runs.ErrBusy) {
 		httputil.NewError(c, http.StatusConflict, "Another run of this job hasn't finished.")
 		return
