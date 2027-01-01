@@ -63,5 +63,13 @@ Run both backend and frontend validation for cross-cutting changes.
 
 - Use conventional commit prefixes such as `feat:`, `fix:`, `docs:`, and
   `chore:` because Release Please derives versions from commit messages.
-- If administrators must act when they update, add a one-line footer
-  `upgrade: ...` to the commit message. See `CONTRIBUTING.md`.
+
+## Changelog
+
+- `CHANGELOG.md` is built from fragments when a release is made; do not add
+  entries to it directly.
+- For any change users, operators, or API clients notice, add a fragment to
+  `changelog/` named `NAME.TYPE.md` (see `changelog/README.md`), written for
+  someone deciding whether to upgrade. If administrators must act when they
+  update, add an `upgrade` fragment.
+- Check fragments with `go run ./server/changelog/cmd/changelog check`.

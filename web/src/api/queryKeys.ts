@@ -10,6 +10,7 @@ export const queryKeys = {
   versions: {
     all: () => ['versions'] as const,
     status: () => ['versions', 'status'] as const,
+    changelog: () => ['versions', 'changelog'] as const,
   },
   saltKeys: {
     all: () => ['salt-keys'] as const,

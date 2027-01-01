@@ -19,6 +19,9 @@ import (
 //go:embed web/dist/*
 var dist embed.FS
 
+//go:embed CHANGELOG.md
+var changes []byte
+
 //	@title			Agartha API
 //	@version		1.0
 //	@description	This is the Agartha API Backend
@@ -79,7 +82,7 @@ func main() {
 		if err := db.ConnectToDatabase(config.AgarthaConfig.DB); err != nil {
 			log.Fatalf("Database connection failed: %v", err)
 		}
-		err = routes.Router(dist, *config.AgarthaConfig)
+		err = routes.Router(dist, changes, *config.AgarthaConfig)
 		if err != nil {
 			log.Fatalf("Server failed: %v", err)
 		}

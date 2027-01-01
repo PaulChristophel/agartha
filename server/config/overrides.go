@@ -41,6 +41,7 @@ var editable = []string{
 	"notifications.url",
 	"playbooks.galaxy_server",
 	"playbooks.pip_index",
+	"updates.check",
 }
 
 // IsEditable tells whether superusers can change a setting on the administration page.

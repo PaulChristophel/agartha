@@ -817,8 +817,11 @@ a patch release, and `feat:` proposes a minor release. A commit marked as a
 breaking change also proposes a minor release while the version is 0.x
 (`bump-minor-pre-major` in `release-please-config.json`), and a major release
 after that. To release 1.0.0, add the footer `Release-As: 1.0.0` to a commit.
-Upgrade notes come from commits as well; see
-[CONTRIBUTING.md](CONTRIBUTING.md#upgrade-notes). Merging the release pull request
+Release Please only picks the version. The changelog, upgrade notes included,
+comes from the fragments in [changelog/](changelog/README.md): each time Release
+Please updates the release pull request, the release workflow gathers them into
+`CHANGELOG.md` there, and after the release it puts the same section in the
+GitHub Release. Merging the release pull request
 creates the semantic version tag and GitHub Release, then publishes the images
 with that version.
 
