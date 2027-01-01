@@ -31,6 +31,7 @@ import { useSession } from 'src/api/session.ts';
 import { useSaltAccess } from 'src/api/saltAccess.ts';
 import { usePreferences } from 'src/api/preferences.ts';
 
+import HelpLink from 'src/components/HelpLink.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import RunOutcome from './RunOutcome.tsx';
@@ -114,6 +115,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [limit, setLimit] = useState(initial?.limit ?? '');
   const [forkText, setForkText] = useState(initial?.forks ? String(initial.forks) : '');
   const [verbosity, setVerbosity] = useState(initial?.verbosity ?? 0);
+  const [restartSilent, setRestartSilent] = useState(initial?.restart_silent ?? false);
+  const [sshFallback, setSSHFallback] = useState(initial?.ssh_fallback ?? false);
   const [environment, setEnvironment] = useState(initial?.environment ?? '');
   const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
   const { data: credentialsEnabled = false } = useCredentialStatus();
@@ -167,6 +170,8 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     diff,
     forks: central ? forks : 0,
     verbosity: central ? verbosity : 0,
+    restart_silent: !onRunner && restartSilent,
+    ssh_fallback: onMaster && sshFallback,
     environment: onRunner ? environment : '',
     credentials: credentialIds,
   };
@@ -354,6 +359,34 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           value={credentialIds}
           onChange={setCredentialIds}
         />
+      )}
+      {!onRunner && (
+        <Box>
+          <Typography variant="subtitle2">
+            If minions don’t answer (
+            <HelpLink to="getting-started#minions-without-an-answer">what this needs</HelpLink>)
+          </Typography>
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={restartSilent}
+                onChange={(event) => setRestartSilent(event.target.checked)}
+              />
+            }
+            label="Restart them with salt-ssh first, also for a check"
+          />
+          {onMaster && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={sshFallback}
+                  onChange={(event) => setSSHFallback(event.target.checked)}
+                />
+              }
+              label="Reach them over SSH instead"
+            />
+          )}
+        </Box>
       )}
       <FormControlLabel
         control={<Checkbox checked={check} onChange={(event) => setCheck(event.target.checked)} />}

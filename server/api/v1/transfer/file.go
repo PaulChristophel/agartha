@@ -109,7 +109,10 @@ type Run struct {
 	Forks       int            `json:"forks,omitempty"`
 	Verbosity   int            `json:"verbosity,omitempty"`
 	Environment string         `json:"environment,omitempty"`
-	Credentials []string       `json:"credentials,omitempty"`
+	// RestartSilent and SSHFallback are for minions that don't answer.
+	RestartSilent bool     `json:"restartSilent,omitempty"`
+	SSHFallback   bool     `json:"sshFallback,omitempty"`
+	Credentials   []string `json:"credentials,omitempty"`
 }
 
 // Step is a model.RolloutStep that names the job and the inventory.

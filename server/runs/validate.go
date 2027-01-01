@@ -77,6 +77,10 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 	case job.Place == model.OnMinions && (job.Forks > 0 || job.Verbosity > 0):
 		// Each minion runs the playbook on itself, and Salt can't read the output with details.
 		return "Forks and verbosity are only for runs from the Salt master or a runner."
+	case job.RestartSilent && job.Place == model.OnRunner:
+		return "Devices have no Salt minion that could be restarted."
+	case job.SSHFallback && job.Place != model.OnMaster:
+		return "Only runs from the Salt master can reach minions over SSH."
 	case len(job.Credentials) > maxCredentials:
 		return "A playbook can use at most 10 credentials."
 	}

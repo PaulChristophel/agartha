@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { render, screen, cleanup } from '@testing-library/react';
 import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest';
@@ -46,7 +47,9 @@ const playbook = {
 const show = (saved?: SavedJob) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RunPlaybook playbook={playbook} disabled={false} saved={saved} />
+      <MemoryRouter>
+        <RunPlaybook playbook={playbook} disabled={false} saved={saved} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 
@@ -157,6 +160,8 @@ describe('RunPlaybook', () => {
       diff: false,
       forks: 20,
       verbosity: 2,
+      restart_silent: false,
+      ssh_fallback: false,
       environment: '',
       credentials: [],
     });
@@ -181,6 +186,27 @@ describe('RunPlaybook', () => {
       diff: true,
       forks: 0,
       verbosity: 0,
+    });
+  });
+
+  it('offers what to do about minions that don’t answer where it is possible', async () => {
+    mocks.access = { master_commands: true };
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole('checkbox', { name: /Restart them with salt-ssh/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Reach them over SSH/ }));
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[0][0].playbook).toMatchObject({
+      restart_silent: true,
+      ssh_fallback: true,
+    });
+    await user.click(screen.getByLabelText('Run Ansible'));
+    await user.click(screen.getByRole('option', { name: 'On each minion' }));
+    expect(screen.queryByRole('checkbox', { name: /Reach them over SSH/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(mocks.startRun.mock.calls[1][0].playbook).toMatchObject({
+      restart_silent: true,
+      ssh_fallback: false,
     });
   });
 

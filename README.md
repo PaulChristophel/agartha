@@ -326,6 +326,24 @@ Good to know:
 
 Playbooks from the Salt master or a runner take the number of **forks** (how many hosts Ansible works on at once) and the **verbosity** of the output. **Show what changed in files** lists those lines in the job, including any passwords in them.
 
+Minions that don't answer are left out, and the run fails. Two options change that:
+
+- **Restart them with salt-ssh first** (`restart_silent`), for playbooks on each minion or from the Salt master, runs `service.restart salt-minion` through salt-ssh and waits up to 90 seconds for the minions. Salt checks the user's permission for `service.restart` there. The master needs the OpenSSH client, `ssh` in `netapi_enable_clients`, and a roster with the minions. Salt's own `cache` roster takes their addresses from the master's cache of grains:
+
+  ```yaml
+  roster:
+    - cache
+    # and the rosters already in use
+  netapi_enable_clients:
+    - ssh
+    # and the clients already in use
+  ```
+
+  The key of salt-ssh, `/etc/salt/pki/master/ssh/salt-ssh.rsa` by default, must be authorized on the minions. With `roster: cache`, salt-ssh can reach every minion that has that key, for everyone whom Salt allows the function there.
+- **Reach them over SSH instead** (`ssh_fallback`), only for playbooks from the Salt master, lets Ansible connect to these minions with SSH. It uses the SSH key and user of the run's credential, or else the SSH configuration of the user that runs the master, and connects to the minion ID. If that is no name in DNS, give the master a `Host` entry with the address in its SSH configuration. Don't set `ansible_host` for it, because the connections through Salt would take it for the minion ID.
+
+Both check host keys as usual, so the master's `known_hosts` needs the keys of the minions. The log of Agartha names the minions that it restarts or reaches over SSH.
+
 ### Rollouts
 
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.
@@ -598,7 +616,7 @@ netapi_enable_clients:
 | `runner`, `runner_async` | playbooks from the Salt master, runners on the Run page, the versions on the dashboard and **Add from Salt** on the Teams page |
 | `wheel` | the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
 | `wheel_async` | wheel functions that run in the background from the Run page |
-| `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists) |
+| `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists), and [restarting minions](#options-of-playbook-runs) that don't answer |
 
 - If you leave one out, what needs it fails, and the message names the client that is missing.
 - Leave out what you don't use, as [Salt recommends](https://docs.saltproject.io/en/latest/topics/netapi/netapi-enable-clients.html).
