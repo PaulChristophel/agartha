@@ -100,6 +100,17 @@ jobs:
         with:
           go-version: ${{ steps.toolchain.outputs.GO }}
           cache-dependency-path: go.sum
+      - uses: pnpm/setup@v3
+        with:
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
+          cache: true
+          cache-dependency-path: web/pnpm-lock.yaml
+          install: false
+      - name: Install the browser
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec playwright install --with-deps --only-shell chromium
       # Unlike Docker Compose, it needs no Podman service.
       - name: Install podman-compose
         run: |
@@ -109,3 +120,10 @@ jobs:
         env:
           PODMAN_COMPOSE_PROVIDER: ${{ runner.temp }}/podman-compose/bin/podman-compose
         run: make test-e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+          path: web/test-results/**/*.png

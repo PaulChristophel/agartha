@@ -15,6 +15,18 @@ type JobCommand struct {
 	Kwargs  map[string]any `json:"kwargs" swaggertype:"object"`
 }
 
+// Shown returns the command as the API shows it: without arguments, their lists are empty rather than
+// null. Jobs that someone saved through the API may lack them.
+func (c JobCommand) Shown() JobCommand {
+	if c.Args == nil {
+		c.Args = []any{}
+	}
+	if c.Kwargs == nil {
+		c.Kwargs = map[string]any{}
+	}
+	return c
+}
+
 // The places where Ansible can run.
 const (
 	OnMinions = "minions"
