@@ -9,9 +9,9 @@ Adds the states to the highstate of each minion that users chose it for in Agart
     master_tops:
       agartha: true
 
-Needs the agartha fileserver module, which serves these states, and finds Agartha's database like it.
-States that it doesn't have yet are left out, because a highstate fails if any of its states is
-missing. The master's database user needs SELECT on ``salt_trees``.
+Needs the agartha fileserver module, which serves these states, and finds Agartha's database like
+it. States that it doesn't have yet are left out, because a highstate fails if any of its states
+is missing. The master's database user needs SELECT on ``salt_trees``.
 
 The master keeps what it found in ``<cachedir>/agartha_tops.json``, and goes on with that while the
 database is down.
@@ -118,7 +118,9 @@ def _assigned():
     remembered = _read(path, [])
     settings = connection_settings(__opts__)
     if settings is None:
-        log.error("agartha tops: no agartha.db or pg_pool settings in the master configuration")
+        log.error(
+            "agartha tops: no agartha.db or pg_pool settings in the master configuration"
+        )
         return remembered
     try:
         rows = _query(
@@ -127,12 +129,16 @@ def _assigned():
             " WHERE kind = 'states' AND served AND minions <> '[]' ORDER BY saltenv, name",
         )
     except Exception as error:  # pylint: disable=broad-except
-        log.error("agartha tops can't get the states of the highstate from Agartha: %s", error)
+        log.error(
+            "agartha tops can't get the states of the highstate from Agartha: %s", error
+        )
         return remembered
     rows = [list(row) for row in rows]
     if rows != remembered:
         try:
-            handle, temporary = tempfile.mkstemp(dir=__opts__["cachedir"], prefix=".agartha_tops-")
+            handle, temporary = tempfile.mkstemp(
+                dir=__opts__["cachedir"], prefix=".agartha_tops-"
+            )
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 json.dump(rows, file)
             # At once, because several processes of the master read it.

@@ -28,9 +28,9 @@ which Agartha starts right after the delivery.
 With ``pg_pool`` as ``cache`` or ``master_job_cache``, it uses the connection pool of the
 ``pg_pool`` utility module, unless ``agartha.db.*`` is set.
 
-With ``written_pillar: true``, minions also get the pillar that users write for them in Agartha. That
-of the name ``web`` is in ``agartha_pillar:web``, so users can't change any other pillar. It is read as
-plain YAML, never with Salt's renderers, because templates would run on the master.
+With ``written_pillar: true``, minions also get the pillar that users write for them in Agartha.
+That of the name ``web`` is in ``agartha_pillar:web``, so users can't change any other pillar. It
+is read as plain YAML, never with Salt's renderers, because templates would run on the master.
 
 .. code-block:: yaml
 
@@ -38,9 +38,10 @@ plain YAML, never with Salt's renderers, because templates would run on the mast
       - agartha:
           written_pillar: true
 
-The master's database user then needs SELECT on ``salt_trees`` and ``salt_tree_versions``.
-It keeps this pillar in ``<cachedir>/agartha_pillar``, and only gets what has another checksum from
-the database. While the database is down, minions get what the master has. Credentials are never kept.
+The master's database user then needs SELECT on ``salt_trees`` and ``salt_tree_versions``. It
+keeps this pillar in ``<cachedir>/agartha_pillar``, and only gets what has another checksum from
+the database. While the database is down, minions get what the master has. Credentials are never
+kept.
 
 :depends: psycopg2 or psycopg, cryptography
 """
@@ -227,13 +228,19 @@ def _written(settings, minion_id):
         if not any(fnmatch.fnmatchcase(minion_id, pattern) for pattern in minions):
             continue
         try:
-            value = salt.utils.yaml.safe_load(_content(settings, number, version, checksum))
+            value = salt.utils.yaml.safe_load(
+                _content(settings, number, version, checksum)
+            )
             if not isinstance(value, dict):
                 raise ValueError("it is no mapping")
             values[name] = value
         except Exception as error:  # pylint: disable=broad-except
             # A mistake of one user must not break the pillar of the minion.
-            log.error("agartha ext_pillar can't read the pillar %s from Agartha: %s", name, error)
+            log.error(
+                "agartha ext_pillar can't read the pillar %s from Agartha: %s",
+                name,
+                error,
+            )
     return {PILLAR_KEY: values} if values else {}
 
 
@@ -273,7 +280,7 @@ def _remembered():
 
 
 def _remember(rows):
-    """Keeps the answer for when the database is down, and removes pillar that isn't used any more."""
+    """Keeps the answer for when the database is down, and removes unused pillar."""
     if rows == _remembered():
         return
     _store(os.path.join(_cache(), "index.json"), json.dumps(rows))

@@ -19,10 +19,11 @@ settings of the ``pg_pool`` cache and returner, the ``pgupsert`` returner or the
 ``pgjsonb_upsert`` returner. The master's database user needs SELECT on ``salt_trees`` and
 ``salt_tree_versions``.
 
-``agartha.states_interval`` is how many seconds may pass until the master sees a change, 10 by default.
+``agartha.states_interval`` is how many seconds may pass until the master sees a change, 10 by
+default.
 
-The master keeps the files in ``<cachedir>/agartha_states``, and only gets those from the database whose
-checksum changed. While the database is down, it goes on with what it has.
+The master keeps the files in ``<cachedir>/agartha_states``, and only gets those from the database
+whose checksum changed. While the database is down, it goes on with what it has.
 
 :depends: psycopg2 or psycopg
 """
@@ -136,7 +137,9 @@ def _cache():
 def _read_index():
     """Returns the folder in the cache for the states of each name, by environment."""
     try:
-        with open(os.path.join(_cache(), "environments.json"), encoding="utf-8") as file:
+        with open(
+            os.path.join(_cache(), "environments.json"), encoding="utf-8"
+        ) as file:
             return json.load(file)
     except (OSError, ValueError):
         return {}
@@ -241,7 +244,9 @@ def _remove_old(used):
 def _index():
     """Returns the index, and looks for changes now and then."""
     try:
-        age = time.time() - os.path.getmtime(os.path.join(_cache(), "environments.json"))
+        age = time.time() - os.path.getmtime(
+            os.path.join(_cache(), "environments.json")
+        )
     except OSError:
         return _refresh()
     if 0 <= age < __opts__.get("agartha.states_interval", 10):
@@ -291,7 +296,12 @@ def serve_file(load, fnd):
     Return a chunk from a file based on the data received
     """
     ret = {"data": "", "dest": ""}
-    if "path" not in load or "loc" not in load or "saltenv" not in load or not fnd["path"]:
+    if (
+        "path" not in load
+        or "loc" not in load
+        or "saltenv" not in load
+        or not fnd["path"]
+    ):
         return ret
     ret["dest"] = fnd["rel"]
     with open(fnd["path"], "rb") as file:
@@ -322,7 +332,9 @@ def _paths(load):
     for name, folder in _index().get(load.get("saltenv"), {}).items():
         root = os.path.join(_cache(), folder)
         for current, _, names in os.walk(root):
-            below = os.path.normpath(os.path.join(PREFIX, name, os.path.relpath(current, root)))
+            below = os.path.normpath(
+                os.path.join(PREFIX, name, os.path.relpath(current, root))
+            )
             folders.add(below)
             paths = (os.path.join(below, file) for file in names)
             files.extend(path for path in paths if not _ignored(path))
