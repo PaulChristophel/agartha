@@ -37,6 +37,9 @@ type sharedSalt struct {
 	jobs   int
 	done   map[string]bool
 	tokens []string
+	// planned are the IDs that Agartha chose for the jobs, and before runs when Salt gets one.
+	planned []string
+	before  func(jid string)
 }
 
 func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -53,6 +56,19 @@ func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 		answer = map[string]any{"token": "signed-in", "user": login["username"], "perms": []string{".*"}}
 	case "/logout":
 	default:
+		var commands []struct {
+			JID string `json:"jid"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&commands); err != nil {
+			return nil, err
+		}
+		f.planned = append(f.planned, commands[0].JID)
+		if f.before != nil {
+			f.before(commands[0].JID)
+			if err := request.Context().Err(); err != nil {
+				return nil, err
+			}
+		}
 		f.jobs++
 		f.tokens = append(f.tokens, request.Header.Get("X-Auth-Token"))
 		answer = map[string]any{"jid": strconv.Itoa(f.jobs), "minions": []string{"web1"}}
@@ -73,6 +89,8 @@ func (f *sharedSalt) results(_ context.Context, jid string) ([]result, error) {
 func (f *sharedSalt) outcomes(ctx context.Context, jid string) ([]result, error) {
 	return f.results(ctx, jid)
 }
+
+func (f *sharedSalt) job(context.Context, string) (bool, []string, error) { return false, nil, nil }
 
 func (f *sharedSalt) count(ctx context.Context, jid string) (int64, error) {
 	found, err := f.results(ctx, jid)

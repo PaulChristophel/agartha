@@ -34,11 +34,14 @@ type records interface {
 	// outcomes are the results without what was returned, which can be large.
 	outcomes(ctx context.Context, jid string) ([]result, error)
 	count(ctx context.Context, jid string) (int64, error)
+	job(ctx context.Context, jid string) (found bool, minions []string, err error)
 }
 
 type saltReturns struct {
 	database *gorm.DB
 	table    string
+	jids     string
+	events   string
 }
 
 // results reads what is recorded for a job so far. The column success holds text or a boolean,

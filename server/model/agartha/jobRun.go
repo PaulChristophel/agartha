@@ -34,6 +34,10 @@ type JobRun struct {
 	// JID is empty until Salt started the job, and for commands that Salt only runs while the
 	// request is open.
 	JID string `gorm:"column:jid;type:varchar(20);not null;default:''"`
+	// HandedOver is set right before Salt gets the job, and PlannedJID is the ID that Agartha chose for
+	// it, if it can. They tell what became of the job if Agartha stops before it stores the JID.
+	HandedOver bool   `gorm:"not null;default:false"`
+	PlannedJID string `gorm:"column:planned_jid;type:varchar(20);not null;default:''"`
 	// OnMaster tells that the job runs on the Salt master rather than on minions.
 	OnMaster bool `gorm:"not null;default:false"`
 	// Playbook is what ran, with the survey answered, so that it can run again.

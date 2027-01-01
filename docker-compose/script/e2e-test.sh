@@ -138,7 +138,8 @@ compose up --detach salt-master salt-api salt-minion agartha
 # The providers print ports in different ways.
 AGARTHA_E2E_CONTAINER="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=agartha)"
 AGARTHA_E2E_URL="http://$(podman port "$AGARTHA_E2E_CONTAINER" 8080)"
-export AGARTHA_E2E_CONTAINER AGARTHA_E2E_URL
+AGARTHA_E2E_DB_CONTAINER="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=db)"
+export AGARTHA_E2E_CONTAINER AGARTHA_E2E_DB_CONTAINER AGARTHA_E2E_URL
 ready() { wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"; }
 ready
 

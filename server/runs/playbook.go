@@ -313,12 +313,13 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	if job.Check || job.Diff {
 		options["diff"] = true
 	}
-	started, err := salt.Start(ctx, onMinions(ready, "ansible.playbooks", []any{file}, options))
+	started, err := s.handOver(ctx, salt, onMinions(ready, "ansible.playbooks", []any{file}, options),
+		launch{minions: ready, problems: copying.problems, secrets: secrets})
 	if err == nil && started.JID == "" {
 		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
 	}
 	if err != nil {
-		if secrets != "" {
+		if secrets != "" && !errors.Is(err, errHandover) {
 			// Nothing will remove them at the end of the run.
 			_, removing := salt.Start(context.WithoutCancel(ctx), onMinions(ready, "file.remove", []any{secrets}, nil))
 			s.report("remove credentials from minions", removing)

@@ -181,8 +181,8 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		}
 		input["credentials"] = delivery
 	}
-	started, err := s.startScript(ctx, salt, playbook, input)
-	if err != nil && delivery != "" {
+	started, err := s.startScript(ctx, salt, playbook, input, launch{problems: problems, onMaster: true, reached: minions})
+	if err != nil && delivery != "" && !errors.Is(err, errHandover) {
 		s.report("withdraw credentials", credentials.Withdraw(context.WithoutCancel(ctx), s.database, delivery))
 	}
 	if err != nil {
@@ -191,13 +191,13 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 	return launch{jid: started, problems: problems, onMaster: true, reached: minions}, nil
 }
 
-func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any) (string, error) {
+func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any, known launch) (string, error) {
 	input["galaxy_server"] = s.galaxyServer()
 	stdin, err := json.Marshal(input)
 	if err != nil {
 		return "", fmt.Errorf("encode the playbook: %w", err)
 	}
-	started, err := salt.Start(ctx, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster), stdin))
+	started, err := s.handOver(ctx, salt, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster), stdin), known)
 	if errors.Is(err, saltapi.ErrDenied) {
 		return "", ErrMasterDenied
 	}
