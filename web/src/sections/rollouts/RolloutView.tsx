@@ -154,7 +154,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
       )}
       {run && (run.message || run.problems.length > 0) && (
         <Alert
-          severity={run.state === 'queued' ? 'info' : 'error'}
+          severity={['queued', 'starting'].includes(run.state) ? 'info' : 'error'}
           sx={{ mt: 1, overflowWrap: 'anywhere' }}
         >
           {run.message}

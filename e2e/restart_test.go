@@ -69,6 +69,15 @@ func restartWhileStarting(t *testing.T, c *client) {
 	c.untilReady(t)
 	t.Logf("the step after the restart: %s", psql(t, fmt.Sprintf(`SELECT state, jid, planned_jid FROM job_runs WHERE parent_id = %d OR id = %d`, id, playbook)))
 
+	eventually(t, 2*time.Minute, "the step tells that Agartha looks for its job", func() bool {
+		var found rollout
+		c.must(t, http.MethodGet, fmt.Sprintf("/api/v1/runs/%d", id), nil, &found)
+		step := found.Steps[0].Run
+		require.NotNil(t, step)
+		require.Equalf(t, "starting", step.State, "message %q", step.Message)
+		return strings.Contains(step.Message, "looks for the job in Salt's records")
+	})
+
 	c.untilEnd(t, id)
 	require.Equal(t, "first\nsecond", content())
 	var lost run

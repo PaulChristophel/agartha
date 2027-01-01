@@ -22,6 +22,7 @@ const (
 	notHanded    = "Agartha was stopped while it prepared this run. As far as it knows, Salt didn't get the job."
 	notAtSalt    = "Agartha didn't learn whether Salt got the job, and Salt has no record of it."
 	maybeRan     = "Agartha didn't learn what became of the job. It may have run, so look at its effects before you run it again."
+	looking      = "Agartha didn't learn whether Salt got the job, so it looks for the job in Salt's records. This can take a few minutes."
 	unknownWhere = "Agartha didn't learn which minions got the job. Salt has the job, so look at its results before you run it again."
 )
 
@@ -135,7 +136,7 @@ func (s *Service) seek(run *model.JobRun, cause error) (string, bool) {
 	}
 	s.log.Warn("Salt didn't answer whether it got a job", zap.Uint("run", run.ID), zap.String("jid", run.PlannedJID), zap.Error(cause))
 	giveUp := time.Now().Add(s.patience)
-	for {
+	for told := false; ; {
 		message, err := s.adopt(s.work, run)
 		switch {
 		case err != nil:
@@ -145,10 +146,20 @@ func (s *Service) seek(run *model.JobRun, cause error) (string, bool) {
 		case time.Now().After(giveUp):
 			return sentence(cause) + " " + message, true
 		}
+		if !told {
+			err := s.tellLooking(s.database.WithContext(s.work).Where("id = ?", run.ID))
+			s.report("tell that a run is looked for", err)
+			told = err == nil
+		}
 		if sleep(s.work, s.pollInterval) != nil {
 			return "", false
 		}
 	}
+}
+
+// tellLooking explains why runs take so long to start. Once it is known what became of them, the message goes.
+func (s *Service) tellLooking(runs *gorm.DB) error {
+	return runs.Model(&model.JobRun{}).Where("state = ? AND jid = ''", model.RunStarting).Update("message", looking).Error
 }
 
 // adopt looks for the job of a run in Salt's records, and lets watch follow it from then on. Otherwise
@@ -171,9 +182,9 @@ func (s *Service) adopt(ctx context.Context, run *model.JobRun) (string, error) 
 		return unknownWhere, nil
 	}
 	adopted := *run
-	adopted.State = model.RunRunning
+	adopted.State, adopted.Message = model.RunRunning, ""
 	return "", s.database.WithContext(ctx).Model(&adopted).Where("state IN ? AND jid = ''", active).
-		Select("State", "JID", "Minions").Updates(&adopted).Error
+		Select("State", "JID", "Minions", "Message").Updates(&adopted).Error
 }
 
 // job tells whether Salt has a job, and which minions it was for, if Salt recorded its events. Salt

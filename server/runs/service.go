@@ -32,6 +32,8 @@ const (
 	// heartbeat must be much shorter than silence, after which a run counts as abandoned.
 	heartbeat = 20 * time.Second
 	silence   = 2 * time.Minute
+	// late is when a server probably doesn't work on a run any more. It leaves room for a missed beat.
+	late = 2*heartbeat + 5*time.Second
 	// userLimit ends the watch over runs that users started themselves.
 	userLimit = 24 * time.Hour
 	// keepDays is how long finished runs stay in the history.
@@ -298,7 +300,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached", "Message").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {
@@ -483,11 +485,14 @@ func (s *Service) outcomes(ctx context.Context, run model.JobRun) ([]result, err
 // endAbandoned takes care of runs whose server stopped before it stored the ID of the job. Rollouts are
 // no work of a single server.
 func (s *Service) endAbandoned(ctx context.Context) error {
+	// Whoever looks at these sees why nothing happens until they count as abandoned.
+	told := s.tellLooking(s.database.WithContext(ctx).
+		Where("planned_jid <> '' AND message = '' AND heartbeat < now() - make_interval(secs => ?)", late.Seconds()))
 	var abandoned []model.JobRun
 	err := s.database.WithContext(ctx).
 		Where("state IN ? AND jid = '' AND steps IS NULL AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
 		Find(&abandoned).Error
-	problems := []error{err}
+	problems := []error{told, err}
 	for _, run := range abandoned {
 		problems = append(problems, s.recoverRun(ctx, run))
 	}
