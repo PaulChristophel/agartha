@@ -3,6 +3,8 @@
 package runs
 
 import (
+	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -113,4 +115,75 @@ func TestRecoverWaitsForTheDatabase(t *testing.T) {
 	run := test.abandoned(func(run *model.JobRun) { run.HandedOver, run.PlannedJID = true, "1" })
 	require.Error(t, service.endAbandoned(t.Context()))
 	require.Equal(t, model.RunStarting, test.load(run.ID).State)
+}
+
+func TestLostAnswer(t *testing.T) {
+	test := newQueueTest(t)
+	service := test.server()
+	service.records, service.patience = test.saltTables(), time.Hour
+	test.salt.broken = io.ErrUnexpectedEOF
+	record := func(statement string, jid string) {
+		require.NoError(t, test.database.Exec(statement, jid).Error)
+	}
+	const (
+		stored   = `INSERT INTO jids VALUES (?, '{}')`
+		event    = `INSERT INTO salt_events VALUES ('salt/job/' || ?::text || '/new', '{"minions": ["web1"]}')`
+		returned = `INSERT INTO salt_returns (jid, id, success) VALUES (?, 'web1', 'true')`
+	)
+	start := func(service *Service) model.JobRun {
+		run, err := test.start(service, test.job(model.OverlapAllow), browserToken, nil)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			run = test.load(run.ID)
+			return run.PlannedJID != ""
+		}, 10*time.Second, 5*time.Millisecond)
+		return run
+	}
+
+	// Salt records the job later, and its minions after that.
+	run := start(service)
+	time.Sleep(50 * time.Millisecond)
+	require.Equal(t, model.RunStarting, test.load(run.ID).State)
+	record(stored, run.PlannedJID)
+	time.Sleep(50 * time.Millisecond)
+	require.Equal(t, model.RunStarting, test.load(run.ID).State)
+	record(event, run.PlannedJID)
+	got := test.atSalt(run.ID)
+	require.Equal(t, run.PlannedJID, got.JID)
+	require.Equal(t, []string{"web1"}, got.Minions)
+	record(returned, run.PlannedJID)
+	require.NoError(t, service.watch(t.Context()))
+	require.Equal(t, model.RunSucceeded, test.load(run.ID).State)
+
+	// Nobody knows of this one.
+	impatient := test.server()
+	impatient.records, impatient.patience = service.records, 50*time.Millisecond
+	got = test.wait(start(impatient).ID, model.RunFailed)
+	require.Equal(t, "Salt-api can't be reached: unexpected EOF. "+notAtSalt, got.Message)
+	require.Empty(t, got.JID)
+
+	// Salt didn't store this one, but a minion answered.
+	impatient.patience = 200 * time.Millisecond
+	run = start(impatient)
+	record(returned, run.PlannedJID)
+	got = test.wait(run.ID, model.RunFailed)
+	require.Contains(t, got.Message, unknownWhere)
+	require.Equal(t, run.PlannedJID, got.JID)
+
+	// Salt never got this one, so there is nothing to wait for.
+	test.salt.broken = &net.OpError{Op: "dial", Err: errUnavailable}
+	refused, err := test.start(service, test.job(model.OverlapAllow), browserToken, nil)
+	require.NoError(t, err)
+	require.NotContains(t, test.wait(refused.ID, model.RunFailed).Message, "Agartha")
+}
+
+func TestLostAnswerFromTheMaster(t *testing.T) {
+	test := newQueueTest(t)
+	service := test.server()
+	test.salt.broken = io.ErrUnexpectedEOF
+	job := test.job(model.OverlapAllow)
+	job.Job = model.JobCommand{Client: "runner", Fun: "manage.up"}
+	run, err := test.start(service, job, browserToken, nil)
+	require.NoError(t, err)
+	require.Contains(t, test.wait(run.ID, model.RunFailed).Message, maybeRan)
 }

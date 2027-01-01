@@ -40,6 +40,8 @@ type sharedSalt struct {
 	// planned are the IDs that Agartha chose for the jobs, and before runs when Salt gets one.
 	planned []string
 	before  func(jid string)
+	// broken is what happens instead of an answer, after Salt got the job.
+	broken error
 }
 
 func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -68,6 +70,9 @@ func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 			if err := request.Context().Err(); err != nil {
 				return nil, err
 			}
+		}
+		if f.broken != nil {
+			return nil, f.broken
 		}
 		f.jobs++
 		f.tokens = append(f.tokens, request.Header.Get("X-Auth-Token"))

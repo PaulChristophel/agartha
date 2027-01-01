@@ -56,6 +56,8 @@ type Service struct {
 	notifier     *notify.Notifier
 	log          *zap.Logger
 	pollInterval time.Duration
+	// patience is how long Salt may take to record a job after salt-api didn't answer.
+	patience time.Duration
 	// credentials is nil when the credential store is off.
 	credentials *credentials.Box
 	// GalaxyServer returns where to install requirements from. Without it, or if it returns nothing,
@@ -72,7 +74,7 @@ func New(database *gorm.DB, tables config.SaltDBTables, salt config.SaltOptions,
 	work, cancel := context.WithCancel(context.Background())
 	return &Service{
 		database: database, records: saltReturns{database: database, table: tables.SaltReturns, jids: tables.JIDs, events: tables.SaltEvents}, salt: saltapi.New(salt), notifier: notifier, log: log,
-		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
+		pollInterval: time.Second, patience: silence, work: work, cancel: cancel, credentials: box,
 	}
 }
 
@@ -251,9 +253,18 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	run.Playbook = job.Playbook.Short()
 
 	started, err := s.launch(context.WithValue(ctx, handoverKey{}, s.announce(ctx, &run)), &run, user, job, start, signIn)
-	if errors.Is(err, errHandover) {
-		// The run stays as it is. The next server to look at it finds out whether Salt has the job.
-		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, sentence(err), "")
+	if lost, ok := errors.AsType[*unansweredError](err); ok {
+		failure, settled := s.seek(&lost.run, lost.cause)
+		switch {
+		case !settled:
+			// The run stays as it is. The next server to look at it finds out whether Salt has the job.
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, "Agartha was stopped while it gave the job to Salt.", "")
+		case failure != "":
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, failure, lost.run.JID)
+			s.finish(lost.run, model.RunFailed, failure)
+		default:
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", lost.run.JID)
+		}
 		return
 	}
 	if err != nil {

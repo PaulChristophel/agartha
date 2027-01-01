@@ -136,10 +136,13 @@ VALUES ('$AGARTHA_E2E_USER', crypt('$AGARTHA_E2E_PASSWORD', gen_salt('bf', 8)), 
 END
 compose up --detach salt-master salt-api salt-minion agartha
 # The providers print ports in different ways.
-AGARTHA_E2E_CONTAINER="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=agartha)"
+container_of() { podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
+AGARTHA_E2E_CONTAINER="$(container_of agartha)"
 AGARTHA_E2E_URL="http://$(podman port "$AGARTHA_E2E_CONTAINER" 8080)"
-AGARTHA_E2E_DB_CONTAINER="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=db)"
-export AGARTHA_E2E_CONTAINER AGARTHA_E2E_DB_CONTAINER AGARTHA_E2E_URL
+AGARTHA_E2E_DB_CONTAINER="$(container_of db)"
+AGARTHA_E2E_SALT_API_CONTAINER="$(container_of salt-api)"
+AGARTHA_E2E_SALT_MASTER_CONTAINER="$(container_of salt-master)"
+export AGARTHA_E2E_CONTAINER AGARTHA_E2E_DB_CONTAINER AGARTHA_E2E_SALT_API_CONTAINER AGARTHA_E2E_SALT_MASTER_CONTAINER AGARTHA_E2E_URL
 ready() { wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"; }
 ready
 

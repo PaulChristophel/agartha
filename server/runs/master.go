@@ -182,7 +182,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		input["credentials"] = delivery
 	}
 	started, err := s.startScript(ctx, salt, playbook, input, launch{problems: problems, onMaster: true, reached: minions})
-	if err != nil && delivery != "" && !errors.Is(err, errHandover) {
+	if err != nil && delivery != "" && !unanswered(err) {
 		s.report("withdraw credentials", credentials.Withdraw(context.WithoutCancel(ctx), s.database, delivery))
 	}
 	if err != nil {

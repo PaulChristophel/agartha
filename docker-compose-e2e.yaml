@@ -43,7 +43,9 @@ services:
         returner.pgupsert.passwd: $$DB_PASSWORD
         agartha.delivery_key: $$DELIVERY_KEY
         END
-        exec salt-master -l info
+        # The test restarts it this way. A container that restarts gets another address, which a minion
+        # with a job doesn't notice.
+        while :; do salt-master -l info; sleep 3; done
 
   salt-api:
     <<: *salt-master

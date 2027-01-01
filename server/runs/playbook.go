@@ -319,7 +319,7 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
 	}
 	if err != nil {
-		if secrets != "" && !errors.Is(err, errHandover) {
+		if secrets != "" && !unanswered(err) {
 			// Nothing will remove them at the end of the run.
 			_, removing := salt.Start(context.WithoutCancel(ctx), onMinions(ready, "file.remove", []any{secrets}, nil))
 			s.report("remove credentials from minions", removing)

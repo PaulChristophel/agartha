@@ -11,27 +11,41 @@ import (
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/model/custom"
 	"github.com/PaulChristophel/agartha/server/saltapi"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-// Salt may get the job of a run without Agartha learning its ID, if Agartha stops at that moment. So
-// Agartha chooses the ID and stores it first. Afterwards, endAbandoned finds the job with it.
+// Salt may get the job of a run without Agartha learning its ID, if Agartha or salt-api stops at that
+// moment. So Agartha chooses the ID and stores it first. Afterwards, it finds the job with it.
 
 const (
 	notHanded    = "Agartha was stopped while it prepared this run. As far as it knows, Salt didn't get the job."
-	notAtSalt    = "Agartha was stopped while it gave the job to Salt, and Salt has no record of the job."
-	maybeRan     = "Agartha was stopped while Salt worked on this. The job may have run, so look at its effects before you run it again."
-	unknownWhere = "Agartha was stopped before it learned which minions got the job. Salt has the job, so look at its results before you run it again."
+	notAtSalt    = "Agartha didn't learn whether Salt got the job, and Salt has no record of it."
+	maybeRan     = "Agartha didn't learn what became of the job. It may have run, so look at its effects before you run it again."
+	unknownWhere = "Agartha didn't learn which minions got the job. Salt has the job, so look at its results before you run it again."
 )
 
-// errHandover means that Agartha stops and doesn't know whether Salt got the job.
-var errHandover = errors.New("Agartha was stopped while it gave the job to Salt") //nolint:staticcheck // Agartha is a name.
+// unansweredError means that Agartha gave a job to Salt and doesn't know whether Salt got it.
+type unansweredError struct {
+	// run has what was stored about the job.
+	run   model.JobRun
+	cause error
+}
+
+func (e *unansweredError) Error() string { return e.cause.Error() }
+
+func (e *unansweredError) Unwrap() error { return e.cause }
+
+// unanswered tells whether a job may still run, so that nothing it needs may be removed.
+func unanswered(err error) bool {
+	_, found := errors.AsType[*unansweredError](err)
+	return found
+}
 
 type handoverKey struct{}
 
-// handover stores what is known about a job before Salt gets it. It returns the ID for the job, or
-// nothing if Salt has to choose it.
-type handover func(command model.JobCommand, known launch) (string, error)
+// handover stores what is known about a job before Salt gets it, and returns the run as stored.
+type handover func(command model.JobCommand, known launch) (model.JobRun, error)
 
 // handOver gives Salt the command that is the job of a run, unlike those that only prepare it.
 func (s *Service) handOver(ctx context.Context, salt *saltapi.Session, command model.JobCommand, known launch) (saltapi.Started, error) {
@@ -39,20 +53,20 @@ func (s *Service) handOver(ctx context.Context, salt *saltapi.Session, command m
 	if !ok {
 		return salt.Start(ctx, command)
 	}
-	jid, err := announce(command, known)
+	planned, err := announce(command, known)
 	if err != nil {
 		return saltapi.Started{}, err
 	}
-	started, err := salt.StartAs(ctx, command, jid)
-	if err != nil && s.work.Err() != nil && !saltapi.Refused(err) {
-		return started, errHandover
+	started, err := salt.StartAs(ctx, command, planned.PlannedJID)
+	if err != nil && !saltapi.NotStarted(err) {
+		return started, &unansweredError{run: planned, cause: err}
 	}
 	return started, err
 }
 
 // announce is the handover of a stored run.
 func (s *Service) announce(ctx context.Context, run *model.JobRun) handover {
-	return func(command model.JobCommand, known launch) (string, error) {
+	return func(command model.JobCommand, known launch) (model.JobRun, error) {
 		// A copy, because the caller cleans up after a job that Salt didn't take.
 		planned := *run
 		planned.HandedOver, planned.PlannedJID = true, ""
@@ -65,12 +79,12 @@ func (s *Service) announce(ctx context.Context, run *model.JobRun) handover {
 		result := s.database.WithContext(ctx).Model(&planned).Where("state = ?", model.RunStarting).
 			Select("HandedOver", "PlannedJID", "OnMaster", "Secrets", "Reached", "Minions", "Problems", "Playbook").Updates(&planned)
 		if result.Error != nil {
-			return "", fmt.Errorf("store the job before it starts: %w", result.Error)
+			return planned, fmt.Errorf("store the job before it starts: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
-			return "", errors.New("the run is over already")
+			return planned, errors.New("the run is over already")
 		}
-		return planned.PlannedJID, nil
+		return planned, nil
 	}
 }
 
@@ -101,43 +115,84 @@ func (s *Service) recoverRun(ctx context.Context, run model.JobRun) error {
 		s.finish(run, model.RunFailed, maybeRan)
 		return nil
 	}
+	// After an error, the next round tries again.
+	message, err := s.adopt(ctx, &run)
+	if err == nil && message != "" {
+		s.finish(run, model.RunFailed, message)
+	}
+	return err
+}
+
+// seek finds out what became of a job when salt-api didn't answer. Salt can take a while to record a
+// job, such as when the master was busy. It returns why the job counts as failed, or nothing if watch
+// follows it now, and false if Agartha stops before that is known.
+func (s *Service) seek(run *model.JobRun, cause error) (string, bool) {
+	if s.work.Err() != nil {
+		return "", false
+	}
+	if run.PlannedJID == "" {
+		return sentence(cause) + " " + maybeRan, true
+	}
+	s.log.Warn("Salt didn't answer whether it got a job", zap.Uint("run", run.ID), zap.String("jid", run.PlannedJID), zap.Error(cause))
+	giveUp := time.Now().Add(s.patience)
+	for {
+		message, err := s.adopt(s.work, run)
+		switch {
+		case err != nil:
+			s.report("look for the job of a run", err)
+		case message == "":
+			return "", true
+		case time.Now().After(giveUp):
+			return sentence(cause) + " " + message, true
+		}
+		if sleep(s.work, s.pollInterval) != nil {
+			return "", false
+		}
+	}
+}
+
+// adopt looks for the job of a run in Salt's records, and lets watch follow it from then on. Otherwise
+// it returns what is missing for that, which Salt may still record.
+func (s *Service) adopt(ctx context.Context, run *model.JobRun) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	found, minions, err := s.records.job(ctx, run.PlannedJID)
 	if err != nil {
-		// The next round tries again.
-		return err
+		return "", err
 	}
 	if !found {
-		s.finish(run, model.RunFailed, notAtSalt)
-		return nil
+		return notAtSalt, nil
 	}
 	run.JID = run.PlannedJID
 	if len(minions) > 0 {
 		run.Minions = minions
 	}
 	if len(run.Minions) == 0 {
-		s.finish(run, model.RunFailed, unknownWhere)
-		return nil
+		return unknownWhere, nil
 	}
-	// From here on, watch follows it like any other.
-	run.State = model.RunRunning
-	return s.database.WithContext(ctx).Model(&run).Where("state IN ? AND jid = ''", active).
-		Select("State", "JID", "Minions").Updates(&run).Error
+	adopted := *run
+	adopted.State = model.RunRunning
+	return "", s.database.WithContext(ctx).Model(&adopted).Where("state IN ? AND jid = ''", active).
+		Select("State", "JID", "Minions").Updates(&adopted).Error
 }
 
-// job tells whether Salt has a job, and which minions it was for, if Salt recorded its events.
+// job tells whether Salt has a job, and which minions it was for, if Salt recorded its events. Salt
+// runs a job even if it can't store it, so each record of it counts.
 func (s saltReturns) job(ctx context.Context, jid string) (bool, []string, error) {
 	database := s.database.WithContext(ctx)
-	var count int64
-	if err := database.Table(s.jids).Where("jid = ?", jid).Count(&count).Error; err != nil {
-		return false, nil, fmt.Errorf("look for job %s: %w", jid, err)
-	}
-	if count == 0 {
-		return false, nil, nil
-	}
 	var event struct{ Data custom.JSON }
 	err := database.Table(s.events).Select("data").Where("tag = ?", "salt/job/"+jid+"/new").Limit(1).Take(&event).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return true, nil, nil
+		for _, table := range []string{s.jids, s.table} {
+			var count int64
+			if err := database.Table(table).Where("jid = ?", jid).Count(&count).Error; err != nil {
+				return false, nil, fmt.Errorf("look for job %s: %w", jid, err)
+			}
+			if count > 0 {
+				return true, nil, nil
+			}
+		}
+		return false, nil, nil
 	}
 	if err != nil {
 		return false, nil, fmt.Errorf("read the start of job %s: %w", jid, err)
