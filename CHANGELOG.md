@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.69.0](https://github.com/PaulChristophel/agartha/compare/v0.68.0...v0.69.0) (2027-01-01)
+
+
+### Features
+
+* let superusers create job tokens for service accounts ([ff11b73](https://github.com/PaulChristophel/agartha/commit/ff11b73f281bc6f3f5d85633ca18c29829f08aed))
+* let superusers create job tokens for service accounts ([547ba2c](https://github.com/PaulChristophel/agartha/commit/547ba2ce32ec773891a8582836b6b9afb368fa63))
+
 ## [0.68.0](https://github.com/PaulChristophel/agartha/compare/v0.67.0...v0.68.0) (2026-12-31)
 
 
