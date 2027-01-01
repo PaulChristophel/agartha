@@ -81,6 +81,16 @@ type JobRun struct {
 	Step     int       `gorm:"not null;default:0;uniqueIndex:idx_job_runs_step"`
 	// Trigger holds what a webhook told, if one started the run.
 	Trigger map[string]string `gorm:"type:jsonb;serializer:json"`
+	// Report says where to mark the commit of the webhook with the result.
+	Report *GitReport `gorm:"type:jsonb;serializer:json"`
+	// ReportDue is when to look whether there is something to report. Without it, there is nothing left.
+	ReportDue *time.Time `gorm:"type:timestamp with time zone;index"`
+	// ReportedState is what the commit shows, as far as Agartha knows.
+	ReportedState string `gorm:"type:varchar(255);not null;default:''"`
+	// ReportTries counts failed tries to report the current state.
+	ReportTries int `gorm:"not null;default:0"`
+	// ReportError tells why the commit doesn't show the result.
+	ReportError string `gorm:"type:text;not null;default:''"`
 	// Received are the values that a step of a rollout got from the playbooks of earlier steps.
 	Received map[string]any `gorm:"type:jsonb;serializer:json"`
 	// WaitingSince is set while a step of a rollout needs an approval.

@@ -58,6 +58,7 @@ found = {
     "version": "",
     "works": False,
     "error": "",
+    "environments": [],
 }
 # Salt sets the C locale for commands, but Ansible needs UTF-8.
 for name in [name for name in os.environ if name == "LANG" or name.startswith(("LANGUAGE", "LC_"))]:
@@ -70,7 +71,13 @@ for name in ("C.UTF-8", "en_US.UTF-8"):
     os.environ["LC_ALL"] = found["locale"] = name
     break
 
-if found["ansible"]:
+# Where server/runs/master.go looks for other versions of Ansible.
+ENVIRONMENTS = "/opt/agartha/ansible"
+
+
+def look(program):
+    """Returns the version of an Ansible, whether Agartha can read its results, and what went wrong."""
+    looked = {"version": "", "works": False, "error": ""}
     with tempfile.TemporaryDirectory(prefix="agartha-check-") as folder:
         os.environ.update(
             TMPDIR=folder,
@@ -78,19 +85,33 @@ if found["ansible"]:
             ANSIBLE_NOCOLOR="1",
             ANSIBLE_RETRY_FILES_ENABLED="0",
         )
-        works, found["version"], errors = run(folder, "ansible-playbook", "--version")
+        works, looked["version"], errors = run(folder, program, "--version")
         if works:
             # Only a real run tells whether Ansible reports in the way that Agartha reads.
             os.environ["ANSIBLE_STDOUT_CALLBACK"] = "ansible.posix.json"
             with open(os.path.join(folder, "check.yml"), "w") as file:
                 file.write(PLAYBOOK)
-            works, output, errors = run(folder, "ansible-playbook", "-i", "localhost,", "check.yml")
+            works, output, errors = run(folder, program, "-i", "localhost,", "check.yml")
             try:
-                found["works"] = works and "plays" in json.loads(output[output.index("{") :])
+                looked["works"] = works and "plays" in json.loads(output[output.index("{") :])
             except ValueError:
                 pass
             errors = errors.strip() or output
-        if not found["works"]:
-            found["error"] = errors.strip()[-2000:]
+        if not looked["works"]:
+            looked["error"] = errors.strip()[-2000:]
+    return looked
+
+
+if found["ansible"]:
+    found.update(look(found["ansible"]))
+try:
+    names = sorted(name for name in os.listdir(ENVIRONMENTS) if not name.startswith("."))
+except OSError:
+    names = []
+path = os.environ.get("PATH", "")
+for name in names:
+    commands = os.path.join(ENVIRONMENTS, name, "bin")
+    os.environ["PATH"] = commands + os.pathsep + path
+    found["environments"].append({"name": name, **look(os.path.join(commands, "ansible-playbook"))})
 
 print(json.dumps(found))

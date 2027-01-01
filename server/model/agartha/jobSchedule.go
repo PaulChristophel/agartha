@@ -22,6 +22,24 @@ type Webhook struct {
 	Pattern string `json:"pattern" example:"main"`
 }
 
+// The kinds of Git servers that commits can be marked on. Forgejo has the API of Gitea.
+const (
+	GitHub = "github"
+	GitLab = "gitlab"
+	Gitea  = "gitea"
+)
+
+// GitReport tells where to mark the commit that a webhook told about with the result of the job.
+type GitReport struct {
+	Server string `json:"server" example:"github" enums:"github,gitlab,gitea"`
+	// URL is the address of the repository. Results of other repositories aren't reported.
+	URL string `json:"url" example:"https://github.com/team/plays"`
+	// CredentialID is a Git access token that may write commit statuses.
+	CredentialID uint `json:"credential_id" example:"4"`
+	// Label tells the mark apart from those of others. Empty means agartha/ and the name of the job.
+	Label string `json:"label" example:"agartha/deploy"`
+}
+
 // JobSchedule runs a saved job of its owner, with the rights that the owner has at that time.
 type JobSchedule struct {
 	ID     uint        `gorm:"primaryKey;autoIncrement:true"`
@@ -32,6 +50,8 @@ type JobSchedule struct {
 	// Webhook is set for a schedule without times. WebhookID is the random part of its address.
 	Webhook   *Webhook `gorm:"type:jsonb;serializer:json"`
 	WebhookID *string  `gorm:"type:varchar(64);uniqueIndex"`
+	// Report is set to mark the commits of the webhook with the results.
+	Report *GitReport `gorm:"type:jsonb;serializer:json"`
 	// Cron is empty for a schedule that runs once, at RunAt.
 	Cron     string     `gorm:"type:varchar(255);not null;default:''"`
 	RunAt    *time.Time `gorm:"type:timestamp with time zone"`

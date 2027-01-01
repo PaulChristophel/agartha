@@ -88,6 +88,16 @@ The job can't use the branch directly. Instead, it asks for a value with **Ask f
 | `{{ commit }}` | The full hash of the commit |
 | `{{ repository }}` | The repository, such as `team/salt` |
 
+### Show the result at the commit
+
+Turn on **Report the result to Git** to mark the commit as pending, passed or failed on the Git server, with a link to the run.
+
+1. Make an access token on your Git server that may write commit statuses, and add it under [Credentials](/credentials) as a **Git access token**.
+2. In the schedule, enter the address of the repository and choose the token. If the server isn't allowed, an administrator has to add it to `playbooks.import_hosts`.
+3. Press **Check access**, and save.
+
+Everyone who can see the repository sees the result, but no output and no names of minions. To replace a failed mark, send the webhook again from the Git server; **Run now** doesn't report. If the commit shows nothing, the runs of the schedule say why.
+
 ### Example: one Salt environment per branch
 
 A push to `dev` should run `state.apply saltenv=dev pillarenv=dev` on the web servers.

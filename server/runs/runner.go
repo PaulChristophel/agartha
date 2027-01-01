@@ -34,11 +34,12 @@ func (s *Service) startOnRunner(ctx context.Context, salt *saltapi.Session, play
 	if test {
 		title = "connection test"
 	}
-	return s.startProgram(ctx, salt, job.Devices.Runner, title, input, bundle)
+	return s.startProgram(ctx, salt, job.Devices.Runner, title, job.Environment, input, bundle)
 }
 
-// startProgram starts program.py on a runner.
-func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runner, title string, input map[string]any, bundle credentials.Bundle) (launch, error) {
+// startProgram starts program.py on a runner, with the Ansible of one of its environments or, without a
+// name, the one on its path.
+func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runner, title, environment string, input map[string]any, bundle credentials.Bundle) (launch, error) {
 	copying := copying{service: s, salt: salt}
 	ready, err := copying.step(ctx, onMinions([]string{runner}, "test.ping", nil, nil), firstAnswer, func(answer any) bool { return answer == true })
 	if errors.Is(err, saltapi.ErrDenied) {
@@ -68,7 +69,7 @@ func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runne
 	if err != nil {
 		return launch{}, fmt.Errorf("encode the playbook: %w", err)
 	}
-	script := programScript(title, randomHex(16), model.OnRunner)
+	script := programScript(title, randomHex(16), model.OnRunner, environment)
 	started, err := s.handOver(ctx, salt, onMinions(ready, "cmd.run_all", []any{script}, shellOptions(stdin)), launch{minions: ready, secrets: secrets})
 	switch {
 	case errors.Is(err, saltapi.ErrDenied):

@@ -84,7 +84,7 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. It starts with the last release, saves things there and updates it, and checks that they are all still there and work. During a change freeze, a schedule, a webhook, an API token and a rollout have to wait for its end, while a job started by hand runs. It also stops Agartha in the middle of a rollout, which has to go on afterwards without leaving out or repeating a step, also if it was just giving a job to Salt or if salt-api stops before it answers. Another rollout has to survive a restart of the Salt master, salt-api and PostgreSQL. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. It starts with the last release, saves things there and updates it, and checks that they are all still there and work. During a change freeze, a schedule, a webhook, an API token and a rollout have to wait for its end, while a job started by hand runs. A push to a repository on Forgejo starts jobs, whose results have to show at the commit. It also stops Agartha in the middle of a rollout, which has to go on afterwards without leaving out or repeating a step, also if it was just giving a job to Salt or if salt-api stops before it answers. Another rollout has to survive a restart of the Salt master, salt-api and PostgreSQL. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
 
 - It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, Node.js, pnpm, curl and OpenSSL. It takes about eight minutes, and some minutes more the first time, when it builds the image with Salt and Ansible and downloads the browser.
 - The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the images stay, to make the next run faster.
@@ -217,6 +217,18 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed. The job itself can have [limits](#limits-for-runs) as well.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
+#### Reporting results to Git
+
+A schedule that a webhook starts can mark the commit on GitHub, GitLab, Gitea or Forgejo, with a link to the run. Turn on **Report the result to Git** in the schedule. On GitHub, such a mark can be a required check for pull requests from the same repository.
+
+- Enter the address of the repository, and choose a **Git access token** from the Credentials page that may write commit statuses. On GitHub, a fine-grained token needs the repository permission **Commit statuses** with write access. On Gitea and Forgejo, the token needs the scope `write:repository`. Use another token than for reading playbooks, so that neither can do more than it has to.
+- The host must be in `playbooks.import_hosts`, and Agartha must reach it with HTTPS. The token only goes to the repository in the schedule, never to an address that a webhook names, and never to Salt or minions. Webhooks of other repositories start the job, but report nothing.
+- **Check access** finds out whether the token can read the repository. Whether it may write statuses only shows at the first report.
+- While the job is queued or runs, the commit is pending. Runs that are missed, such as during a [change freeze](#change-freezes) that lets nothing start, show as an error, or as canceled on GitLab. A rollout reports once as a whole.
+- If several runs are about the same commit and have the same label, the newest one that wasn't missed counts. To replace a failed mark, let the Git server send the webhook again. **Run now** and retries report nothing.
+- Everyone who can see the repository sees the label, which is `agartha/` and the name of the job unless you choose another, as well as the result, how many minions it concerns, and the link, if `notifications.url` is set. The names of minions and the output stay in Agartha.
+- If the Git server doesn't answer, Agartha tries again for up to 24 hours after the end of the run. The runs of the schedule show why a report failed.
+
 ### Following a Git repository
 
 A playbook can follow a branch or tag of a Git repository instead of being edited in Agartha. Choose **Follow a Git repository…** on the page of a playbook, or on that of a new one, then **Look up**, and pick the playbook in it.
@@ -275,9 +287,22 @@ Good to know:
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+- A runner can have several versions of Ansible, see [below](#several-versions-of-ansible).
 - A **smart list** chooses its devices from other device lists with a filter on names, groups, variables and gathered facts, each time it is used, among the lists that the user may use. Each source list becomes a group `list_<name>` with that list's variables. `POST /api/v1/inventories/smart` tries a filter.
 - **Run a command** on a device list runs one Ansible module on its devices, as the `ansible` command does, from the list's runner (`POST /api/v1/runs/adhoc`). Salt has to let the user run `cmd.run_all` on the runner, as for playbooks from it.
 - After each playbook, every run keeps Ansible's recap for each host: ok, changed, failed, unreachable, skipped, rescued and ignored. For device lists, Agartha also keeps how the last playbook went on each device and the facts that `gather_facts` or `setup` found there, without the shell's environment and without what `set_fact` sets. The device list shows both under **Last playbook**; `GET /api/v1/inventories/{id}/statuses` returns them.
+
+### Several versions of Ansible
+
+Agartha is tested with ansible-core 2.16 and the current version. Versions from 2.13 on may work too; older ones don't, because Agartha can't read their results. New versions of Ansible no longer manage hosts with an old Python, such as the 3.6 of RHEL 8, which ansible-core 2.16 still does.
+
+A runner can keep other versions next to its default one, each in a Python environment in `/opt/agartha/ansible/<name>`:
+
+- **Another Ansible version** on the page of a device list installs one there, named after its version, such as `2.16`. This needs Salt's permission for `cmd.run_all` on the runner, and a Python that the version supports, with its `venv` module: Python 3.10 to 3.12 for ansible-core 2.16. Installing it again updates it. Playbooks that are running keep the one before.
+- You can also make an environment yourself, for example with more Python packages: `python3.12 -m venv /opt/agartha/ansible/network`, then install `ansible` with its `pip`. Agartha never changes those.
+- Enter the name as **Ansible environment** when you run or save a playbook or run a command on devices, or as `environment` in the API. If the runner lacks it, the run fails and names those that it has. **Check runner** lists them with their versions.
+- Without a name, runs use the Ansible on the runner's path, as connection tests and inventory plugins always do.
+- Runs on minions or from the Salt master can't choose a version. They use the one installed there.
 
 ### Filling device lists from another system
 
@@ -553,7 +578,7 @@ The dashboard shows the versions of Salt and of the Ansible on the master. A mas
 
 ```sh
 salt=$(python3 -c 'import salt.version; print(salt.version.__version__)')
-ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/.*\[core \([^]]*\)\].*/\1/p')
+ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/^ansible-playbook \(\[core \)\{0,1\}\([0-9][^] ]*\).*/\2/p')
 salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ansible\": \"$ansible\"}"
 ```
 

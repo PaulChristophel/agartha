@@ -36,6 +36,8 @@ export interface PlaybookJob {
   restart_silent?: boolean;
   /** Lets a run from the master reach minions over SSH that don’t answer. */
   ssh_fallback?: boolean;
+  /** One of the Ansible versions of the runner. Without it, the runner uses its default. */
+  environment?: string;
   /** IDs of the credentials that Ansible gets. */
   credentials?: number[];
 }
@@ -63,6 +65,8 @@ export interface Run {
   hosts?: HostRecap[];
   message: string;
   notification_error: string;
+  /** Why the commit of the webhook doesn’t show the result. */
+  report_error?: string;
   created_at: string;
   finished_at: string | null;
   /** The steps of a rollout. Other jobs have none. */
@@ -161,6 +165,7 @@ export interface AdHocCommand {
   check?: boolean;
   forks?: number;
   verbosity?: number;
+  environment?: string;
   credentials: number[];
 }
 

@@ -95,19 +95,20 @@ type Command struct {
 type Run struct {
 	Playbook string `json:"playbook"`
 	// Version is the number that the version has in the file. Without it, the job follows the latest.
-	Version   int            `json:"version,omitempty"`
-	Place     string         `json:"place"`
-	Tgt       string         `json:"tgt"`
-	TgtType   string         `json:"tgtType"`
-	Groups    []string       `json:"groups,omitempty"`
-	Variables map[string]any `json:"variables,omitempty"`
-	Tags      string         `json:"tags,omitempty"`
-	SkipTags  string         `json:"skipTags,omitempty"`
-	Limit     string         `json:"limit,omitempty"`
-	Check     bool           `json:"check,omitempty"`
-	Diff      bool           `json:"diff,omitempty"`
-	Forks     int            `json:"forks,omitempty"`
-	Verbosity int            `json:"verbosity,omitempty"`
+	Version     int            `json:"version,omitempty"`
+	Place       string         `json:"place"`
+	Tgt         string         `json:"tgt"`
+	TgtType     string         `json:"tgtType"`
+	Groups      []string       `json:"groups,omitempty"`
+	Variables   map[string]any `json:"variables,omitempty"`
+	Tags        string         `json:"tags,omitempty"`
+	SkipTags    string         `json:"skipTags,omitempty"`
+	Limit       string         `json:"limit,omitempty"`
+	Check       bool           `json:"check,omitempty"`
+	Diff        bool           `json:"diff,omitempty"`
+	Forks       int            `json:"forks,omitempty"`
+	Verbosity   int            `json:"verbosity,omitempty"`
+	Environment string         `json:"environment,omitempty"`
 	// RestartSilent and SSHFallback are for minions that don't answer.
 	RestartSilent bool     `json:"restartSilent,omitempty"`
 	SSHFallback   bool     `json:"sshFallback,omitempty"`

@@ -162,6 +162,7 @@ describe('RunPlaybook', () => {
       verbosity: 2,
       restart_silent: false,
       ssh_fallback: false,
+      environment: '',
       credentials: [],
     });
   });

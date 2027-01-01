@@ -86,6 +86,14 @@ func TestAnsibleVersionWaitsForSomeoneAllowed(t *testing.T) {
 	}
 }
 
+func TestVersionBeforeAnsibleCore(t *testing.T) {
+	cache := &versionCache{now: time.Now}
+	salt := &fakeSalt{salt: "3008.6", ansible: "ansible-playbook 2.9.27\n  config file = None"}
+	if got, _ := cache.get(context.Background(), salt); got.Ansible != "2.9.27" || got.AnsibleProblem != "" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestMissingAnsible(t *testing.T) {
 	cache := &versionCache{now: time.Now}
 	salt := &fakeSalt{salt: "3008.6", ansible: ""}

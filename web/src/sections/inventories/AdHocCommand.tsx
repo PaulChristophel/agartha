@@ -15,6 +15,7 @@ import { useCredentials, useCredentialStatus } from 'src/hooks/credentials/useCr
 import HelpLink from 'src/components/HelpLink.tsx';
 
 import RunOutcome from '../playbooks/RunOutcome.tsx';
+import { environmentValid } from './environments.ts';
 import { MODULES, limitValid, moduleValid } from './adHoc.ts';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 
@@ -25,6 +26,7 @@ const AdHocCommand: React.FC<{ inventory: number; runner: string }> = ({ invento
   const [module, setModule] = useState('ansible.builtin.shell');
   const [args, setArgs] = useState('');
   const [limit, setLimit] = useState('');
+  const [environment, setEnvironment] = useState('');
   const [become, setBecome] = useState(false);
   const [check, setCheck] = useState(false);
   const [chosen, setChosen] = useState<number[]>([]);
@@ -35,12 +37,13 @@ const AdHocCommand: React.FC<{ inventory: number; runner: string }> = ({ invento
         module: module.trim(),
         args,
         limit: limit.trim(),
+        environment,
         become,
         check,
         credentials: chosen,
       }),
   });
-  const valid = moduleValid(module) && limitValid(limit);
+  const valid = moduleValid(module) && limitValid(limit) && environmentValid(environment);
 
   return (
     <Stack spacing={2}>
@@ -76,6 +79,15 @@ const AdHocCommand: React.FC<{ inventory: number; runner: string }> = ({ invento
           error={!limitValid(limit)}
           onChange={(event) => setLimit(event.target.value)}
           helperText="Names or groups"
+        />
+        <TextField
+          label="Ansible environment"
+          value={environment}
+          error={!environmentValid(environment)}
+          placeholder="Default"
+          onChange={(event) => setEnvironment(event.target.value.trim())}
+          helperText="Such as 2.16"
+          slotProps={{ inputLabel: { shrink: true } }}
         />
       </Stack>
       <Stack direction="row" spacing={2}>

@@ -441,7 +441,7 @@ func (i *importer) input(item Job) (savedJobs.Input, error) {
 	}
 	job := model.PlaybookJob{
 		PlaybookID: id, Place: run.Place, TgtType: run.TgtType, Groups: run.Groups, Variables: run.Variables,
-		Tags: run.Tags, SkipTags: run.SkipTags, Limit: run.Limit, Check: run.Check, Diff: run.Diff, Forks: run.Forks, Verbosity: run.Verbosity,
+		Tags: run.Tags, SkipTags: run.SkipTags, Limit: run.Limit, Check: run.Check, Diff: run.Diff, Forks: run.Forks, Verbosity: run.Verbosity, Environment: run.Environment,
 		RestartSilent: run.RestartSilent, SSHFallback: run.SSHFallback,
 	}
 	if run.Version > 0 {

@@ -113,8 +113,8 @@ salt:
   # anything can change the cache. See "Permissions for Salt's cache" in the README.
   restrict_cache: true
 playbooks:
-  # Hosts that the server may read Ansible playbooks and Git repositories from. Add your own Git
-  # server here. A name alone allows HTTPS on port 443 and SSH on port 22. Other ports need an entry
+  # Hosts that the server may read Ansible playbooks and Git repositories from, and report the results
+  # of jobs to. Add your own Git server here. A name alone allows HTTPS on port 443 and SSH on port 22. Other ports need an entry
   # of their own, such as git.example.com:7999. Redirects must stay within the list. Set to [] to
   # turn the import off.
   import_hosts:

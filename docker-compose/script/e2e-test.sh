@@ -27,6 +27,17 @@ export E2E_DB_PASSWORD E2E_HTTP_SECRET E2E_CREDENTIALS_KEY E2E_DELIVERY_KEY
 AGARTHA_E2E_STATE="$work/state.json"
 export AGARTHA_E2E_USER AGARTHA_E2E_PASSWORD AGARTHA_E2E_SECRET AGARTHA_E2E_STATE
 
+# Forgejo needs a certificate. Both the names for Agartha and the test are in it.
+export E2E_GIT_CERTIFICATES="$work/certificates"
+mkdir "$E2E_GIT_CERTIFICATES"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=forgejo -addext "subjectAltName=DNS:forgejo,IP:127.0.0.1" \
+  -keyout "$E2E_GIT_CERTIFICATES/git.key" -out "$E2E_GIT_CERTIFICATES/git.crt" 2> /dev/null
+# Forgejo runs as another user. The key is gone after the test.
+chmod 755 "$E2E_GIT_CERTIFICATES"
+chmod 644 "$E2E_GIT_CERTIFICATES/git.key"
+AGARTHA_E2E_GIT_CERTIFICATE="$E2E_GIT_CERTIFICATES/git.crt"
+export AGARTHA_E2E_GIT_CERTIFICATE
+
 compose() { PODMAN_COMPOSE_WARNING_LOGS=false podman compose --file docker-compose-e2e.yaml --project-name "$project" "$@"; }
 
 # redact removes the passwords of this run, and anything that looks like a session or Salt token.
@@ -43,7 +54,7 @@ finish() {
   trap - EXIT INT TERM
   if [[ "$started" == true ]]; then
     if [[ $status -ne 0 ]]; then
-      for service in db salt-master salt-api salt-minion agartha; do
+      for service in db salt-master salt-api salt-minion forgejo agartha; do
         echo "==> The last lines of $service"
         compose logs --tail 200 "$service" 2>&1 | redact || true
       done
@@ -134,7 +145,7 @@ compose exec -T db psql --quiet --username agartha --dbname agartha --set ON_ERR
 INSERT INTO auth_user (username, password, first_name, last_name, email, is_superuser, is_staff, is_active)
 VALUES ('$AGARTHA_E2E_USER', crypt('$AGARTHA_E2E_PASSWORD', gen_salt('bf', 8)), 'End-to-end', 'Test', '', true, false, true);
 END
-compose up --detach salt-master salt-api salt-minion agartha
+compose up --detach salt-master salt-api salt-minion forgejo agartha
 # The providers print ports in different ways.
 container_of() { podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
 AGARTHA_E2E_CONTAINER="$(container_of agartha)"
@@ -145,6 +156,12 @@ AGARTHA_E2E_SALT_MASTER_CONTAINER="$(container_of salt-master)"
 export AGARTHA_E2E_CONTAINER AGARTHA_E2E_DB_CONTAINER AGARTHA_E2E_SALT_API_CONTAINER AGARTHA_E2E_SALT_MASTER_CONTAINER AGARTHA_E2E_URL
 ready() { wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"; }
 ready
+
+AGARTHA_E2E_GIT_URL="https://$(podman port "$(container_of forgejo)" 3000)"
+export AGARTHA_E2E_GIT_URL
+wait_for 120 Forgejo curl --fail --silent --max-time 5 --cacert "$AGARTHA_E2E_GIT_CERTIFICATE" "$AGARTHA_E2E_GIT_URL/api/healthz"
+compose exec -T --user git forgejo forgejo admin user create --admin --username "$AGARTHA_E2E_USER" \
+  --password "$AGARTHA_E2E_PASSWORD" --email e2e@example.com --must-change-password=false > /dev/null
 
 echo "==> Save things with the last release"
 go test -tags=e2e ./e2e -run '^TestBeforeUpdate$' -count=1 -v -timeout 5m 2>&1 | redact

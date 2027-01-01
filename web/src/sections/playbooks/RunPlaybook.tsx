@@ -39,6 +39,7 @@ import { parsePillar } from '../run/command.ts';
 import CapableMinions from './CapableMinions.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
+import { environmentValid } from '../inventories/environments.ts';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
@@ -116,6 +117,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
   const [verbosity, setVerbosity] = useState(initial?.verbosity ?? 0);
   const [restartSilent, setRestartSilent] = useState(initial?.restart_silent ?? false);
   const [sshFallback, setSSHFallback] = useState(initial?.ssh_fallback ?? false);
+  const [environment, setEnvironment] = useState(initial?.environment ?? '');
   const [credentialIds, setCredentialIds] = useState<number[]>(initial?.credentials ?? []);
   const { data: credentialsEnabled = false } = useCredentialStatus();
   const { data: credentials = [] } = useCredentials(false, credentialsEnabled);
@@ -152,7 +154,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     tagsValid &&
     skipTagsValid &&
     (!central || forksValid) &&
-    (!onRunner || LIMIT.test(limit));
+    (!onRunner || (LIMIT.test(limit) && environmentValid(environment)));
   const job: PlaybookJob = {
     playbook_id: playbook.id,
     version: playbook.content_version,
@@ -170,6 +172,7 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
     verbosity: central ? verbosity : 0,
     restart_silent: !onRunner && restartSilent,
     ssh_fallback: onMaster && sshFallback,
+    environment: onRunner ? environment : '',
     credentials: credentialIds,
   };
   const start = () => {
@@ -258,6 +261,17 @@ const RunPlaybook: React.FC<RunPlaybookProps> = ({ playbook, disabled, saved }) 
           error={!LIMIT.test(limit)}
           helperText="Only these devices or groups, such as displays:!pi-lobby. Empty means all."
           onChange={(event) => setLimit(event.target.value.trim())}
+        />
+      )}
+      {onRunner && (
+        <TextField
+          label="Ansible environment"
+          value={environment}
+          error={!environmentValid(environment)}
+          placeholder="Default"
+          helperText="A version that the runner has in /opt/agartha/ansible, such as 2.16. Empty uses its default."
+          onChange={(event) => setEnvironment(event.target.value.trim())}
+          slotProps={{ inputLabel: { shrink: true } }}
         />
       )}
       {central && (

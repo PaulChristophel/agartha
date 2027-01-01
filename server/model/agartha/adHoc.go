@@ -12,8 +12,10 @@ type AdHocCommand struct {
 	// Become runs the module as root, as --become does.
 	Become bool `json:"become,omitempty"`
 	// Check only reports what the module would change.
-	Check       bool   `json:"check,omitempty"`
-	Forks       int    `json:"forks,omitempty" example:"20"`
-	Verbosity   int    `json:"verbosity,omitempty"`
+	Check     bool `json:"check,omitempty"`
+	Forks     int  `json:"forks,omitempty" example:"20"`
+	Verbosity int  `json:"verbosity,omitempty"`
+	// Environment names one of the Ansible versions of the runner, as for playbooks.
+	Environment string `json:"environment,omitempty" example:"2.16"`
 	Credentials []uint `json:"credentials"`
 }

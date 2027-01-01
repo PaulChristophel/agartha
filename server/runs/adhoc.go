@@ -36,6 +36,8 @@ func ValidateAdHoc(command model.AdHocCommand) string {
 		return fmt.Sprintf("The arguments must be text of at most %d bytes.", maxArgs)
 	case !limitPattern.MatchString(command.Limit) || len(command.Limit) > maxLimit:
 		return "The limit is no valid host pattern."
+	case !environmentName.MatchString(command.Environment):
+		return badEnvironment
 	case command.Forks < 0 || command.Forks > maxForks:
 		return fmt.Sprintf("The forks must be between 1 and %d, or 0 for the default.", maxForks)
 	case command.Verbosity < 0 || command.Verbosity > maxVerbosity:
@@ -89,5 +91,5 @@ func (s *Service) launchAdHoc(ctx context.Context, user model.AuthUser, adHoc Ad
 	}
 	input := programInput(playbooks.Detail{Content: content}, job, devices.Inventory(target.List))
 	input["host_keys"], input["test"] = devices.HostKeys(target.List), false
-	return s.startProgram(ctx, signedIn.salt, target.Runner, "ad hoc command", input, bundle)
+	return s.startProgram(ctx, signedIn.salt, target.Runner, "ad hoc command", command.Environment, input, bundle)
 }

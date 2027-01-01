@@ -61,6 +61,8 @@ type Run struct {
 	Hosts             []model.HostRecap `json:"hosts"`
 	Message           string            `json:"message"`
 	NotificationError string            `json:"notification_error"`
+	// ReportError tells why the commit of the webhook doesn't show the result on the Git server.
+	ReportError string `json:"report_error"`
 	// Steps are set for a rollout. They have a run once they started.
 	Steps []Step `json:"steps"`
 	// WaitingSince is set while a rollout needs an approval to go on.
@@ -958,7 +960,7 @@ func saltToken(c *gin.Context) (string, bool) {
 func ToRun(run model.JobRun) Run {
 	shown := Run{
 		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook.Short(),
-		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
+		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError, ReportError: run.ReportError,
 		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt, StartedBy: run.User.Username,
 	}
 	if shown.Minions == nil {

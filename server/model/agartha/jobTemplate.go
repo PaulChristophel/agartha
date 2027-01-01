@@ -65,6 +65,9 @@ type PlaybookJob struct {
 	RestartSilent bool `json:"restart_silent,omitempty"`
 	// SSHFallback lets a run from the master reach minions over SSH that don't answer.
 	SSHFallback bool `json:"ssh_fallback,omitempty"`
+	// Environment names one of the Ansible versions of the runner. Without it, the runner uses the
+	// Ansible on its path.
+	Environment string `json:"environment,omitempty" example:"2.16"`
 	// Credentials are the IDs of the credentials that Ansible gets.
 	Credentials []uint `json:"credentials"`
 	// Devices are what a run from a runner works on. Agartha fills them in when the job starts.
