@@ -107,10 +107,25 @@ func (s *Session) Start(ctx context.Context, command model.JobCommand) (Started,
 	return s.StartAs(ctx, command, "")
 }
 
-// Refused tells whether an error means that Salt answered and didn't start the command.
-func Refused(err error) bool {
-	_, refused := errors.AsType[RefusedError](err)
-	return refused || errors.Is(err, ErrDenied)
+// statusError is an answer of salt-api, or of a proxy before it, that has no result.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("salt-api answered with status %d", int(e)) }
+
+// NotStarted tells whether an error means that Salt certainly didn't start the command: it refused the
+// command, or never got it. After other errors, such as a lost connection, it may have.
+func NotStarted(err error) bool {
+	if _, refused := errors.AsType[RefusedError](err); refused || errors.Is(err, ErrDenied) {
+		return true
+	}
+	if status, ok := errors.AsType[statusError](err); ok {
+		return status < http.StatusInternalServerError
+	}
+	if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted {
+		return true
+	}
+	failure, ok := errors.AsType[*net.OpError](err)
+	return ok && failure.Op == "dial"
 }
 
 // StartAs is Start with an ID for the job, which Salt only takes for commands on minions. Without an
@@ -169,9 +184,9 @@ func (c *Client) post(ctx context.Context, path, token string, body, result any)
 		if reason := Refusal(response.Body); reason != "" {
 			return RefusedError(reason)
 		}
-		return fmt.Errorf("salt-api answered with status %d", response.StatusCode)
+		return statusError(response.StatusCode)
 	case response.StatusCode != http.StatusOK:
-		return fmt.Errorf("salt-api answered with status %d", response.StatusCode)
+		return statusError(response.StatusCode)
 	case result == nil:
 		return nil
 	}

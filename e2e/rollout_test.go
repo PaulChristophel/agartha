@@ -73,9 +73,16 @@ func (c *client) untilEnd(t *testing.T, id uint) rollout {
 	return found
 }
 
+// podman starts or stops Agartha.
 func podman(t *testing.T, command string) {
 	t.Helper()
-	output, err := exec.CommandContext(t.Context(), "podman", command, setting(t, "AGARTHA_E2E_CONTAINER")).CombinedOutput()
+	podmanOn(t, "AGARTHA_E2E_CONTAINER", command)
+}
+
+// podmanOn does so with the container that a setting names, or runs a command in it.
+func podmanOn(t *testing.T, container, command string, args ...string) {
+	t.Helper()
+	output, err := exec.CommandContext(t.Context(), "podman", append([]string{command, setting(t, container)}, args...)...).CombinedOutput()
 	require.NoErrorf(t, err, "podman %s: %s", command, output)
 }
 
