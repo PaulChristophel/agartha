@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -34,6 +35,8 @@ type client struct {
 	address string
 	http    *http.Client
 	secret  string
+	// header is sent with each request.
+	header http.Header
 }
 
 // call sends a request as the web pages do, with the session cookie, and returns the status, or 0
@@ -50,6 +53,7 @@ func (c *client) call(t *testing.T, method, path string, input, output any) (int
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
+	maps.Copy(request.Header, c.header)
 	response, err := c.http.Do(request)
 	if err != nil {
 		t.Logf("%s %s: %v", method, path, err)
@@ -177,6 +181,7 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"run a playbook with a credential", runPlaybook},
 		{"start a scheduled job", runSchedule},
 		{"use what an earlier release saved", afterUpdate},
+		{"hold back changes during a freeze", freezeChanges},
 		{"go on with a rollout after a restart", restartRollout},
 		{"keep track of a job that Salt just got", restartWhileStarting},
 		{"keep track of a job when salt-api stops before it answers", loseAnswer},
