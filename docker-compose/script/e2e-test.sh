@@ -2,7 +2,7 @@
 # Test Agartha with a real Salt master, salt-api, a minion with Ansible and PostgreSQL.
 #
 # Everything runs in containers with a project name, network, volume and passwords of its own, which
-# are removed at the end. Needs Podman with a compose provider, Go, curl and OpenSSL.
+# are removed at the end. Needs Podman with a compose provider, Go, Node.js, pnpm, curl and OpenSSL.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -71,18 +71,38 @@ wait_for() {
 
 toolchain() { sed -nE "s/^ARG $1_VERSION=(.+)$/\1/p" glibc.podmanfile; }
 
+# overlay lists the web pages of this run for Go, and other files given as pairs of paths.
+overlay() {
+  local file separator=""
+  printf '{"Replace": {'
+  while IFS= read -r -d '' file; do
+    printf '%s"%s": "%s"' "$separator" "$PWD/web/dist/${file#"$work/dist/"}" "$file"
+    separator=", "
+  done < <(find "$work/dist" -type f -print0)
+  while (($# > 1)); do
+    printf '%s"%s": "%s"' "$separator" "$1" "$2"
+    separator=", "
+    shift 2
+  done
+  printf '}}'
+}
+
+echo "==> Build the web pages"
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web exec vite build --outDir "$work/dist" --logLevel warn
+# Does nothing if the browser is there already.
+pnpm --dir web exec playwright install --only-shell chromium
+
 echo "==> Build Agartha"
-# The test only uses the API. The overlay stands in for the web pages and holds the generated API
-# docs, so that this changes nothing in the working tree.
+# The overlay holds the web pages and the generated API docs, so that this changes nothing in the
+# working tree.
 mkdir -p "$work/docs/v1"
-echo "The end-to-end test has no web pages." > "$work/index.html"
-printf '{"Replace": {"%s": "%s"}}' "$PWD/web/dist/index.html" "$work/index.html" > "$work/pages.json"
+overlay > "$work/pages.json"
 GOFLAGS="-overlay=$work/pages.json" go run "github.com/swaggo/swag/cmd/swag@v$(toolchain SWAG)" init --quiet \
   -p snakecase --pd --pdl 3 \
   --exclude bin,web,.pnpm-store,node_modules,.github,docker-compose,.git,.vscode,.cache,.claude,extras,tmp \
   --output "$work/docs/v1"
-printf '{"Replace": {"%s": "%s", "%s": "%s"}}' "$PWD/web/dist/index.html" "$work/index.html" \
-  "$PWD/server/docs/v1/docs.go" "$work/docs/v1/docs.go" > "$work/overlay.json"
+overlay "$PWD/server/docs/v1/docs.go" "$work/docs/v1/docs.go" > "$work/overlay.json"
 # With a release version, Agartha doesn't log the bodies of requests.
 CGO_ENABLED=0 GOOS=linux GOARCH="$(podman info --format '{{.Host.Arch}}')" go build -overlay "$work/overlay.json" \
   -ldflags "-X github.com/PaulChristophel/agartha/server/routes.Version=v0.0.0" -o "$E2E_BINARY" .
@@ -100,7 +120,7 @@ compose run --rm -T agartha agartha migrate
 # Without LDAP, the agartha eauth module only lets superusers in.
 compose exec -T db psql --quiet --username agartha --dbname agartha --set ON_ERROR_STOP=1 <<END
 INSERT INTO auth_user (username, password, first_name, last_name, email, is_superuser, is_staff, is_active)
-VALUES ('$AGARTHA_E2E_USER', crypt('$AGARTHA_E2E_PASSWORD', gen_salt('bf', 8)), '', '', '', true, false, true);
+VALUES ('$AGARTHA_E2E_USER', crypt('$AGARTHA_E2E_PASSWORD', gen_salt('bf', 8)), 'End-to-end', 'Test', '', true, false, true);
 END
 compose up --detach salt-master salt-api salt-minion agartha
 # The providers print ports in different ways.
@@ -109,5 +129,9 @@ AGARTHA_E2E_URL="http://$(podman port "$container" 8080)"
 export AGARTHA_E2E_URL
 wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"
 
-echo "==> Test"
+echo "==> Test the API"
 go test -tags=e2e ./e2e -count=1 -v -timeout 15m 2>&1 | redact
+
+# After the API, whose test waits until the minion answers.
+echo "==> Test the web pages in a browser"
+pnpm --dir web test:e2e 2>&1 | redact
