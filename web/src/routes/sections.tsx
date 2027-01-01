@@ -3,6 +3,10 @@ import { Outlet, Navigate, useRoutes } from 'react-router-dom';
 
 import DashboardLayout from 'src/layouts/dashboard';
 
+import ErrorBoundary from 'src/components/ErrorBoundary.tsx';
+
+import { usePathname } from './hooks';
+
 export const IndexPage = lazy(() => import('src/pages/app'));
 export const MinionsPage = lazy(() => import('src/pages/minions'));
 export const MinionDetailsPage = lazy(() => import('src/pages/minionDetails'));
@@ -39,13 +43,17 @@ export const Page404 = lazy(() => import('src/pages/page-not-found'));
 // ----------------------------------------------------------------------
 
 export default function Router() {
+  const pathname = usePathname();
   const routes = useRoutes([
     {
       element: (
         <DashboardLayout>
-          <Suspense>
-            <Outlet />
-          </Suspense>
+          {/* The menu stays, so that people can go on with another page. */}
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </DashboardLayout>
       ),
       children: [
@@ -96,5 +104,6 @@ export default function Router() {
     },
   ]);
 
-  return routes;
+  // For the pages without a menu, and the menu itself.
+  return <ErrorBoundary resetKey={pathname}>{routes}</ErrorBoundary>;
 }
