@@ -28,6 +28,7 @@ import {
   useApiTokens,
   type ApiToken,
   TOKEN_ACTIONS,
+  useServiceJobs,
   type TokenAction,
 } from 'src/hooks/tokens/useApiTokens.ts';
 
@@ -83,9 +84,11 @@ const USES: [Use, string][] = [
 /** What a new token lets anyone do who has it. */
 const powerOf = ({ access, pillar, saved_job_ids: jobs, owner }: ApiToken) => {
   if (access === 'actions') return `do the chosen actions as ${owner}`;
+  if (access === 'run' && jobs.length > 0)
+    return `run the chosen saved jobs with the Salt permissions of ${owner}`;
   return access === 'read'
     ? `read what you can, such as grains, ${pillar ? 'pillar and ' : ''}returns and jobs`
-    : `run ${jobs.length > 0 ? 'the chosen' : 'your'} saved jobs with your Salt permissions`;
+    : 'run your saved jobs with your Salt permissions';
 };
 
 /** An example of each action. */
@@ -193,10 +196,14 @@ const ApiTokens: React.FC = () => {
   const [actions, setActions] = useState<TokenAction[]>([]);
   // 0 is the user's own account.
   const [owner, setOwner] = useState(0);
-  const { data: users = [] } = useAdminUsers(superuser && use === 'actions');
+  const forOthers = superuser && (use === 'actions' || use === 'jobs');
+  const { data: users = [] } = useAdminUsers(forOthers);
   const services = users.filter((user) => user.two_factor_exempt && user.is_active);
   const { data: savedJobs = [] } = useSavedJobs();
-  const jobName = (id: number) => savedJobs.find((job) => job.id === id)?.name ?? `Job ${id}`;
+  const serviceJobs = useServiceJobs(forOthers && use === 'jobs' ? owner : 0);
+  const offeredJobs = owner === 0 ? savedJobs : (serviceJobs.data ?? []);
+  const jobName = (id: number) =>
+    [...offeredJobs, ...savedJobs].find((job) => job.id === id)?.name ?? `Job ${id}`;
   const describeUse = (token: ApiToken) => {
     if (token.access === 'actions')
       return token.actions.map((action) => TOKEN_ACTIONS[action].label).join('; ');
@@ -219,7 +226,8 @@ const ApiTokens: React.FC = () => {
           access: use === 'jobs' ? 'run' : use,
           saved_job_ids: use === 'jobs' ? jobs : [],
           pillar: use === 'read' && pillar,
-          ...(use === 'actions' && { actions, user_id: owner }),
+          ...(use === 'actions' && { actions }),
+          ...(forOthers && { user_id: owner }),
         })
       ).data,
     onSuccess: (token) => {
@@ -307,13 +315,33 @@ const ApiTokens: React.FC = () => {
             </MenuItem>
           ))}
         </TextField>
+        {forOthers && services.length > 0 && (
+          <TextField
+            select
+            size="small"
+            label="For"
+            value={owner}
+            onChange={(event) => {
+              setOwner(Number(event.target.value));
+              // Another account can use other jobs.
+              setJobs([]);
+            }}
+          >
+            <MenuItem value={0}>Myself</MenuItem>
+            {services.map((user) => (
+              <MenuItem key={user.id} value={user.id}>
+                {user.username}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
         {use === 'jobs' && (
           <Autocomplete
             multiple
             size="small"
             sx={{ minWidth: 260 }}
             value={jobs}
-            options={savedJobs.map((job) => job.id)}
+            options={offeredJobs.map((job) => job.id)}
             getOptionLabel={jobName}
             onChange={(_, value) => setJobs(value)}
             renderOption={({ key: _, ...props }, id) => (
@@ -321,7 +349,15 @@ const ApiTokens: React.FC = () => {
                 {jobName(id)}
               </li>
             )}
-            renderInput={(input) => <TextField {...input} label="Saved jobs" />}
+            noOptionsText={owner === 0 ? 'No saved jobs' : 'This account can’t use any saved jobs'}
+            renderInput={(input) => (
+              <TextField
+                {...input}
+                label="Saved jobs"
+                error={serviceJobs.isError}
+                helperText={serviceJobs.isError ? errorMessage(serviceJobs.error) : undefined}
+              />
+            )}
           />
         )}
         {use === 'read' && (
@@ -331,22 +367,6 @@ const ApiTokens: React.FC = () => {
             }
             label="Include pillar, which often holds secrets"
           />
-        )}
-        {use === 'actions' && superuser && services.length > 0 && (
-          <TextField
-            select
-            size="small"
-            label="For"
-            value={owner}
-            onChange={(event) => setOwner(Number(event.target.value))}
-          >
-            <MenuItem value={0}>Myself</MenuItem>
-            {services.map((user) => (
-              <MenuItem key={user.id} value={user.id}>
-                {user.username}
-              </MenuItem>
-            ))}
-          </TextField>
         )}
         {use === 'actions' && (
           <Stack sx={{ width: 1 }}>

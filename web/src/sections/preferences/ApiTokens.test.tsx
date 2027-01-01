@@ -17,17 +17,19 @@ const show = (limits: { max_days: number; default_days: number }) => {
     Promise.resolve({
       data: url.endsWith('/limits')
         ? limits
-        : url.endsWith('/saved_jobs')
-          ? [
-              { id: 3, name: 'Deploy' },
-              { id: 5, name: 'Patch' },
-            ]
-          : url.endsWith('/admin/users')
+        : url.endsWith('/tokens/jobs')
+          ? [{ id: 9, name: 'Cloud job' }]
+          : url.endsWith('/saved_jobs')
             ? [
-                { id: 7, username: 'ann', is_active: true, two_factor_exempt: false },
-                { id: 8, username: 'cloud', is_active: true, two_factor_exempt: true },
+                { id: 3, name: 'Deploy' },
+                { id: 5, name: 'Patch' },
               ]
-            : [],
+            : url.endsWith('/admin/users')
+              ? [
+                  { id: 7, username: 'ann', is_active: true, two_factor_exempt: false },
+                  { id: 8, username: 'cloud', is_active: true, two_factor_exempt: true },
+                ]
+              : [],
     })
   );
   mocks.post.mockResolvedValue({
@@ -151,5 +153,50 @@ it('creates a token for chosen actions of a service account', async () => {
   });
   expect(await screen.findByText(/do the chosen actions as cloud/)).toBeInTheDocument();
   expect(screen.getByText(/salt_keys\/minion_keys\/delete/)).toBeInTheDocument();
+  me.is_superuser = false;
+});
+
+it('creates a token for chosen jobs of a service account', async () => {
+  me.is_superuser = true;
+  show({ max_days: 60, default_days: 30 });
+  mocks.post.mockResolvedValue({
+    data: {
+      id: 1,
+      name: 'CI',
+      token: 'agt_secret',
+      owner: 'cloud',
+      access: 'run',
+      actions: [],
+      saved_job_ids: [9],
+    },
+  });
+  await waitFor(() => expect(lifetime()).toHaveTextContent('30 days'));
+  await userEvent.type(screen.getByLabelText('Name'), 'CI');
+  await userEvent.click(screen.getByRole('combobox', { name: 'Can' }));
+  await userEvent.click(screen.getByRole('option', { name: 'Run and follow chosen jobs' }));
+  // Jobs that were chosen for oneself don't stay when the account changes.
+  await userEvent.click(screen.getByRole('combobox', { name: 'Saved jobs' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Patch' }));
+  await userEvent.click(await screen.findByRole('combobox', { name: 'For' }));
+  await userEvent.click(screen.getByRole('option', { name: 'cloud' }));
+  const create = screen.getByRole('button', { name: 'Create token' });
+  expect(create).toBeDisabled();
+  await userEvent.click(screen.getByRole('combobox', { name: 'Saved jobs' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Cloud job' }));
+  expect(screen.queryByRole('option', { name: 'Patch' })).not.toBeInTheDocument();
+  await userEvent.click(create);
+  expect(mocks.get).toHaveBeenCalledWith(
+    '/api/v1/tokens/jobs',
+    expect.objectContaining({ params: { user_id: 8 } })
+  );
+  expect(mocks.post).toHaveBeenLastCalledWith('/api/v1/tokens', {
+    name: 'CI',
+    days: 30,
+    access: 'run',
+    saved_job_ids: [9],
+    pillar: false,
+    user_id: 8,
+  });
+  expect(await screen.findByText(/with the Salt permissions of cloud/)).toBeInTheDocument();
   me.is_superuser = false;
 });
