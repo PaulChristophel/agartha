@@ -264,6 +264,11 @@ func (s Scope) Jobs(returnsTable string, jsonb bool) func(*gorm.DB) *gorm.DB {
 	}
 }
 
+// SeesMinion reports whether the user can read a minion.
+func (s Scope) SeesMinion(id string) bool {
+	return s.AllMinions || s.minions.match(id)
+}
+
 // SeesJobsOf reports whether the user can read the job results of a minion.
 func (s Scope) SeesJobsOf(id string) bool {
 	return s.AllJobs || s.minions.match(id)

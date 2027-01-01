@@ -38,4 +38,5 @@ RUN ldconfig
 RUN mkdir -p /usr/share/ansible && ln -s /opt/ansible/collections /usr/share/ansible/collections
 ENV PATH=/opt/salt/bin:/opt/ansible/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONUNBUFFERED=1
 COPY master minion /etc/salt/
+COPY roots /srv/roots/
 COPY --from=extras . /srv/extras/

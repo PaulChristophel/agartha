@@ -99,7 +99,9 @@ func TestHidesReturn(t *testing.T) {
 		"test.ping":                    {false, false},
 		"state.apply":                  {false, false},
 		"saltutil.refresh_pillar":      {false, false},
-		"wheel.pillar_roots.read":      {false, false},
+		"wheel.pillar_roots.read":      {true, true},
+		"wheel.file_roots.read":        {false, false},
+		"wheel.key.list_all":           {false, false},
 		"runner.pillar.show_pillar":    {true, true},
 		"runner.cache.pillar":          {true, true},
 		"runner.cache.grains":          {false, false},
@@ -117,6 +119,7 @@ func TestHidePillar(t *testing.T) {
 		`{"fun":"pillar.items","id":"web1","return":{"a":"secret"}}`:                                             false,
 		`{"fun":"test.ping","id":"db1","return":"secret"}`:                                                       false,
 		`{"id":"m_master","return":{"fun":"runner.cache.pillar","return":"secret"}}`:                             true,
+		`{"id":"m_master","return":{"fun":"wheel.pillar_roots.read","return":"secret"}}`:                         true,
 		`{"fun":"runner.cache.pillar","id":"m_master","return":{"fun":"runner.cache.pillar","return":"secret"}}`: true,
 		`{"fun":"runner.cache.pillar","id":"m_master","return":"secret"}`:                                        true,
 		// The pillar itself can look like the return of a runner.

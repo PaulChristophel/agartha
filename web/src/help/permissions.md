@@ -39,7 +39,11 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 | Use a project with a `requirements.yml` | Also `cmd.run_all` |
 | Run a playbook from a runner | `test.ping` and `cmd.run_all` on the runner |
 | Use credentials in a playbook | Also `state.single`, `saltutil.refresh_pillar` and `file.remove` |
+<<<<<<< HEAD
 | Restart minions that don't answer a playbook | Also `test.ping` and `service.restart` on those minions |
+=======
+| See the files of the Salt master | `file_roots.list_roots` and `file_roots.read` as wheel functions, or the same of `pillar_roots` |
+>>>>>>> 622610a (feat: show and write Salt states and pillar)
 | Delete minions | `key.delete` as a wheel function and the runner `cache.flush` |
 | Run a playbook from the Salt master | The right to run any command, on the master and on all minions |
 

@@ -4,6 +4,7 @@ import scheduling from 'src/help/scheduling.md?raw';
 import credentials from 'src/help/credentials.md?raw';
 import permissions from 'src/help/permissions.md?raw';
 import gettingStarted from 'src/help/getting-started.md?raw';
+import statesAndPillar from 'src/help/states-and-pillar.md?raw';
 
 export interface Guide {
   /** Its address below /help. */
@@ -25,6 +26,12 @@ export const guides: Guide[] = [
     title: 'Scheduling',
     about: 'Playbooks, Salt and salt-run at set times',
     text: scheduling,
+  },
+  {
+    id: 'states-and-pillar',
+    title: 'States and pillar',
+    about: 'See what Salt has, and write your own',
+    text: statesAndPillar,
   },
   {
     id: 'from-tower',

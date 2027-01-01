@@ -42,9 +42,12 @@ test('pages about a single item open without an error', async ({ page }) => {
     ['/returns', '/return/'],
     ['/events', '/event/'],
     ['/playbooks', '/playbook/'],
+    ['/states', '/states?saltenv=base&file='],
+    ['/states?tab=agartha', '/states/'],
+    ['/pillar?tab=agartha', '/pillar/'],
   ]) {
     await visit(page, list);
-    const link = page.getByRole('main').locator(`a[href^="${item}"]`).first();
+    const link = page.getByRole('main').locator(`a[href^="${item}"]:not([href$="/new"])`).first();
     await visit(page, (await link.getAttribute('href'))!);
   }
 });

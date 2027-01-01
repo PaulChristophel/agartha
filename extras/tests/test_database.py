@@ -6,11 +6,16 @@ database named agartha_migration_test. The tables are in a schema of their own.
 
 import base64
 import contextlib
+import hashlib
+import io
 import json
 import os
+import pathlib
+import tempfile
 import types
 import unittest
 import uuid
+import zipfile
 from unittest import mock
 
 import support
@@ -32,7 +37,20 @@ CREATE TABLE salt_returns (
 CREATE TABLE salt_events (tag varchar(255), data {json}, master_id varchar(255));
 CREATE TABLE credential_deliveries (id text, minions jsonb, payload jsonb, expires_at timestamptz);
 CREATE TABLE inventories (id bigint, name text, salt_ssh boolean, devices jsonb);
+CREATE TABLE salt_trees (
+    id bigint, kind text, name text, served boolean, minions jsonb, version bigint, checksum text
+);
+CREATE TABLE salt_tree_versions (tree_id bigint, version bigint, archive bytea);
 """
+
+
+def archive(files):
+    """Packs files like Agartha does."""
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, content in files.items():
+            target.writestr(zipfile.ZipInfo(name), content)
+    return data.getvalue()
 
 
 @unittest.skipUnless(URL, "needs AGARTHA_TEST_DATABASE_URL")
@@ -165,6 +183,143 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual({}, pillar.ext_pillar("web1", {}))
             pillar.log.error.assert_not_called()
 
+    def save_tree(self, number, kind, name, files, served=True, minions=(), version=1):
+        """Saves states or pillar, or a new version."""
+        data = archive(files)
+        self.admin.execute("DELETE FROM salt_trees WHERE id = %s", (number,))
+        self.admin.execute(
+            "INSERT INTO salt_trees VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (number, kind, name, served, json.dumps(minions), version, hashlib.sha256(data).hexdigest()),
+        )
+        self.admin.execute(
+            "INSERT INTO salt_tree_versions VALUES (%s, %s, %s)", (number, version, data)
+        )
+
+    def test_written_pillar(self):
+        for pillar in self.modules("pillar/agartha.py", "agartha.db"):
+            cache = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+            pillar.__opts__["cachedir"] = str(cache)
+            self.save_tree(1, "pillar", "web", {"init.sls": '{"port": 80}'}, minions=["web*", "proxy"])
+            self.save_tree(2, "pillar", "hidden", {"init.sls": '{"a": 1}'}, served=False, minions=["*"])
+            self.save_tree(3, "states", "states", {"init.sls": '{"a": 1}'}, minions=["*"])
+            self.save_tree(4, "pillar", "db", {"init.sls": '{"a": 1}'}, minions=["db1"])
+            self.assertEqual({}, pillar.ext_pillar("web1", {}))
+            self.assertEqual({"agartha_pillar": {"web": {"port": 80}}}, pillar.ext_pillar("web1", {}, written_pillar=True))
+            self.assertEqual({}, pillar.ext_pillar("WEB1", {}, written_pillar=True))
+            pillar.log.error.assert_not_called()
+
+            # What one user gets wrong doesn't affect others.
+            for number, content in ((5, "{{ no yaml"), (6, "[1]")):
+                self.save_tree(number, "pillar", f"bad{number}", {"init.sls": content}, minions=["*"])
+            self.assertEqual({"agartha_pillar": {"web": {"port": 80}}}, pillar.ext_pillar("web1", {}, written_pillar=True))
+            self.assertEqual(2, pillar.log.error.call_count)
+
+            self.save_tree(1, "pillar", "web", {"init.sls": '{"port": 81}'}, minions=["web1"], version=2)
+            self.assertEqual(81, pillar.ext_pillar("web1", {}, written_pillar=True)["agartha_pillar"]["web"]["port"])
+            self.assertNotIn("web", pillar.ext_pillar("web2", {}, written_pillar=True).get("agartha_pillar", {}))
+
+            # What the master has doesn't come from the database again.
+            kept = [path.name for path in cache.glob("agartha_pillar/*.sls")]
+            self.assertEqual(3, len(kept))
+            self.admin.execute("DELETE FROM salt_tree_versions")
+            self.assertEqual({"web": {"port": 81}}, pillar.ext_pillar("web1", {}, written_pillar=True)["agartha_pillar"])
+            # Without the database, minions keep their pillar.
+            self.admin.execute("ALTER TABLE salt_trees RENAME TO gone")
+            self.assertEqual({"web": {"port": 81}}, pillar.ext_pillar("web1", {}, written_pillar=True)["agartha_pillar"])
+            self.admin.execute("ALTER TABLE gone RENAME TO salt_trees")
+            self.admin.execute("UPDATE salt_trees SET served = false")
+            self.assertEqual({}, pillar.ext_pillar("web1", {}, written_pillar=True))
+            self.assertEqual([], list(cache.glob("agartha_pillar/*.sls")))
+
+            # Something else than what Agartha stored, and a cache that can't be written.
+            self.save_tree(7, "pillar", "web", {"init.sls": '{"port": 82}'}, minions=["web1"])
+            pillar.__opts__["cachedir"] = "/dev/null"
+            self.assertEqual({"web": {"port": 82}}, pillar.ext_pillar("web1", {}, written_pillar=True)["agartha_pillar"])
+            self.admin.execute("UPDATE salt_trees SET checksum = 'wrong'")
+            self.assertEqual({}, pillar.ext_pillar("web1", {}, written_pillar=True))
+
+    def test_fileserver(self):
+        binary = bytes(range(256)) * 10
+        for server in self.modules("fileserver/agartha.py", "agartha.db"):
+            cache = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+            server.__opts__ |= {
+                "cachedir": str(cache),
+                "hash_type": "sha256",
+                "file_buffer_size": 1000,
+                "agartha.states_interval": 0,
+            }
+            files = {"init.sls": "old", "files/logo.png": binary, "x.swp": "ignored", "../../out": "no"}
+            self.save_tree(1, "states", "web", files)
+            self.save_tree(2, "states", "hidden", {"init.sls": "a"}, served=False)
+            self.save_tree(3, "pillar", "secret", {"init.sls": "a"}, minions=["*"])
+            base = {"saltenv": "base"}
+
+            self.assertEqual(["base"], server.envs())
+            listed = ["agartha_states/web/files/logo.png", "agartha_states/web/init.sls"]
+            self.assertEqual(listed, server.file_list(base))
+            folders = ["agartha_states", "agartha_states/web", "agartha_states/web/files"]
+            self.assertEqual(folders, server.dir_list(base))
+            self.assertEqual([], server.file_list({"saltenv": "dev"}))
+            self.assertEqual([], [path for path in cache.rglob("out")])
+
+            found = server.find_file(listed[0])
+            self.assertEqual(listed[0], found["rel"])
+            content, load = b"", {"path": listed[0], "loc": 0, **base}
+            while data := server.serve_file({**load, "loc": len(content)}, found)["data"]:
+                content += data
+            self.assertEqual(binary, content)
+            self.assertEqual(64, len(server.file_hash(load, found)["hsum"]))
+
+            for path, saltenv in (
+                (listed[0], "dev"),
+                ("agartha_states/web", "base"),
+                ("agartha_states/web/files", "base"),
+                ("agartha_states/web/none.sls", "base"),
+                ("agartha_states/web/x.swp", "base"),
+                ("agartha_states/web/../../index.json", "base"),
+                ("agartha_states/../index.json", "base"),
+                ("agartha_states/hidden/init.sls", "base"),
+                ("agartha_states/secret/init.sls", "base"),
+                ("web/init.sls", "base"),
+                ("top.sls", "base"),
+            ):
+                with self.subTest(path=path, saltenv=saltenv):
+                    missing = server.find_file(path, saltenv)
+                    self.assertEqual("", missing["path"])
+                    self.assertEqual("", server.serve_file({"path": path, "loc": 0, **base}, missing)["data"])
+                    self.assertEqual("", server.file_hash({"path": path, **base}, missing))
+
+            # A minion that downloads the old version can finish.
+            old = server.find_file(listed[1])["path"]
+            self.save_tree(1, "states", "web", {"init.sls": "new"}, version=2)
+            new = server.find_file(listed[1])["path"]
+            self.assertEqual(("old", "new"), (pathlib.Path(old).read_text(), pathlib.Path(new).read_text()))
+            self.assertEqual(listed[1:], server.file_list(base))
+            # One that comes back isn't old any more, and isn't downloaded again.
+            mark = pathlib.Path(f"{pathlib.Path(old).parent}.old")
+            self.assertTrue(mark.exists())
+            self.admin.execute("DELETE FROM salt_tree_versions")
+            self.save_tree(1, "states", "web", files, version=3)
+            self.admin.execute("DELETE FROM salt_tree_versions")
+            self.assertEqual(old, server.find_file(listed[1])["path"])
+            self.assertFalse(mark.exists())
+            self.save_tree(1, "states", "web", {"init.sls": "new"}, version=4)
+            server.update()
+            os.utime(mark, (1, 1))
+            server.update()
+            self.assertEqual((False, False, True), tuple(pathlib.Path(path).exists() for path in (old, mark, new)))
+            server.log.error.assert_not_called()
+
+            # Without the database, the master goes on with what it has.
+            self.admin.execute("ALTER TABLE salt_trees RENAME TO gone")
+            self.assertEqual(new, server.find_file(listed[1])["path"])
+            self.assertIn("can't get the states", server.log.error.call_args.args[0])
+            self.admin.execute("ALTER TABLE gone RENAME TO salt_trees")
+
+            self.admin.execute("UPDATE salt_trees SET served = false")
+            self.assertEqual("", server.find_file(listed[1])["path"])
+            self.assertEqual([], server.dir_list(base))
+
     def test_roster(self):
         devices = json.dumps({"devices": [{"name": "pi1", "address": "192.0.2.1", "port": 2222}]})
         for roster in self.modules("roster/agartha.py", "agartha.db"):
@@ -216,6 +371,7 @@ class PoolTest(unittest.TestCase):
             ("returners/pgupsert.py", "returner.pgupsert.host"),
             ("pillar/agartha.py", "agartha.db.host"),
             ("roster/agartha.py", "agartha.db.host"),
+            ("fileserver/agartha.py", "agartha.db.host"),
         ):
             for pool, opts, expected in (
                 (mock.MagicMock(), shared, True),
@@ -230,7 +386,7 @@ class PoolTest(unittest.TestCase):
                     self.assertIs(expected, module._uses_pool(*arguments))
 
     def test_needs_a_driver(self):
-        for path in ("cache/pgjsonb.py", "returners/pgupsert.py", "pillar/agartha.py", "roster/agartha.py", "auth/agartha.py"):
+        for path in ("cache/pgjsonb.py", "returners/pgupsert.py", "pillar/agartha.py", "roster/agartha.py", "auth/agartha.py", "fileserver/agartha.py"):
             with self.subTest(path=path):
                 self.assertFalse(support.load(path).__virtual__()[0])
 

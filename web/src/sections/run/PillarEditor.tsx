@@ -21,7 +21,8 @@ export default function PillarEditor({
   plain = false,
 }: PillarEditorProps) {
   const { mode } = useTheme().palette;
-  const language = value.trim().startsWith('{') || value.trim().startsWith('[') ? json() : yaml();
+  // YAML can start with a template.
+  const language = /^\s*(\{(?![{%#])|\[)/.test(value) ? json() : yaml();
 
   return (
     <CodeMirror

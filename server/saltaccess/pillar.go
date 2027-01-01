@@ -22,10 +22,11 @@ var pillarFunctions = []string{"pillar.items", "pillar.data", "pillar.item", "pi
 
 // These find the functions whose returns hold pillar, in the name of one function as well as in a
 // list such as {test.ping,pillar.items}. Go and PostgreSQL read them the same way. Runners show the
-// pillar of any minion, whereas their returns belong to the master.
+// pillar of any minion, and the wheel function shows the files that it comes from, whereas their
+// returns belong to the master.
 const (
 	ranOnMinion = `(^|[^A-Za-z0-9_.])pillar[.]`
-	ranOnMaster = `(^|[^A-Za-z0-9_.])runner[.](pillar[.]|cache[.]pillar)`
+	ranOnMaster = `(^|[^A-Za-z0-9_.])(runner[.](pillar[.]|cache[.]pillar)|wheel[.]pillar_roots[.]read)`
 )
 
 var (
