@@ -22,6 +22,9 @@ changelog. Releases before 0.25.0 are not listed; see the Git history for those.
   through the API without keyword arguments. [#273](https://github.com/PaulChristophel/agartha/pull/273)
 - When a page crashes, it shows the error and a reload button instead of leaving all of Agartha blank.
   After an update, a tab opened on the old version says that Agartha may have been updated. [#276](https://github.com/PaulChristophel/agartha/pull/276)
+- When Agartha dies while it gives a job to Salt, it finds the job again after a restart and follows it,
+  instead of marking the run as failed although the job ran. This doesn't work for jobs on the Salt
+  master, batches and salt-ssh, whose message now says that they may have run. [#282](https://github.com/PaulChristophel/agartha/pull/282)
 
 ### Added
 
