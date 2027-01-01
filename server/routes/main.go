@@ -69,6 +69,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
 	"github.com/PaulChristophel/agartha/server/forward"
+	"github.com/PaulChristophel/agartha/server/gitreport"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/metrics"
@@ -416,6 +417,7 @@ func addServerRoutes(router *gin.Engine) {
 	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
 	live.AddRoutes(saltOperational.Group("", saltaccess.RequireFull, saltaccess.RequireAllPillar), db.DB, saltDBTables.SaltEvents, runService.Stopping(), logger.GetLogger())
 	alerts.AddRoutes(saltOperational, db.DB, upkeepService)
+	runService.Reporter = gitreport.New(db.DB, credentialBox, gitsource.NewHosts(playbookOptions.ImportHosts))
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)

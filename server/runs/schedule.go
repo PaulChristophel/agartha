@@ -215,6 +215,7 @@ func triggered(run model.JobRun) string {
 func (s *Service) Trigger(ctx context.Context, schedule model.JobSchedule, trigger map[string]string) (model.JobRun, error) {
 	run := newRun(schedule, schedule.Job.Name)
 	run.Trigger = trigger
+	s.wantReport(&run, schedule)
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := hold(tx, schedule.ID); err != nil {
 			return err

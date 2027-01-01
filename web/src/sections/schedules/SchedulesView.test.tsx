@@ -32,6 +32,11 @@ const answers: Record<string, unknown> = {
     { id: 6, name: 'Foreign', owner: 'someone' },
   ],
   '/api/v1/notifications/channels': [{ name: 'Ops', type: 'teams' }],
+  '/api/v1/credentials/status': { enabled: true },
+  '/api/v1/credentials': [
+    { id: 7, name: 'Statuses', kind: 'git_token' },
+    { id: 8, name: 'Key', kind: 'ssh_key' },
+  ],
   '/api/v1/runs': [
     {
       id: 9,
@@ -40,6 +45,7 @@ const answers: Record<string, unknown> = {
       message: 'Agartha wasn’t running at the time.',
       problems: [{ minion: 'web1', message: 'Down.' }],
       notification_error: 'Ops: status 404',
+      report_error: 'The token has expired.',
       created_at: '2026-01-01T03:00:00Z',
     },
   ],
@@ -93,6 +99,7 @@ describe('SchedulesView', () => {
       ...{ job_id, cron, run_at, time_zone, time_limit, notify, channels },
       enabled: false,
       webhook: null,
+      report: null,
       new_secret: false,
       answers: {},
     });
@@ -112,6 +119,7 @@ describe('SchedulesView', () => {
     expect(await screen.findByText(/wasn’t running at the time/)).toBeInTheDocument();
     expect(screen.getByText(/web1: Down\./)).toBeInTheDocument();
     expect(screen.getByText(/Not everyone was notified\. Ops: status 404/)).toBeInTheDocument();
+    expect(screen.getByText(/doesn’t show the result\. The token has/)).toBeInTheDocument();
   });
 
   it('loads older runs after the last one that is shown', async () => {
@@ -181,5 +189,36 @@ describe('SchedulesView', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('reports the results of a webhook to Git', async () => {
+    const user = userEvent.setup();
+    const webhook = { event: 'push', pattern: '', path: '/hooks/abc' };
+    await show([{ ...schedule, cron: '', next_run: null, webhook }]);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('switch', { name: 'Report the result to Git' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(
+      await screen.findByRole('textbox', { name: /Repository/ }),
+      'https://gitlab.example.com/team/plays'
+    );
+    expect(screen.getByRole('combobox', { name: 'Git server' })).toHaveTextContent('GitLab');
+    await user.click(screen.getByRole('combobox', { name: /Access token/ }));
+    expect(screen.queryByRole('option', { name: 'Key' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Statuses' }));
+    const report = {
+      server: 'gitlab',
+      url: 'https://gitlab.example.com/team/plays',
+      credential_id: 7,
+      label: '',
+    };
+    await user.click(screen.getByRole('button', { name: 'Check access' }));
+    expect(await screen.findByText(/can read the repository/)).toBeInTheDocument();
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/schedules/report/check', report);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mocks.put).toHaveBeenCalledWith(
+      '/api/v1/schedules/3',
+      expect.objectContaining({ webhook: { event: 'push', pattern: '' }, report })
+    );
   });
 });

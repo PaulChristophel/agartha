@@ -91,6 +91,11 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, history, note, onCl
                         Not everyone was notified. {run.notification_error}
                       </Alert>
                     )}
+                    {run.report_error && (
+                      <Alert severity="warning">
+                        The commit doesn’t show the result. {run.report_error}
+                      </Alert>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

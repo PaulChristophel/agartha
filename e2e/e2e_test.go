@@ -182,6 +182,7 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"start a scheduled job", runSchedule},
 		{"use what an earlier release saved", afterUpdate},
 		{"hold back changes during a freeze", freezeChanges},
+		{"report results to Git", reportToGit},
 		{"go on with a rollout after a restart", restartRollout},
 		{"keep track of a job that Salt just got", restartWhileStarting},
 		{"keep track of a job when salt-api stops before it answers", loseAnswer},

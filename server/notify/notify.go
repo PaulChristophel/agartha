@@ -114,6 +114,11 @@ func (n *Notifier) Send(ctx context.Context, name, email string, message Message
 	return errors.New("this channel is no longer configured")
 }
 
+// Link returns the address of a page of Agartha, or nothing if its own address isn't configured.
+func (n *Notifier) Link(path string) string {
+	return link(n.get(), Message{Path: path})
+}
+
 func link(options config.NotificationOptions, message Message) string {
 	if options.URL == "" || message.Path == "" {
 		return ""

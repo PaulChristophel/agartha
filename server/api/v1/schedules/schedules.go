@@ -50,6 +50,8 @@ type Schedule struct {
 	LastRun *runsapi.Run `json:"last_run"`
 	// Webhook is set if a Git server starts the job.
 	Webhook *Webhook `json:"webhook"`
+	// Report is set if the commits of the webhook get marked with the results.
+	Report *model.GitReport `json:"report"`
 }
 
 // Input is what a client sends to create or replace a schedule.
@@ -67,6 +69,8 @@ type Input struct {
 	Channels  []string `json:"channels"`
 	// Webhook replaces the times. It starts the job when a Git server tells about a push or tag.
 	Webhook *model.Webhook `json:"webhook"`
+	// Report marks the commits of the webhook with the results, on the Git server.
+	Report *model.GitReport `json:"report"`
 	// NewSecret gives an existing webhook another address and secret. The old ones stop working.
 	NewSecret bool `json:"new_secret"`
 	// Answers answer the survey of the job. Unanswered questions get their defaults at each run. With
@@ -112,6 +116,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service, no
 	rg.POST("/schedules/:id/run", h.run)
 	rg.GET("/notifications/channels", h.channels)
 	rg.POST("/notifications/test", h.test)
+	rg.POST("/schedules/report/check", h.checkReport)
 }
 
 // list retrieves the schedules.
@@ -256,7 +261,7 @@ func (h handler) update(c *gin.Context) {
 		return
 	}
 	err := h.database.WithContext(c.Request.Context()).Model(&schedule).
-		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "Answers", "Webhook", "WebhookID", "UpdatedAt").
+		Select("JobID", "Cron", "RunAt", "TimeZone", "Enabled", "NextRun", "TimeLimit", "Notify", "Channels", "Answers", "Webhook", "WebhookID", "Report", "UpdatedAt").
 		Updates(&schedule).Error
 	if err != nil {
 		fail(c, "update", err)
@@ -484,6 +489,8 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		message = "A schedule with a webhook has no times."
 	case input.Webhook != nil && webhooks.Validate(*input.Webhook) != "":
 		message = webhooks.Validate(*input.Webhook)
+	case input.Webhook == nil && input.Report != nil:
+		message = "Only a schedule with a webhook can report to Git."
 	case input.Webhook == nil && (input.Cron == "") == (input.RunAt == nil):
 		message = "Either a cron expression, a time or a webhook is required."
 	case len(input.Cron) > 255 || len(input.TimeZone) > 64:
@@ -496,6 +503,17 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 	if message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)
 		return false
+	}
+	if input.Report != nil {
+		problem, err := h.validateReport(c.Request.Context(), user, input.Report)
+		if err != nil {
+			fail(c, "check the report of", err)
+			return false
+		}
+		if problem != "" {
+			httputil.NewError(c, http.StatusBadRequest, problem)
+			return false
+		}
 	}
 	var job model.JobTemplate
 	err := h.database.WithContext(c.Request.Context()).Where("user_id = ?", user.ID).First(&job, input.JobID).Error
@@ -561,7 +579,7 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		input.Channels = []string{}
 	}
 	schedule.JobID, schedule.Job = job.ID, job
-	schedule.Webhook = input.Webhook
+	schedule.Webhook, schedule.Report = input.Webhook, input.Report
 	if input.Webhook == nil {
 		schedule.WebhookID = nil
 	} else if schedule.WebhookID == nil || input.NewSecret {
@@ -608,7 +626,7 @@ func toSchedule(schedule model.JobSchedule, user model.AuthUser) Schedule {
 		Owner: schedule.User.Username, Own: schedule.UserID == user.ID,
 		Cron: schedule.Cron, RunAt: schedule.RunAt, TimeZone: schedule.TimeZone,
 		Enabled: schedule.Enabled, NextRun: schedule.NextRun, TimeLimit: schedule.TimeLimit,
-		Notify: schedule.Notify, Channels: schedule.Channels, Answers: schedule.Answers,
+		Notify: schedule.Notify, Channels: schedule.Channels, Answers: schedule.Answers, Report: schedule.Report,
 	}
 	if schedule.Webhook != nil && schedule.WebhookID != nil {
 		shown.Webhook = &Webhook{Webhook: *schedule.Webhook, Path: WebhookPath + *schedule.WebhookID}

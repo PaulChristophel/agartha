@@ -84,7 +84,7 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. It starts with the last release, saves things there and updates it, and checks that they are all still there and work. During a change freeze, a schedule, a webhook, an API token and a rollout have to wait for its end, while a job started by hand runs. It also stops Agartha in the middle of a rollout, which has to go on afterwards without leaving out or repeating a step, also if it was just giving a job to Salt or if salt-api stops before it answers. Another rollout has to survive a restart of the Salt master, salt-api and PostgreSQL. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. It starts with the last release, saves things there and updates it, and checks that they are all still there and work. During a change freeze, a schedule, a webhook, an API token and a rollout have to wait for its end, while a job started by hand runs. A push to a repository on Forgejo starts jobs, whose results have to show at the commit. It also stops Agartha in the middle of a rollout, which has to go on afterwards without leaving out or repeating a step, also if it was just giving a job to Salt or if salt-api stops before it answers. Another rollout has to survive a restart of the Salt master, salt-api and PostgreSQL. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
 
 - It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, Node.js, pnpm, curl and OpenSSL. It takes about eight minutes, and some minutes more the first time, when it builds the image with Salt and Ansible and downloads the browser.
 - The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the images stay, to make the next run faster.
@@ -216,6 +216,18 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - Answers to the job's survey can use `{{ commit }}`, `{{ branch }}`, `{{ tag }}` and `{{ repository }}`. Webhooks whose names have characters that a shell could act on are refused.
 - The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed. The job itself can have [limits](#limits-for-runs) as well.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
+
+#### Reporting results to Git
+
+A schedule that a webhook starts can mark the commit on GitHub, GitLab, Gitea or Forgejo, with a link to the run. Turn on **Report the result to Git** in the schedule. On GitHub, such a mark can be a required check for pull requests from the same repository.
+
+- Enter the address of the repository, and choose a **Git access token** from the Credentials page that may write commit statuses. On GitHub, a fine-grained token needs the repository permission **Commit statuses** with write access. On Gitea and Forgejo, the token needs the scope `write:repository`. Use another token than for reading playbooks, so that neither can do more than it has to.
+- The host must be in `playbooks.import_hosts`, and Agartha must reach it with HTTPS. The token only goes to the repository in the schedule, never to an address that a webhook names, and never to Salt or minions. Webhooks of other repositories start the job, but report nothing.
+- **Check access** finds out whether the token can read the repository. Whether it may write statuses only shows at the first report.
+- While the job is queued or runs, the commit is pending. Runs that are missed, such as during a [change freeze](#change-freezes) that lets nothing start, show as an error, or as canceled on GitLab. A rollout reports once as a whole.
+- If several runs are about the same commit and have the same label, the newest one that wasn't missed counts. To replace a failed mark, let the Git server send the webhook again. **Run now** and retries report nothing.
+- Everyone who can see the repository sees the label, which is `agartha/` and the name of the job unless you choose another, as well as the result, how many minions it concerns, and the link, if `notifications.url` is set. The names of minions and the output stay in Agartha.
+- If the Git server doesn't answer, Agartha tries again for up to 24 hours after the end of the run. The runs of the schedule show why a report failed.
 
 ### Following a Git repository
 
