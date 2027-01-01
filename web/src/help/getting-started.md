@@ -20,6 +20,19 @@ For states, **Test only** is checked at first: Salt then shows what would change
 
 Playbooks that run on each minion need Ansible there. The page of the playbook shows which minions lack it, and can install it.
 
+## Minions without an answer
+
+A playbook leaves out minions that don't answer, and the run counts as failed. Two options on the page of the playbook can do more. Saved jobs, schedules and rollouts keep them.
+
+- **Restart them with salt-ssh first** restarts the service `salt-minion` there and waits up to 90 seconds for an answer. It does so for a check too. Jobs that such a minion still works on may be interrupted.
+- **Reach them over SSH instead** is for playbooks from the Salt master. Ansible then connects to these minions with SSH, and to the others through Salt as usual.
+
+With both, only minions that don't answer after the restart are reached over SSH. Both need SSH access from the Salt master to the minions, which whoever looks after Salt has to set up.
+
+- The restart uses the master's roster and its own SSH key. You need Salt's permission for `test.ping` and `service.restart` on these minions.
+- The playbook uses the SSH key and the user of the credential that you choose, or else what SSH on the master uses by itself. It connects to the minion ID, so the master has to find the machine under that name. If the credential has another user than root, tasks use `become`, because they run as root through Salt too.
+- The master has to know the host keys of the minions.
+
 ## Save it as a job
 
 Press **Save job** on the Run page, or **Save as job…** on a playbook. [Saved jobs](/saved-jobs) then has a **Run** button for it. A saved job can also:

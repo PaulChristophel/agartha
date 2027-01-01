@@ -40,7 +40,7 @@ type launch struct {
 	minions  []string
 	problems []model.RunProblem
 	onMaster bool
-	// reached are the minions that a playbook from the master works on through Salt.
+	// reached are the minions that a playbook from the master works on, through Salt or over SSH.
 	reached []string
 	// secrets is the folder of the credentials on the minions.
 	secrets string
@@ -239,10 +239,19 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		return launch{}, err
 	}
 	function, args, kwargs := writeFile(inventory.String(), contents)
+	first := model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs}
+	if job.RestartSilent {
+		answering, silent, err := s.answering(ctx, salt, job)
+		if err != nil {
+			return launch{}, err
+		}
+		if len(answering) == 0 {
+			return launch{problems: silent}, nil
+		}
+		copying.problems, first = silent, onMinions(answering, function, args, kwargs)
+	}
 	// This also creates the folder.
-	ready, err := copying.step(ctx, model.JobCommand{
-		Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs,
-	}, firstAnswer, wasWritten)
+	ready, err := copying.step(ctx, first, firstAnswer, wasWritten)
 	if err != nil {
 		return launch{}, err
 	}

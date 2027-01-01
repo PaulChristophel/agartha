@@ -231,6 +231,7 @@ func jobOf(stored model.JobTemplate, names names) (Job, error) {
 			Playbook: name, Version: version, Place: job.Place, Tgt: tgt, TgtType: job.TgtType,
 			Groups: job.Groups, Variables: job.Variables, Tags: job.Tags, SkipTags: job.SkipTags, Limit: job.Limit,
 			Check: job.Check, Diff: job.Diff, Forks: job.Forks, Verbosity: job.Verbosity,
+			RestartSilent: job.RestartSilent, SSHFallback: job.SSHFallback,
 		}
 		for _, id := range job.Credentials {
 			name, err := names.credential(id)

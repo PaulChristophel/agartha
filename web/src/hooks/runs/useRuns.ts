@@ -32,6 +32,10 @@ export interface PlaybookJob {
   forks?: number;
   /** How many times a run from the master gets the option -v. */
   verbosity?: number;
+  /** Restarts the Salt minion through salt-ssh where it doesn’t answer. Not for a run from a runner. */
+  restart_silent?: boolean;
+  /** Lets a run from the master reach minions over SSH that don’t answer. */
+  ssh_fallback?: boolean;
   /** IDs of the credentials that Ansible gets. */
   credentials?: number[];
 }
