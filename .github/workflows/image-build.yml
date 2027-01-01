@@ -159,14 +159,30 @@ jobs:
             "${tags[@]}" \
             .
 
+      # GitHub sometimes refuses the download with HTTP 403, so grype gets three tries, with a pause
+      # before each retry. Only a third failure fails the job.
       - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
-        id: grype
+        id: grype1
+        continue-on-error: true
+      - name: Wait before downloading grype again
+        if: steps.grype1.outcome == 'failure'
+        run: sleep 30
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype2
+        if: steps.grype1.outcome == 'failure'
+        continue-on-error: true
+      - name: Wait before downloading grype a last time
+        if: steps.grype2.outcome == 'failure'
+        run: sleep 90
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype3
+        if: steps.grype2.outcome == 'failure'
 
       # Pull requests build the same packages as a release, so problems show there. A release only reports
       # them: its tag exists already, and a new finding must not keep its images from being published.
       - name: Scan image for vulnerabilities
         env:
-          GRYPE: ${{ steps.grype.outputs.cmd }}
+          GRYPE: ${{ steps.grype1.outputs.cmd || steps.grype2.outputs.cmd || steps.grype3.outputs.cmd }}
           IMAGE_TITLE: ${{ matrix.variant.name }}
           REPORT_ONLY: ${{ !inputs.development }}
         run: |
