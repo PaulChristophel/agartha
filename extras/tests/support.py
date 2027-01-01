@@ -1,6 +1,7 @@
 """Loads the modules of extras without Salt."""
 
 import importlib.util
+import hashlib
 import json
 import pathlib
 import sys
@@ -38,17 +39,27 @@ def load(path, **modules):
     salt.utils.stringutils.to_str = text
     salt.utils.json.dumps, salt.utils.json.loads = json.dumps, json.loads
     salt.returners.get_returner_options = returner_options
+    # JSON is YAML too, and needs no other package.
+    salt.utils.yaml.safe_load = json.loads
+    salt.fileserver.is_file_ignored = lambda opts, path: path.endswith(".swp")
+    salt.utils.hashutils.get_hash = lambda path, form: hashlib.new(
+        form, pathlib.Path(path).read_bytes()
+    ).hexdigest()
     stubs = {
         "jinja2": types.SimpleNamespace(Environment=Environment),
         "salt": salt,
         "salt.exceptions": salt.exceptions,
+        "salt.fileserver": salt.fileserver,
         "salt.key": salt.key,
         "salt.returners": salt.returners,
         "salt.utils": salt.utils,
         "salt.utils.data": salt.utils.data,
+        "salt.utils.gzip_util": salt.utils.gzip_util,
+        "salt.utils.hashutils": salt.utils.hashutils,
         "salt.utils.jid": salt.utils.jid,
         "salt.utils.json": salt.utils.json,
         "salt.utils.stringutils": salt.utils.stringutils,
+        "salt.utils.yaml": salt.utils.yaml,
         # None makes the import fail.
         "salt_typing": None,
         "pg_pool": None,

@@ -97,7 +97,7 @@ func readFile(file *zip.File, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("%s can't be read from the archive", file.Name)
 	}
 	if len(data) > limit {
-		return nil, fmt.Errorf("the project is larger than %d MB. Use only the folder with the playbook", maxProjectSize>>20)
+		return nil, fmt.Errorf("the project is larger than %d MB. Use a folder with fewer files", maxProjectSize>>20)
 	}
 	return data, nil
 }
@@ -172,8 +172,17 @@ func (p *project) names() []string {
 	return names
 }
 
-// pack writes the same bytes for the same files, so that unchanged projects can be recognized.
+// pack is zip for archives that go through Salt.
 func (p *project) pack() ([]byte, error) {
+	packed, err := p.zip()
+	if err == nil && len(packed) > maxArchiveSize {
+		return nil, fmt.Errorf("the project is %d KB compressed, and at most %d KB fit through Salt. Use a folder with fewer files", (len(packed)+1023)>>10, maxArchiveSize>>10)
+	}
+	return packed, err
+}
+
+// zip writes the same bytes for the same files, so that unchanged projects can be recognized.
+func (p *project) zip() ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	for _, name := range p.names() {
@@ -194,9 +203,6 @@ func (p *project) pack() ([]byte, error) {
 	}
 	if err := writer.Close(); err != nil {
 		return nil, err
-	}
-	if buffer.Len() > maxArchiveSize {
-		return nil, fmt.Errorf("the project is %d KB compressed, and at most %d KB fit through Salt. Use a folder with fewer files", (buffer.Len()+1023)>>10, maxArchiveSize>>10)
 	}
 	return buffer.Bytes(), nil
 }

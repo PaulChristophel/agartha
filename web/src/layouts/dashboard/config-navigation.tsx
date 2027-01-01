@@ -32,6 +32,8 @@ const navConfig: NavGroup[] = [
       { title: 'minions', path: '/minions', icon: icon('ic_minion') },
       { title: 'conformity', path: '/conformity', icon: icon('ic_lock') },
       { title: 'keys', path: '/keys', icon: icon('ic_key') },
+      { title: 'states', path: '/states', icon: icon('ic_states') },
+      { title: 'pillar', path: '/pillar', icon: icon('ic_pillar') },
       { title: 'run', path: '/run', icon: icon('ic_run') },
       { title: 'saved jobs', path: '/saved-jobs', icon: icon('ic_saved') },
       { title: 'jobs', path: '/jobs', icon: icon('ic_jobs') },

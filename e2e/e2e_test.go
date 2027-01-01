@@ -181,6 +181,8 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"run a playbook with a credential", runPlaybook},
 		{"run a playbook with an older Ansible", runOldAnsible},
 		{"start a scheduled job", runSchedule},
+		{"show the files of the Salt master", readRoots},
+		{"apply states written in Agartha", applyTrees},
 		{"use what an earlier release saved", afterUpdate},
 		{"hold back changes during a freeze", freezeChanges},
 		{"report results to Git", reportToGit},

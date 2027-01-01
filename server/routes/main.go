@@ -48,6 +48,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltMinion"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltReturn"
+	"github.com/PaulChristophel/agartha/server/api/v1/saltTrees"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedFilters"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
@@ -426,6 +427,7 @@ func addServerRoutes(router *gin.Engine) {
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
 	playbookSyncer = playbooks.NewSyncer(follower)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer, func() string { return config.Current().Playbooks.PipIndex })
+	saltTrees.AddRoutes(saltOperational, db.DB, saltClient)
 	validate.AddRoutes(grpV1)
 	updateChecks := func() bool { return config.Current().Updates.Check }
 	updateChecker = &changelog.Checker{

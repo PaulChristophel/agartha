@@ -12,6 +12,7 @@ Agartha is a web interface for [Salt](https://github.com/saltstack/salt). It sho
 - **Jobs, returns and events:** filter them by function, arguments and any value in their data, read their output and retry a job on the minions where it failed.
 - **Minions and keys:** grains, pillar, conformity with the highstate, and the keys of minions.
 - **Run commands:** a form for Salt's functions, runners and wheels.
+- **[States and pillar](#states-and-pillar):** read what is in the `file_roots` and `pillar_roots` of the master, and write states and pillar of your own in Agartha.
 - **Dashboard:** a page of cards for [what needs attention](#dashboard), which each user can arrange.
 
 **Automation**
@@ -228,6 +229,60 @@ A schedule that a webhook starts can mark the commit on GitHub, GitLab, Gitea or
 - If several runs are about the same commit and have the same label, the newest one that wasn't missed counts. To replace a failed mark, let the Git server send the webhook again. **Run now** and retries report nothing.
 - Everyone who can see the repository sees the label, which is `agartha/` and the name of the job unless you choose another, as well as the result, how many minions it concerns, and the link, if `notifications.url` is set. The names of minions and the output stay in Agartha.
 - If the Git server doesn't answer, Agartha tries again for up to 24 hours after the end of the run. The runs of the schedule show why a report failed.
+
+### States and pillar
+
+The pages **States** and **Pillar** have two parts.
+
+#### What the Salt master has
+
+**On the Salt master** lists the files in the `file_roots` or `pillar_roots`, and shows those that are text, without a way to change them. Agartha asks salt-api for them with the Salt session of the user, so Salt decides who may do that:
+
+- States need the wheel functions `file_roots.list_roots` and `file_roots.read`, and pillar needs `pillar_roots.list_roots` and `pillar_roots.read`, below `@wheel` in `external_auth`. Pillar files also need the right to read the pillar of all minions in Agartha, see [Restricting pillar](#restricting-pillar).
+- What Salt gets in other ways, such as `gitfs` and `git_pillar`, isn't listed. Neither are folders behind symbolic links and what is in `.git`. Files over 1 MB aren't shown.
+- **Salt puts the result of each wheel function on its event bus and in its job cache.** If the master stores events or jobs in the database, each pillar file that someone opens ends up there as plain text, and so does the list of files. Agartha hides the results of `pillar_roots.read` from users who may not read all pillar, but it is better not to store them. Add this to the master configuration and restart the master:
+
+  ```yaml
+  event_return_blacklist:
+    - salt/wheel/*/ret
+  wheelclient_returns: false
+  ```
+
+  Wheel functions that run in the background from the Run page then no longer show their results in Agartha.
+
+#### States and pillar written in Agartha
+
+Under **Written in Agartha**, users write states, with the files that those use, and pillar. As with playbooks, each change of the files is a new version, and they can be shared with everyone or with teams. Salt gets the latest version of those with **Offer to the Salt master** turned on, once the master is set up:
+
+- For states, put [extras/fileserver/agartha.py](extras/fileserver/agartha.py) in `<extension_modules>/fileserver/`, and add it to the file servers:
+
+  ```yaml
+  fileserver_backend:
+    - roots
+    - agartha
+  ```
+
+- For pillar, use the current [extras/pillar/agartha.py](extras/pillar/agartha.py), which also delivers [credentials](#credentials), and turn on `written_pillar`:
+
+  ```yaml
+  ext_pillar:
+    - agartha:
+        written_pillar: true
+  ```
+
+- Both need psycopg2 or psycopg 3, and the pillar module also needs cryptography. They find Agartha's database as described [below](#credentials). The master's database user needs SELECT on `salt_trees` and `salt_tree_versions`, which Agartha creates when it is updated. Restart the master afterwards.
+
+How Salt uses them:
+
+- The states named `web` are in `salt://agartha_states/web/`, and `state.apply agartha_states.web` applies their `init.sls`. A `top.sls` of yours can name them too. Users can't put anything outside that folder, so they can't add a top file or custom modules.
+- **All minions can read the states and their files**, as with everything on Salt's file server. Offering states applies them nowhere, but a change reaches whatever already uses them. Whoever may edit them decides what they do there.
+- As with all states, `salt-ssh` and the runner `state.orchestrate` render templates on the master. Only use states with them whose authors you trust with the master.
+- Files don't have to be text. One may have up to 2 MB, and all files of a version 10 MB, or 5 MB compressed.
+- The pillar named `web` is in `agartha_pillar:web`, so it can't replace any other pillar. It is plain YAML of up to 64 KB, because templates would run on the master.
+- Users choose the minions for pillar by ID or with globs, and can only add those that their Salt permissions cover.
+- **Pillar written in Agartha isn't encrypted in the database.** Passwords belong in [credentials](#credentials).
+- The master keeps states in `<cachedir>/agartha_states` and pillar in `<cachedir>/agartha_pillar`. It only gets those from the database whose checksum changed, and goes on with what it has while the database is down. It looks for changed states every 10 seconds, or as `agartha.states_interval` says. The states are in the environment `base`, or the one in `agartha.saltenv`.
+- A name stays with its owner after they delete the states or pillar, because top files may still have it. Only a superuser can take it over.
 
 ### Following a Git repository
 
@@ -614,7 +669,7 @@ netapi_enable_clients:
 | `local`, `local_async` | commands, saved jobs, schedules, rollouts and playbooks |
 | `local_batch` | commands that run on some minions at a time |
 | `runner`, `runner_async` | playbooks from the Salt master, runners on the Run page, the versions on the dashboard and **Add from Salt** on the Teams page |
-| `wheel` | the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
+| `wheel` | [the files of the master](#what-the-salt-master-has), and the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
 | `wheel_async` | wheel functions that run in the background from the Run page |
 | `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists), and [restarting minions](#options-of-playbook-runs) that don't answer |
 
@@ -716,7 +771,7 @@ By default everyone who can see a minion can read its pillar, even if Salt only 
 - Users see the pillar of a minion if they may run `pillar.items`, `pillar.data`, `pillar.item`, `pillar.get`, `pillar.fetch` or `pillar.raw` on it. Rules match as in Salt, so `pillar.*` and `.*` count too, with a target or for all minions. `pillar.ls`, `pillar.keys` and `pillar.obfuscate` don't count, because they show no values. Neither do rules that only allow certain arguments.
 - The runners `cache.pillar` and `pillar.show_pillar` open the pillar of all minions, also through `@runner`, `@cache` or `@pillar`.
 - Without that, the pages say that the pillar is hidden. Filters, sorting, exports and the list of pillar keys treat it as missing.
-- Results of `pillar.*` functions and of those two runners are hidden in the same way. Users still see that the job ran and whether it succeeded.
+- Results of `pillar.*` functions, of those two runners and of the wheel function `pillar_roots.read` are hidden in the same way. Users still see that the job ran and whether it succeeded.
 - Events and the raw Salt cache can contain any pillar, so reading them also needs the pillar of all minions, or `cache.fetch` for the cache.
 - API tokens never get more than their owner. Those without **Include pillar** don't get the results of `pillar.*` either, even if their owner is a superuser.
 - Superusers and staff still see everything.
