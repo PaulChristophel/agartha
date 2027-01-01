@@ -2,7 +2,8 @@
 # Test Agartha with a real Salt master, salt-api, a minion with Ansible and PostgreSQL.
 #
 # Everything runs in containers with a project name, network, volume and passwords of its own, which
-# are removed at the end. Needs Podman with a compose provider, Go, Node.js, pnpm, curl and OpenSSL.
+# are removed at the end. It starts with the last release, which then gets updated to this version; set
+# AGARTHA_E2E_RELEASE to the tag of another image to update from that one. Needs Podman with a compose provider, Go, Node.js, pnpm, curl and OpenSSL.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -11,6 +12,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/agartha-e2e.XXXXXX")"
 project="agartha-e2e-$(openssl rand -hex 4)"
 started=false
 
+release="docker.io/pcm0/agartha:${AGARTHA_E2E_RELEASE:-latest}"
+# The container runs this file. First it is the last release.
 export E2E_BINARY="$work/agartha"
 E2E_DB_PASSWORD="$(openssl rand -hex 16)"
 E2E_HTTP_SECRET="$(openssl rand -hex 32)"
@@ -20,7 +23,9 @@ AGARTHA_E2E_USER=e2e
 AGARTHA_E2E_PASSWORD="$(openssl rand -hex 16)"
 AGARTHA_E2E_SECRET="$(openssl rand -hex 16)"
 export E2E_DB_PASSWORD E2E_HTTP_SECRET E2E_CREDENTIALS_KEY E2E_DELIVERY_KEY
-export AGARTHA_E2E_USER AGARTHA_E2E_PASSWORD AGARTHA_E2E_SECRET
+# What the test before the update leaves for the one after it.
+AGARTHA_E2E_STATE="$work/state.json"
+export AGARTHA_E2E_USER AGARTHA_E2E_PASSWORD AGARTHA_E2E_SECRET AGARTHA_E2E_STATE
 
 compose() { PODMAN_COMPOSE_WARNING_LOGS=false podman compose --file docker-compose-e2e.yaml --project-name "$project" "$@"; }
 
@@ -105,7 +110,13 @@ GOFLAGS="-overlay=$work/pages.json" go run "github.com/swaggo/swag/cmd/swag@v$(t
 overlay "$PWD/server/docs/v1/docs.go" "$work/docs/v1/docs.go" > "$work/overlay.json"
 # With a release version, Agartha doesn't log the bodies of requests.
 CGO_ENABLED=0 GOOS=linux GOARCH="$(podman info --format '{{.Host.Arch}}')" go build -overlay "$work/overlay.json" \
-  -ldflags "-X github.com/PaulChristophel/agartha/server/routes.Version=v0.0.0" -o "$E2E_BINARY" .
+  -ldflags "-X github.com/PaulChristophel/agartha/server/routes.Version=v0.0.0" -o "$work/agartha-new" .
+
+echo "==> Get the last release"
+podman pull --quiet --policy newer "$release"
+container="$(podman create "$release" version)"
+podman cp "$container:/usr/local/bin/agartha" "$E2E_BINARY"
+podman rm "$container" > /dev/null
 
 echo "==> Build the image with Salt and Ansible"
 podman build --quiet --file docker-compose/e2e/podmanfile --build-context extras=extras \
@@ -117,6 +128,7 @@ compose up --detach db
 # Over TCP, because the server that initializes the database only listens on a socket.
 wait_for 60 PostgreSQL compose exec -T db pg_isready --host 127.0.0.1 --username agartha --dbname agartha
 compose run --rm -T agartha agartha migrate
+compose run --rm -T agartha agartha version
 # Without LDAP, the agartha eauth module only lets superusers in.
 compose exec -T db psql --quiet --username agartha --dbname agartha --set ON_ERROR_STOP=1 <<END
 INSERT INTO auth_user (username, password, first_name, last_name, email, is_superuser, is_staff, is_active)
@@ -124,13 +136,32 @@ VALUES ('$AGARTHA_E2E_USER', crypt('$AGARTHA_E2E_PASSWORD', gen_salt('bf', 8)), 
 END
 compose up --detach salt-master salt-api salt-minion agartha
 # The providers print ports in different ways.
-container="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=agartha)"
-AGARTHA_E2E_URL="http://$(podman port "$container" 8080)"
-export AGARTHA_E2E_URL
-wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"
+AGARTHA_E2E_CONTAINER="$(podman ps --quiet --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=agartha)"
+AGARTHA_E2E_URL="http://$(podman port "$AGARTHA_E2E_CONTAINER" 8080)"
+export AGARTHA_E2E_CONTAINER AGARTHA_E2E_URL
+ready() { wait_for 60 Agartha curl --fail --silent --max-time 5 "$AGARTHA_E2E_URL/ready"; }
+ready
+
+echo "==> Save things with the last release"
+go test -tags=e2e ./e2e -run '^TestBeforeUpdate$' -count=1 -v -timeout 5m 2>&1 | redact
+
+echo "==> Update Agartha"
+podman stop "$AGARTHA_E2E_CONTAINER" > /dev/null
+mv "$work/agartha-new" "$E2E_BINARY"
+# The server doesn't do this when it starts.
+compose run --rm -T agartha agartha migrate
+podman start "$AGARTHA_E2E_CONTAINER" > /dev/null
+ready
+podman exec "$AGARTHA_E2E_CONTAINER" agartha version 2> /dev/null > "$work/version"
+# Otherwise this would test the release.
+grep --quiet --fixed-strings v0.0.0 "$work/version"
+
+echo "==> Set up an empty database"
+compose exec -T db createdb --username agartha empty
+compose run --rm -T -e AGARTHA_DB_DB_NAME=empty agartha agartha migrate
 
 echo "==> Test the API"
-go test -tags=e2e ./e2e -count=1 -v -timeout 15m 2>&1 | redact
+go test -tags=e2e ./e2e -skip '^TestBeforeUpdate$' -count=1 -v -timeout 15m 2>&1 | redact
 
 # After the API, whose test waits until the minion answers.
 echo "==> Test the web pages in a browser"
