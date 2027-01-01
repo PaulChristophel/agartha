@@ -187,6 +187,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	router.Use(sessions.Sessions("agarthaAuthSession", store))
 	// Stops after the server, so that the last requests are forwarded too.
 	defer forward.Start(forwardOptions, logger.GetLogger()).Stop()
+	// First, because what comes next may fail without the tables that it needs.
+	checkSchema(context.Background(), db.DB, logger.GetLogger())
 	// Superusers can change some settings on the administration page. They take effect before the
 	// routes start, and later while Agartha runs.
 	settingsContext, stopSettings := context.WithCancel(context.Background())
@@ -242,6 +244,24 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	stopBackground()
 	<-done
 	return err
+}
+
+// checkSchema logs if the database has to be updated. Agartha starts anyway, because most of it may work.
+func checkSchema(ctx context.Context, database *gorm.DB, log *zap.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	state, err := db.CheckSchema(ctx, database)
+	if err != nil {
+		log.Error("Failed to check whether the database fits this version of Agartha", zap.Error(err))
+		return
+	}
+	if state.Dirty {
+		log.Error(`A database migration stopped halfway. Fix the database, then run "agartha migrate" again`, zap.Int("migration", state.Migration))
+	}
+	if state.Outdated() {
+		log.Error(`The database is too old for this version of Agartha, so parts of it will fail. Run "agartha migrate" with this version`,
+			zap.Int("migration", state.Migration), zap.Int("needed", state.Needed), zap.Strings("missing", state.Missing))
+	}
 }
 
 // checkCredentials logs once whether the keys fit the stored credentials and second factors: after a restore, or while

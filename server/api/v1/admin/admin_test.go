@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -156,6 +157,8 @@ func TestStatus(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 	database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{})
 	require.NoError(t, err)
+	mock.ExpectQuery(`FROM information_schema.columns`).WillReturnRows(
+		sqlmock.NewRows([]string{"table_name", "column_name"}).AddRow("schema_migrations", "version"))
 	mock.ExpectQuery(`FROM schema_migrations`).WillReturnRows(sqlmock.NewRows([]string{"version", "dirty"}).AddRow(4, false))
 	mock.ExpectQuery(`FROM auth_user`).WillReturnRows(sqlmock.NewRows([]string{"users", "active", "superusers"}).AddRow(5, 4, 2))
 	router := gin.New()
@@ -164,7 +167,13 @@ func TestStatus(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/status", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
-	require.JSONEq(t, `{"migration":4,"dirty":false,"salt":"","salt_url":"`+salt.URL+`","users":5,"active":4,"superusers":2}`, recorder.Body.String())
+	var status Status
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &status))
+	// None of Agartha's tables are there.
+	require.True(t, status.Outdated)
+	require.Contains(t, status.Missing, "auth_user")
+	status.Missing = nil
+	require.Equal(t, Status{Migration: 4, Outdated: true, SaltURL: salt.URL, Users: 5, Active: 4, Superusers: 2}, status)
 }
 
 func TestCheckSaltFollowsNoRedirect(t *testing.T) {
