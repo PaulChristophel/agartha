@@ -37,6 +37,9 @@ so that Release Please proposes the right version.
 Changes nobody outside the project notices, such as tests, CI or refactoring, need no fragment.
 Dependency updates need none either: a release without fragments says "Updated dependencies."
 
+A check fails pull requests that have `feat:` or `fix:` commits but no fragment. If nobody outside the
+project notices such a change, add the label `no changelog` to the pull request.
+
 Check your fragments and see the section they would make:
 
 ```bash
