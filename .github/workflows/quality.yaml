@@ -81,6 +81,7 @@ jobs:
           go test -race -tags=integration ./server/runs -count=1
           go test -race -tags=integration ./server/auth -count=1
           go test -race -tags=integration ./server/routes -run '^TestServiceAccountTokens$' -count=1
+          go test -tags=integration ./server/api/v1/tokens -count=1
           go test -tags=integration ./server/credentials ./server/api/v1/credentials -count=1
           go test -tags=integration ./server/upkeep -run '^TestAuditCleanupOnSeveralServers$' -count=1
           go test -tags=integration ./server/saltaccess -run '^TestHiddenPillar$' -count=1

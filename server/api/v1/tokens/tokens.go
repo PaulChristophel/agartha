@@ -70,12 +70,18 @@ type Input struct {
 	// for the same.
 	Actions []string `json:"actions" example:"key.list,key.delete" enums:"key.list,key.accept,key.reject,key.delete,cache.read,cache.delete"`
 	// UserID is the service account that gets the token, instead of the caller. Only superusers can
-	// set it, and only with the access actions.
+	// set it, and only with the access actions or for chosen saved jobs that the account can use.
 	UserID uint `json:"user_id" example:"0"`
 	// SavedJobIDs limits a token with the access run to these saved jobs.
 	SavedJobIDs []uint `json:"saved_job_ids"`
 	// Pillar lets a token with the access read also read the pillar of minions, which often holds secrets.
 	Pillar bool `json:"pillar"`
+}
+
+// Job is a saved job that a token can be limited to.
+type Job struct {
+	ID   uint   `json:"id" example:"12"`
+	Name string `json:"name" example:"Deploy"`
 }
 
 // Limits tell how long new tokens may last.
@@ -96,6 +102,7 @@ type handler struct {
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options func() config.APITokenOptions) {
 	h := handler{database: database, options: options}
 	rg.GET("/tokens/limits", h.limits)
+	rg.GET("/tokens/jobs", h.jobs)
 	rg.GET("/tokens", h.list)
 	rg.POST("/tokens", h.create)
 	rg.DELETE("/tokens/:id", h.remove)
@@ -114,6 +121,47 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, options func() config.API
 func (h handler) limits(c *gin.Context) {
 	options := h.options()
 	c.JSON(http.StatusOK, Limits{MaxDays: options.MaxDays, DefaultDays: options.DefaultDays})
+}
+
+// jobs lists what a token for a service account can be limited to.
+//
+//	@Summary		List the saved jobs of a service account.
+//	@Description	Returns the names of the saved jobs that a service account can use, its own and those shared with it, so that superusers can create a token for some of them.
+//	@Tags			Tokens
+//	@Produce		json
+//	@Param			user_id	query		int	true	"The service account"
+//	@Success		200		{array}		Job
+//	@Failure		400		{object}	httputil.HTTPError400
+//	@Failure		401		{object}	httputil.HTTPError401
+//	@Failure		403		{object}	httputil.HTTPError403
+//	@Failure		500		{object}	httputil.HTTPError500
+//	@Router			/api/v1/tokens/jobs [get]
+//	@Security		Bearer
+func (h handler) jobs(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	if !user.IsSuperuser {
+		httputil.NewError(c, http.StatusForbidden, "Only superusers can create tokens for others.")
+		return
+	}
+	id, err := strconv.ParseUint(c.Query("user_id"), 10, 63)
+	if err != nil {
+		httputil.NewError(c, http.StatusBadRequest, "The service account is not valid.")
+		return
+	}
+	owner, ok := h.serviceAccount(c, uint(id))
+	if !ok {
+		return
+	}
+	jobs := []Job{}
+	if err := h.database.WithContext(c.Request.Context()).Model(&model.JobTemplate{}).
+		Where(teams.Visible(model.SharedJob, owner.ID)).Order("lower(name), id").Find(&jobs).Error; err != nil {
+		fail(c, "list the saved jobs for", err)
+		return
+	}
+	c.JSON(http.StatusOK, jobs)
 }
 
 // list retrieves API tokens.
@@ -158,7 +206,7 @@ func (h handler) list(c *gin.Context) {
 // create makes an API token.
 //
 //	@Summary		Create an API token.
-//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. It can be limited to chosen saved jobs, to reading, where pillar has to be allowed too, or to chosen actions on minion keys and the cache. Superusers can create tokens for chosen actions for service accounts. The answer holds the token, which can't be shown again.
+//	@Description	Creates a token with which scripts can list saved jobs and schedules, start jobs and follow them as the caller, with the caller's Salt permissions at that time. It can be limited to chosen saved jobs, to reading, where pillar has to be allowed too, or to chosen actions on minion keys and the cache. Superusers can create tokens for chosen saved jobs or actions for service accounts. The answer holds the token, which can't be shown again.
 //	@Tags			Tokens
 //	@Accept			json
 //	@Produce		json
@@ -211,8 +259,8 @@ func (h handler) create(c *gin.Context) {
 	case input.UserID != 0 && input.UserID != user.ID && !user.IsSuperuser:
 		httputil.NewError(c, http.StatusForbidden, "Only superusers can create tokens for others.")
 		return
-	case input.UserID != 0 && input.UserID != user.ID && input.Access != model.TokenActs:
-		httputil.NewError(c, http.StatusBadRequest, "Tokens for others are only for chosen actions.")
+	case input.UserID != 0 && input.UserID != user.ID && input.Access != model.TokenActs && (input.Access != model.TokenRuns || len(input.SavedJobIDs) == 0):
+		httputil.NewError(c, http.StatusBadRequest, "Tokens for others are only for chosen saved jobs or actions.")
 		return
 	case input.Access != model.TokenRuns && len(input.SavedJobIDs) > 0:
 		httputil.NewError(c, http.StatusBadRequest, "Only tokens that run jobs can be limited to saved jobs.")
@@ -237,25 +285,31 @@ func (h handler) create(c *gin.Context) {
 			return
 		}
 	}
+	named := input.Name
+	if owner.ID != user.ID {
+		named += " for " + owner.Username
+	}
 	switch {
-	case owner.ID != user.ID:
-		audit.From(c).Describe("%s for %s, only %s", input.Name, owner.Username, strings.Join(actions, ", "))
 	case input.Access == model.TokenActs:
-		audit.From(c).Describe("%s, only %s", input.Name, strings.Join(actions, ", "))
+		audit.From(c).Describe("%s, only %s", named, strings.Join(actions, ", "))
 	case input.Pillar:
 		audit.From(c).Describe("%s, only reads, with pillar", input.Name)
 	case input.Access == model.TokenReads:
 		audit.From(c).Describe("%s, only reads", input.Name)
 	case len(input.SavedJobIDs) > 0:
-		audit.From(c).Describe("%s, only saved jobs %s", input.Name, strings.Trim(fmt.Sprint(input.SavedJobIDs), "[]"))
+		audit.From(c).Describe("%s, only saved jobs %s", named, strings.Trim(fmt.Sprint(input.SavedJobIDs), "[]"))
 	default:
 		audit.From(c).Describe("%s", input.Name)
 	}
 	if len(input.SavedJobIDs) > 0 {
 		var visible int64
 		if err := h.database.WithContext(c.Request.Context()).Model(&model.JobTemplate{}).
-			Where(teams.Visible(model.SharedJob, user.ID)).Where("id IN ?", input.SavedJobIDs).Count(&visible).Error; err != nil {
+			Where(teams.Visible(model.SharedJob, owner.ID)).Where("id IN ?", input.SavedJobIDs).Count(&visible).Error; err != nil {
 			fail(c, "create", err)
+			return
+		}
+		if visible != int64(len(input.SavedJobIDs)) && owner.ID != user.ID {
+			httputil.NewError(c, http.StatusBadRequest, "One of the saved jobs doesn't exist or isn't shared with "+owner.Username+".")
 			return
 		}
 		if visible != int64(len(input.SavedJobIDs)) {

@@ -429,6 +429,8 @@ To move a service from its password to a token:
 3. Let the service send `Authorization: Bearer agt_…` with each request, instead of signing in.
 4. Once that works, switch on **API tokens only** for the account. It can't sign in any more then, and its sessions end. Salt tokens that Salt issued before keep working until they expire (`token_expire` of the master).
 
+Superusers can also create tokens that **Run and follow chosen jobs** for service accounts. They can choose the account's own saved jobs and those that are shared with it. The jobs run with the Salt permissions of the account, not those of the superuser.
+
 To replace a token, create the new one first. Both work until you revoke the old one.
 
 ### Credentials

@@ -46,6 +46,20 @@ export const TOKENS_URL = '/api/v1/tokens';
 
 const WEEK = 7 * 24 * 60 * 60_000;
 
+/** The saved jobs that a service account can use, for superusers. */
+export const useServiceJobs = (account: number) =>
+  useQuery({
+    queryKey: queryKeys.tokens.jobs(account),
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<{ id: number; name: string }[]>(`${TOKENS_URL}/jobs`, {
+          params: { user_id: account },
+          signal,
+        })
+      ).data,
+    enabled: account !== 0,
+  });
+
 /** The user's API tokens, or with everyone set, those of all users. */
 export const useApiTokens = (everyone = false) =>
   useQuery({
