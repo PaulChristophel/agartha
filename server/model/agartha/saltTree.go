@@ -12,20 +12,23 @@ const (
 const PillarFile = "init.sls"
 
 // SaltTree is a folder of Salt states, or the pillar for some minions, that users write in Agartha. The
-// modules in extras/fileserver and extras/pillar read these tables on the Salt master. Only its owner
+// modules in extras/fileserver, extras/tops and extras/pillar read these tables on the Salt master. Only its owner
 // can see it in Agartha unless it is shared.
 type SaltTree struct {
 	ID   uint   `gorm:"primaryKey;autoIncrement:true"`
-	Kind string `gorm:"type:varchar(16);not null;uniqueIndex:idx_salt_trees_kind_name"`
+	Kind string `gorm:"type:varchar(16);not null;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
 	// Name is part of the names of the states and of the keys in pillar, so it never changes.
-	Name        string   `gorm:"type:varchar(64);not null;uniqueIndex:idx_salt_trees_kind_name"`
+	Name string `gorm:"type:varchar(64);not null;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
+	// Saltenv is the environment of Salt that has the states. Pillar doesn't use it. It never changes
+	// either, but each environment can have states with the same name.
+	Saltenv     string   `gorm:"type:varchar(64);not null;default:base;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
 	Description string   `gorm:"type:text;not null;default:''"`
 	UserID      uint     `gorm:"not null;index"`
 	User        AuthUser `gorm:"foreignKey:UserID;references:ID"`
 	Shared      bool     `gorm:"not null;default:false"`
 	// Served offers the latest version to the Salt master.
 	Served bool `gorm:"not null;default:false"`
-	// Minions are the globs of the minions that get the pillar. States don't use it.
+	// Minions are the globs of the minions that get the pillar, or the states with each highstate.
 	Minions []string `gorm:"type:jsonb;not null;default:'[]';serializer:json"`
 	Version int      `gorm:"not null"`
 	// Checksum is the SHA-256 of the latest archive in hex. The master only gets archives that it doesn't

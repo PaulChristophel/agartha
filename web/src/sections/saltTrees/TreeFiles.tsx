@@ -20,6 +20,7 @@ const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 interface TreeFilesProps {
   /** The name of the states. */
   name: string;
+  saltenv: string;
   /** A zip file in base64 with the stored files, or empty. */
   archive: string;
   files: string[];
@@ -34,6 +35,7 @@ const without = (edits: Edits, path: string): Edits =>
 /** Shows and edits states and the files that they use. Changes apply when they are saved. */
 const TreeFiles: React.FC<TreeFilesProps> = ({
   name,
+  saltenv,
   archive,
   files: storedFiles,
   edits,
@@ -112,13 +114,19 @@ const TreeFiles: React.FC<TreeFilesProps> = ({
         <Typography variant="body2" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
           {state ? (
             <>
-              Apply this with <code>state.apply {state}</code>.
+              Apply this with{' '}
+              <code>
+                state.apply {state}
+                {saltenv !== 'base' && ` saltenv=${saltenv}`}
+              </code>
+              .
             </>
           ) : (
             <>
               States can use this file as{' '}
               <code>
                 salt://agartha_states/{name}/{open}
+                {saltenv !== 'base' && `?saltenv=${saltenv}`}
               </code>
               .
             </>

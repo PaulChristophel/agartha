@@ -11,13 +11,15 @@ interface TreeSettings extends Sharing {
   description: string;
   /** Whether the Salt master gets the latest version. */
   served: boolean;
-  /** The IDs or globs of the minions that get the pillar. */
+  /** The IDs or globs of the minions that get the pillar, or the states with each highstate. */
   minions: string[];
 }
 
 export interface TreeInput extends TreeSettings {
   kind: TreeKind;
   name: string;
+  /** The environment of Salt that has the states. */
+  saltenv: string;
   /** New text by path, or null for deleted files. */
   changes: Record<string, string | null>;
   /** New files that aren’t text by path, in base64. */
@@ -29,6 +31,7 @@ export interface SaltTree extends TreeSettings {
   id: number;
   kind: TreeKind;
   name: string;
+  saltenv: string;
   owner: string;
   editable: boolean;
   /** Whether the user may delete and share it. */

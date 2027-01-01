@@ -29,6 +29,8 @@ file_roots:
 pillar_roots:
   base: [/srv/roots/pillar]
 fileserver_backend: [roots, agartha]
+master_tops:
+  agartha: true
 # Otherwise Salt stores the files that the States and Pillar pages show.
 event_return_blacklist: ['salt/wheel/*/ret']
 wheelclient_returns: false

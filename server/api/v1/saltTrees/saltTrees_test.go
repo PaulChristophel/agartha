@@ -134,6 +134,7 @@ func TestBuild(t *testing.T) {
 		"nothing":       {model.TreeStates, Input{}, "at least one file"},
 		"a bad path":    {model.TreeStates, Input{Uploads: map[string][]byte{"../a": binary}}, "can't be used as a file name"},
 		"a large file":  {model.TreeStates, Input{Uploads: map[string][]byte{"a": make([]byte, maxFile+1)}}, "larger than 2 MB"},
+		"no init.sls":   {model.TreeStates, Input{Minions: []string{"*"}, Changes: map[string]*string{"a.sls": new("a")}}, "need an init.sls"},
 		"other files":   {model.TreePillar, Input{Changes: map[string]*string{"init.sls": new("a: 1"), "b.sls": new("a: 1")}}, "single file named init.sls"},
 		"another name":  {model.TreePillar, Input{Changes: map[string]*string{"web.sls": new("a: 1")}}, "single file named init.sls"},
 		"binary pillar": {model.TreePillar, Input{Uploads: map[string][]byte{"init.sls": binary}}, "UTF-8"},
@@ -170,9 +171,9 @@ func TestCheckPillar(t *testing.T) {
 }
 
 func TestCheckMinions(t *testing.T) {
-	// The user may use Salt on web* and db1.
+	// The user may use Salt on web* and db1, but not apply states to mail*.
 	var permissions any
-	require.NoError(t, json.Unmarshal([]byte(`[{"web*": [".*"]}, {"db1": [".*"]}]`), &permissions))
+	require.NoError(t, json.Unmarshal([]byte(`[{"web*": [".*"]}, {"db1": [".*"]}, {"mail*": ["test.ping", "state.highstate"]}]`), &permissions))
 	limited := saltaccess.Parse(permissions)
 	for _, test := range []struct {
 		name            string
@@ -188,8 +189,13 @@ func TestCheckMinions(t *testing.T) {
 		{name: "everything", minions: []string{"*"}, scope: saltaccess.Everything()},
 		{name: "a compound target", minions: []string{"G@os:Debian and web*"}, scope: saltaccess.Everything(), want: "is not the ID"},
 		{name: "too many", minions: make([]string, maxPatterns+1), scope: saltaccess.Everything(), want: "at most 100"},
-		{name: "states for some minions", kind: model.TreeStates, minions: []string{"web1"}, scope: saltaccess.Everything(), want: "Only pillar"},
-		{name: "states", kind: model.TreeStates},
+		{name: "pillar for those", minions: []string{"mail*", "mail1"}, scope: limited},
+		{name: "states", kind: model.TreeStates, minions: []string{"web*", "web1", "db1"}, scope: limited},
+		{name: "states elsewhere", kind: model.TreeStates, minions: []string{"mail1"}, scope: limited, want: "run state.apply on mail1"},
+		{name: "a pattern for states elsewhere", kind: model.TreeStates, minions: []string{"mail*"}, scope: limited, want: "web*, db1."},
+		{name: "states for superusers that Salt refuses", kind: model.TreeStates, minions: []string{"web1"}, scope: saltaccess.Everything(), want: "run state.apply on web1,"},
+		{name: "states for superusers", kind: model.TreeStates, minions: []string{"*"}, scope: saltaccess.Everything().Commands(saltaccess.Parse("state.*"))},
+		{name: "states without minions", kind: model.TreeStates},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			kind := test.kind
@@ -204,4 +210,17 @@ func TestCheckMinions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCheckSaltenv(t *testing.T) {
+	var allowed []string
+	h := handler{environments: func() []string { return allowed }}
+	require.Empty(t, h.checkSaltenv(model.TreeStates, "my-dev"))
+	require.NotEmpty(t, h.checkSaltenv(model.TreeStates, "__env__"))
+	require.NotEmpty(t, h.checkSaltenv(model.TreeStates, "a/b"))
+	require.Empty(t, h.checkSaltenv(model.TreePillar, "base"))
+	require.NotEmpty(t, h.checkSaltenv(model.TreePillar, "dev"))
+	allowed = []string{"base", "prod"}
+	require.Empty(t, h.checkSaltenv(model.TreeStates, "prod"))
+	require.Contains(t, h.checkSaltenv(model.TreeStates, "dev"), "base, prod")
 }

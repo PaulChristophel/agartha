@@ -114,4 +114,48 @@ func applyTrees(t *testing.T, c *client) {
 		"version": 1, "served": true, "changes": map[string]string{"text.sls": target + ".txt:\n  file.managed:\n    - contents: third\n"},
 	}, &states)
 	apply("third")
+
+	assignStates(t, c)
+}
+
+// assignStates puts states into the highstate of the minion, in an environment that only Agartha has.
+func assignStates(t *testing.T, c *client) {
+	const target = "/tmp/e2e-highstate"
+	var tree struct {
+		ID uint `json:"id"`
+	}
+	state := func(text string) map[string]string {
+		return map[string]string{"init.sls": target + ":\n  file.managed:\n    - contents: " + text + "\n"}
+	}
+	c.must(t, http.MethodPost, "/api/v1/salt_trees", map[string]any{
+		"kind": "states", "name": "e2e", "saltenv": "dev", "served": true, "minions": []string{"e2e-*"}, "changes": state("dev"),
+	}, &tree)
+	// The one in base has the same name, and isn't part of the highstate.
+	eventually(t, runLimit, "a highstate with the states", func() bool {
+		var results map[string]struct {
+			SLS    string `json:"__sls__"`
+			Result *bool  `json:"result"`
+		}
+		answer := c.local(t, "state.highstate")
+		if json.Unmarshal(answer, &results) != nil || len(results) != 1 {
+			t.Logf("state.highstate: %.500s", answer)
+			return false
+		}
+		for _, state := range results {
+			if state.SLS != "agartha_states.e2e" {
+				t.Logf("state.highstate: %.500s", answer)
+				return false
+			}
+			require.Truef(t, state.Result != nil && *state.Result, "%s", answer)
+		}
+		return true
+	})
+	var found string
+	require.NoError(t, json.Unmarshal(c.local(t, "cmd.run", "cat "+target), &found))
+	require.Equal(t, "dev", found)
+	require.Contains(t, string(c.local(t, "state.show_top")), `"dev"`)
+
+	// Without minions, it is out of the highstate at once.
+	c.must(t, http.MethodPut, fmt.Sprintf("/api/v1/salt_trees/%d", tree.ID), map[string]any{"version": 1, "served": true}, nil)
+	require.NotContains(t, string(c.local(t, "state.show_top")), "agartha_states")
 }

@@ -17,7 +17,7 @@
 
 Salt only gets it after you turn on **Offer to the Salt master**, and only if the people who look after Salt have set up the master for it.
 
-The name can't be changed later. After you delete something, nobody but you or a superuser can use its name again, because Salt may still refer to it.
+The name and the environment can't be changed later. After you delete something, nobody but you or a superuser can use its name again, because Salt may still refer to it.
 
 ## Use your states
 
@@ -31,9 +31,34 @@ The master notices new states and changes within about 10 seconds. Before that, 
 
 Another file, such as `nginx.sls`, is `agartha_states.web.nginx`. In the states themselves, `include: [.nginx]` is enough.
 
-States can also be named in the `top.sls` of the master. Agartha never applies them by itself.
+States can also be named in the `top.sls` of the master, or be [part of the highstate](#add-states-to-the-highstate).
 
 **All minions can read these files**, as with everything on Salt's file server. Don't put passwords in them.
+
+## Add states to the highstate
+
+Under **Part of the highstate of**, enter minions by ID, or with patterns such as `web*`. Each highstate of these minions then applies your states too, also scheduled ones, besides what the top files of the master say.
+
+- Salt must let you run `state.apply` on all of these minions.
+- Whoever changes the files later needs that too. If a team edits your states, someone without it can't save new files while they are offered.
+- The states need an `init.sls`.
+- Try them with a test first: **Apply to minions…** opens the Run page with `test=True`.
+
+To take them out of the highstate, remove the minions. This doesn't undo what the states did.
+
+## Use environments
+
+An environment, which Salt calls `saltenv`, keeps states apart, such as `dev` and `prod`. Choose it when you make new states. `base` is the usual one.
+
+Different environments can have states with the same name. So you can change `web` in `dev`, try it on a few minions, and then bring it to `prod` with **Copy to another environment**. If `prod` has it already, download the files and upload them there.
+
+Apply states of another environment with:
+
+```
+state.apply agartha_states.web saltenv=dev
+```
+
+A highstate applies the states of all environments that were chosen for the minion, unless the minion is set to one environment.
 
 ## Add other files
 

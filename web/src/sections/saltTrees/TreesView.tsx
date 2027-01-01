@@ -66,7 +66,8 @@ const WrittenTrees: React.FC<{ kind: TreeKind }> = ({ kind }) => {
             <TableHead>
               <TableRow>
                 <TableCell>Name</TableCell>
-                {kind === 'pillar' && <TableCell>Minions</TableCell>}
+                {kind === 'states' && <TableCell>Environment</TableCell>}
+                <TableCell>{kind === 'states' ? 'Highstate of' : 'Minions'}</TableCell>
                 <TableCell>Owner</TableCell>
                 <TableCell>Version</TableCell>
                 <TableCell>Last changed</TableCell>
@@ -95,11 +96,10 @@ const WrittenTrees: React.FC<{ kind: TreeKind }> = ({ kind }) => {
                       </Typography>
                     )}
                   </TableCell>
-                  {kind === 'pillar' && (
-                    <TableCell sx={{ overflowWrap: 'anywhere' }}>
-                      {tree.minions.join(', ') || 'None'}
-                    </TableCell>
-                  )}
+                  {kind === 'states' && <TableCell>{tree.saltenv}</TableCell>}
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                    {tree.minions.join(', ') || 'None'}
+                  </TableCell>
                   <TableCell>
                     {tree.owner}
                     <SharingChips shared={tree.shared} teams={tree.teams} />
