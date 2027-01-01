@@ -17,9 +17,24 @@ RUN python -m venv /opt/ansible \
   && /opt/ansible/bin/pip install --no-cache-dir "ansible-core==${ANSIBLE_CORE_VERSION}" \
   && /opt/ansible/bin/ansible-galaxy collection install --collections-path /opt/ansible/collections "ansible.posix:==${ANSIBLE_POSIX_VERSION}"
 
+# The oldest version of Ansible that Agartha supports, with a Python that it knows. Runs choose it by name.
+FROM docker.io/library/python:3.12-slim-trixie AS old
+ARG OLD_ANSIBLE_CORE_VERSION=2.16.20
+ARG OLD_ANSIBLE_POSIX_VERSION=1.6.2
+RUN python3.12 -m venv /opt/agartha/ansible/2.16 \
+  && /opt/agartha/ansible/2.16/bin/pip install --no-cache-dir "ansible-core==${OLD_ANSIBLE_CORE_VERSION}" \
+  && /opt/agartha/ansible/2.16/bin/ansible-galaxy collection install \
+    --collections-path /opt/agartha/ansible/2.16/lib/python3.12/site-packages "ansible.posix:==${OLD_ANSIBLE_POSIX_VERSION}"
+
 FROM docker.io/library/python:${PYTHON_VERSION}-slim-trixie
 COPY --from=build /opt/salt/ /opt/salt/
 COPY --from=build /opt/ansible/ /opt/ansible/
+COPY --from=old /opt/agartha/ /opt/agartha/
+# All of these have the version in their names, so they fit next to the newer Python.
+COPY --from=old /usr/local/bin/python3.12 /usr/local/bin/
+COPY --from=old /usr/local/lib/libpython3.12.so.1.0 /usr/local/lib/
+COPY --from=old /usr/local/lib/python3.12/ /usr/local/lib/python3.12/
+RUN ldconfig
 RUN mkdir -p /usr/share/ansible && ln -s /opt/ansible/collections /usr/share/ansible/collections
 ENV PATH=/opt/salt/bin:/opt/ansible/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONUNBUFFERED=1
 COPY master minion /etc/salt/

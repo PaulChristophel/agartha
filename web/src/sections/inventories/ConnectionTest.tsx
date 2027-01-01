@@ -22,6 +22,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import HelpLink from 'src/components/HelpLink.tsx';
 
 import RunnerCheck from './RunnerCheck.tsx';
+import InstallEnvironment from './InstallEnvironment.tsx';
 import CapableMinions from '../playbooks/CapableMinions.tsx';
 import CredentialPicker from '../credentials/CredentialPicker.tsx';
 import { keyState, readTest, fingerprint, type KeyState } from './deviceList.ts';
@@ -94,6 +95,7 @@ const ConnectionTest: React.FC<ConnectionTestProps> = ({
       </Typography>
       <RunnerCheck key={runner} runner={runner} />
       <CapableMinions tgt={runner} tgtType="list" />
+      <InstallEnvironment key={`environment ${runner}`} runner={runner} />
       {enabled && (
         <CredentialPicker credentials={credentials} value={chosen} onChange={setChosen} />
       )}

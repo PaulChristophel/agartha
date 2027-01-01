@@ -34,6 +34,53 @@ const olderThan = (version: string, major: number, minor: number) => {
   return a < major || (a === major && b < minor);
 };
 
+// The oldest version that the tests of Agartha cover.
+const TESTED = [2, 16] as const;
+
+/** Reads the version of Ansible. Before ansible-core, the first line was “ansible-playbook 2.9.27”. */
+const versionIn = (about: string) =>
+  /\[core ([^\]\s]+)/.exec(about)?.[1] ?? /^ansible-playbook (\d\S*)/m.exec(about)?.[1] ?? '';
+
+/** Says what is wrong with an Ansible that starts but whose results can’t be read. */
+const unreadable = (version: string) =>
+  olderThan(version, 2, 11)
+    ? `Agartha can’t read the results of Ansible ${version}. Use ansible-core ${TESTED.join('.')} or later.`
+    : 'Often the collection ansible.posix is missing. Install it for all users: ansible-galaxy collection install ansible.posix -p /usr/share/ansible/collections';
+
+const untested = `Agartha is only tested with ansible-core ${TESTED.join('.')} and later. This version may work.`;
+
+/** Describes the other versions of Ansible on the runner, which runs can choose by name. */
+function readEnvironments(value: unknown): CheckItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isDict).map((entry) => {
+    const name = `Ansible environment ${text(entry.name)}`;
+    const about = text(entry.version);
+    const version = versionIn(about);
+    if (!version) {
+      return {
+        name,
+        state: 'error',
+        found: 'Doesn’t start',
+        advice: 'Install it again, or remove its folder in /opt/agartha/ansible.',
+        output: text(entry.error),
+      };
+    }
+    const own = /python version = (\d\S*)/.exec(about)?.[1];
+    const found = `${version}${own ? ` with Python ${own}` : ''}`;
+    if (!entry.works) {
+      return {
+        name,
+        state: 'error',
+        found,
+        advice: unreadable(version),
+        output: text(entry.error),
+      };
+    }
+    const old = olderThan(version, ...TESTED);
+    return { name, state: old ? 'warning' : 'ok', found, advice: old ? untested : undefined };
+  });
+}
+
 /** Turns what the check printed into a list of what is there and what is missing. */
 export function readCheck(printed: string): CheckItem[] {
   const facts: unknown = JSON.parse(printed);
@@ -56,9 +103,7 @@ export function readCheck(printed: string): CheckItem[] {
   });
 
   const about = text(facts.version);
-  // Before ansible-core, the first line was “ansible-playbook 2.9.27”.
-  const version =
-    /\[core ([^\]\s]+)/.exec(about)?.[1] ?? /^ansible-playbook (\d\S*)/m.exec(about)?.[1] ?? '';
+  const version = versionIn(about);
   if (!facts.ansible) {
     items.push({
       name: 'Ansible',
@@ -76,21 +121,22 @@ export function readCheck(printed: string): CheckItem[] {
     });
   } else {
     const own = /python version = (\d\S*)/.exec(about)?.[1];
+    const old = olderThan(version, ...TESTED);
     items.push({
       name: 'Ansible',
-      state: 'ok',
+      state: old ? 'warning' : 'ok',
+      advice: old ? untested : undefined,
       found: `${version}${own ? ` with Python ${own}` : ''}, ${text(facts.ansible)}`,
     });
     items.push({
       name: 'Results that Agartha can read',
       state: facts.works ? 'ok' : 'error',
       found: facts.works ? 'A test playbook worked' : 'A test playbook failed',
-      advice: facts.works
-        ? undefined
-        : 'Often the collection ansible.posix is missing. Install it for all users: ansible-galaxy collection install ansible.posix -p /usr/share/ansible/collections',
+      advice: facts.works ? undefined : unreadable(version),
       output: facts.works ? undefined : text(facts.error),
     });
   }
+  items.push(...readEnvironments(facts.environments));
 
   const missing = [!facts.ssh && 'ssh', !facts.ssh_keyscan && 'ssh-keyscan'].filter(Boolean);
   items.push({

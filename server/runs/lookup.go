@@ -62,7 +62,7 @@ func (s *Service) launchLookup(ctx context.Context, user model.AuthUser, lookup 
 	}
 	input := programInput(playbooks.Detail{}, model.PlaybookJob{}, map[string]any{})
 	input["lookup"] = map[string]any{"file": lookup.File, "config": lookup.Config, "keep": keep}
-	return s.startProgram(ctx, signedIn.salt, lookup.Runner, "inventory lookup", input, bundle)
+	return s.startProgram(ctx, signedIn.salt, lookup.Runner, "inventory lookup", "", input, bundle)
 }
 
 // LookUp runs a plugin with the rights that the user has now, and waits for what it finds.

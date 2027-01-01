@@ -287,9 +287,22 @@ Good to know:
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+- A runner can have several versions of Ansible, see [below](#several-versions-of-ansible).
 - A **smart list** chooses its devices from other device lists with a filter on names, groups, variables and gathered facts, each time it is used, among the lists that the user may use. Each source list becomes a group `list_<name>` with that list's variables. `POST /api/v1/inventories/smart` tries a filter.
 - **Run a command** on a device list runs one Ansible module on its devices, as the `ansible` command does, from the list's runner (`POST /api/v1/runs/adhoc`). Salt has to let the user run `cmd.run_all` on the runner, as for playbooks from it.
 - After each playbook, every run keeps Ansible's recap for each host: ok, changed, failed, unreachable, skipped, rescued and ignored. For device lists, Agartha also keeps how the last playbook went on each device and the facts that `gather_facts` or `setup` found there, without the shell's environment and without what `set_fact` sets. The device list shows both under **Last playbook**; `GET /api/v1/inventories/{id}/statuses` returns them.
+
+### Several versions of Ansible
+
+Agartha is tested with ansible-core 2.16 and the current version. Versions from 2.13 on may work too; older ones don't, because Agartha can't read their results. New versions of Ansible no longer manage hosts with an old Python, such as the 3.6 of RHEL 8, which ansible-core 2.16 still does.
+
+A runner can keep other versions next to its default one, each in a Python environment in `/opt/agartha/ansible/<name>`:
+
+- **Another Ansible version** on the page of a device list installs one there, named after its version, such as `2.16`. This needs Salt's permission for `cmd.run_all` on the runner, and a Python that the version supports, with its `venv` module: Python 3.10 to 3.12 for ansible-core 2.16. Installing it again updates it. Playbooks that are running keep the one before.
+- You can also make an environment yourself, for example with more Python packages: `python3.12 -m venv /opt/agartha/ansible/network`, then install `ansible` with its `pip`. Agartha never changes those.
+- Enter the name as **Ansible environment** when you run or save a playbook or run a command on devices, or as `environment` in the API. If the runner lacks it, the run fails and names those that it has. **Check runner** lists them with their versions.
+- Without a name, runs use the Ansible on the runner's path, as connection tests and inventory plugins always do.
+- Runs on minions or from the Salt master can't choose a version. They use the one installed there.
 
 ### Filling device lists from another system
 
@@ -547,7 +560,7 @@ The dashboard shows the versions of Salt and of the Ansible on the master. A mas
 
 ```sh
 salt=$(python3 -c 'import salt.version; print(salt.version.__version__)')
-ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/.*\[core \([^]]*\)\].*/\1/p')
+ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/^ansible-playbook \(\[core \)\{0,1\}\([0-9][^] ]*\).*/\2/p')
 salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ansible\": \"$ansible\"}"
 ```
 

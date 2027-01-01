@@ -108,6 +108,7 @@ type Run struct {
 	Diff        bool           `json:"diff,omitempty"`
 	Forks       int            `json:"forks,omitempty"`
 	Verbosity   int            `json:"verbosity,omitempty"`
+	Environment string         `json:"environment,omitempty"`
 	Credentials []string       `json:"credentials,omitempty"`
 }
 

@@ -49,16 +49,34 @@ func AnsibleVersionCommand() model.JobCommand {
 	return model.JobCommand{Client: "runner", Fun: "salt.cmd", Args: []any{"cmd.run_all", script}, Kwargs: shellOptions(nil)}
 }
 
+// environmentsFolder is where runners keep other versions of Ansible, each in a Python environment of its
+// own. The web pages install and list them there.
+const environmentsFolder = "/opt/agartha/ansible"
+
+// environmentPath puts the commands of an environment before all others. Only names that
+// environmentName allows may get here.
+func environmentPath(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(`
+if [ ! -x '%[1]s/%[2]s/bin/ansible-playbook' ]; then
+  echo 'The runner has no Ansible environment %[2]s. It has:' $(ls '%[1]s' 2>/dev/null || echo none) >&2
+  exit 1
+fi
+PATH='%[1]s/%[2]s/bin':"$PATH"`, environmentsFolder, name)
+}
+
 // programScript starts with a line that masterRunOf and runnerRunOf in the web pages read. The place is
 // master or runner.
-func programScript(title, run, place string) string {
+func programScript(title, run, place, environment string) string {
 	return fmt.Sprintf(`# Agartha %s run %s
 %s
 if ! command -v ansible-playbook >/dev/null; then
   echo 'Ansible is not installed on the %s.' >&2
   exit 1
 fi
-exec python3 -c '%s' %s %s`, title, run, ansiblePath, map[string]string{model.OnMaster: "Salt master", model.OnRunner: "runner"}[place], programSource, run, place)
+exec python3 -c '%s' %s %s`, title, run, ansiblePath+environmentPath(environment), map[string]string{model.OnMaster: "Salt master", model.OnRunner: "runner"}[place], programSource, run, place)
 }
 
 func playbookTitle(playbook playbooks.Detail) string {
@@ -197,7 +215,7 @@ func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbo
 	if err != nil {
 		return "", fmt.Errorf("encode the playbook: %w", err)
 	}
-	started, err := s.handOver(ctx, salt, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster), stdin), known)
+	started, err := s.handOver(ctx, salt, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster, ""), stdin), known)
 	if errors.Is(err, saltapi.ErrDenied) {
 		return "", ErrMasterDenied
 	}
