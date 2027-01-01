@@ -977,7 +977,7 @@ func ToRun(run model.JobRun) Run {
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {
-		step.Playbook, step.Accepts = step.Playbook.Short(), nil
+		step.Command, step.Playbook, step.Accepts = step.Command.Shown(), step.Playbook.Short(), nil
 		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown

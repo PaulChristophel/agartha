@@ -451,7 +451,7 @@ func (h handler) resolve(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return
 	}
-	c.JSON(http.StatusOK, Resolved{Command: command, Playbook: playbook})
+	c.JSON(http.StatusOK, Resolved{Command: command.Shown(), Playbook: playbook})
 }
 
 // find loads the requested job with its teams. One that the caller can't see looks like a missing one.
@@ -569,12 +569,6 @@ func (input Input) Apply(template *model.JobTemplate) {
 }
 
 func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
-	if template.Job.Args == nil {
-		template.Job.Args = []any{}
-	}
-	if template.Job.Kwargs == nil {
-		template.Job.Kwargs = map[string]any{}
-	}
 	if template.Survey == nil {
 		template.Survey = []model.SurveyQuestion{}
 	}
@@ -592,7 +586,7 @@ func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 		ID:          template.ID,
 		Name:        template.Name,
 		Description: template.Description,
-		Command:     template.Job,
+		Command:     template.Job.Shown(),
 		Playbook:    template.Playbook,
 		Steps:       template.Steps,
 		Survey:      template.Survey,
