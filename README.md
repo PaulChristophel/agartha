@@ -699,6 +699,8 @@ Superusers find **Administration** in the menu. There they can make other users 
 
 The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, who needs a second factor, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
 
+If the database is too old for the running version, because nobody ran `agartha migrate` after an update, the page says so and names the tables and columns that are missing. The server logs the same when it starts. It starts anyway, but parts of it fail until the database is updated.
+
 ### Database connections
 
 Agartha shares PostgreSQL with Salt, so each Agartha server limits how many connections it opens. When all are in use, requests and jobs wait for a free one.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
+	"github.com/PaulChristophel/agartha/server/db"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
@@ -61,6 +62,11 @@ type Status struct {
 	// Migration is the version of the database's SQL migrations.
 	Migration int  `json:"migration"`
 	Dirty     bool `json:"dirty"`
+	// Outdated tells that "agartha migrate" has to run, because this version of Agartha needs a newer
+	// database.
+	Outdated bool `json:"outdated"`
+	// Missing are the tables and columns that the database lacks.
+	Missing []string `json:"missing" example:"change_freezes"`
 	// Salt is empty if salt-api answered, and otherwise why it didn't.
 	Salt       string `json:"salt"`
 	SaltURL    string `json:"salt_url"`
@@ -358,7 +364,7 @@ func (h handler) settings(c *gin.Context) {
 // status checks the database and salt-api.
 //
 //	@Summary		Show the state of Agartha.
-//	@Description	Tells the version of the database migrations, how many users there are, and whether salt-api answers.
+//	@Description	Tells the version of the database migrations, whether the database has to be updated for this version of Agartha, how many users there are, and whether salt-api answers.
 //	@Tags			Administration
 //	@Produce		json
 //	@Success		200	{object}	Status
@@ -370,17 +376,16 @@ func (h handler) settings(c *gin.Context) {
 func (h handler) status(c *gin.Context) {
 	status := Status{SaltURL: h.salt.URL}
 	database := h.database.WithContext(c.Request.Context())
-	var migration struct {
-		Version int
-		Dirty   bool
+	schema, err := db.CheckSchema(c.Request.Context(), h.database)
+	if err != nil {
+		fail(c, "check the database", err)
+		return
 	}
-	// Before the first migration, the table doesn't exist; the version stays 0.
-	if database.Raw("SELECT version, dirty FROM schema_migrations LIMIT 1").Scan(&migration).Error == nil {
-		status.Migration, status.Dirty = migration.Version, migration.Dirty
-	}
+	status.Migration, status.Dirty = schema.Migration, schema.Dirty
+	status.Outdated, status.Missing = schema.Outdated(), schema.Missing
 	// Scan clears what it scans into, so the counts get their own struct.
 	var counts struct{ Users, Active, Superusers int64 }
-	err := database.Raw(`SELECT count(*) AS users, count(*) FILTER (WHERE is_active) AS active,
+	err = database.Raw(`SELECT count(*) AS users, count(*) FILTER (WHERE is_active) AS active,
 		count(*) FILTER (WHERE is_active AND is_superuser) AS superusers FROM auth_user`).Scan(&counts).Error
 	if err != nil {
 		fail(c, "check the database", err)

@@ -64,6 +64,10 @@ export interface Setting {
 export interface AdminStatus {
   migration: number;
   dirty: boolean;
+  /** Whether “agartha migrate” has to run for this version of Agartha. */
+  outdated: boolean;
+  /** The tables and columns that the database lacks. */
+  missing: string[];
   /** Empty if salt-api answered. */
   salt: string;
   salt_url: string;
