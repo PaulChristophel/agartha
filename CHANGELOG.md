@@ -4,6 +4,32 @@ All notable changes to Agartha are listed here, newest first. Each change is des
 in [changelog/](changelog/README.md) and gathered here when it is released, in the manner of Salt's
 changelog. Releases before 0.25.0 are not listed; see the Git history for those.
 
+## 0.71.0 (2027-01-01)
+
+### Upgrade Notes
+
+- Run `agartha migrate` with this version before you start it. It adds the columns for reporting results
+  to Git. [#289](https://github.com/PaulChristophel/agartha/pull/289)
+
+### Fixed
+
+- When salt-api stops or returns a server error while it starts a job, Agartha looks for the job in
+  Salt's records for up to two minutes and follows it, instead of marking the run as failed although the
+  job runs. This doesn't work for jobs on the Salt master, whose message now says that they may have run. [#283](https://github.com/PaulChristophel/agartha/pull/283)
+- `agartha migrate` no longer hangs behind a connection pooler such as PgBouncer in transaction mode.
+  Its lock used to stay behind on a pooled server connection when a migration was interrupted, and kept
+  every later migration of the database waiting without a word, for as long as the pooler kept that
+  connection. A migration that waits now logs which session holds the lock, once a minute. [#290](https://github.com/PaulChristophel/agartha/pull/290)
+
+### Added
+
+- When Agartha doesn't know whether Salt got a job, the run says that Agartha looks for the job in Salt's
+  records, instead of only showing "Starting" for minutes. [#287](https://github.com/PaulChristophel/agartha/pull/287)
+- A schedule that a push or tag in Git starts can mark the commit as pending, passed or failed on GitHub,
+  GitLab, Gitea or Forgejo, with a link to the run. Turn on **Report the result to Git** in the schedule,
+  and choose a Git access token that may write commit statuses. The Git server must be listed in
+  `playbooks.import_hosts`. [#289](https://github.com/PaulChristophel/agartha/pull/289)
+
 ## 0.70.0 (2027-01-01)
 
 ### Upgrade Notes
