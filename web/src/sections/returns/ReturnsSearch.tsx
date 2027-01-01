@@ -13,6 +13,9 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import useDebounce from 'src/hooks/useDebounce.ts';
 import useFetchFunKeys from 'src/hooks/saltReturn/useFetchFunKeys.ts';
 
+import { functionLabel, splitFunctions } from 'src/utils/saltFunctions.ts';
+
+import { ArgumentsFilter } from 'src/components/RanFields.tsx';
 import FilterTypeaheadSelect, {
   type FilterTypeaheadOption,
 } from 'src/components/FilterTypeaheadSelect.tsx';
@@ -34,8 +37,12 @@ interface ReturnsSearchProps {
   setJidString: (value: string) => void;
   minionID: string;
   setMinionID: (value: string) => void;
+  /** The list shows only the minion with exactly this ID. */
+  isWholeID: boolean;
   fun: string;
   setFun: (value: string) => void;
+  args: string;
+  setArgs: (value: string) => void;
   success: string;
   setSuccess: (value: string) => void;
   since: string;
@@ -61,6 +68,7 @@ const operatorOptions: FilterTypeaheadOption<ReturnFilterOperator>[] = [
   { value: 'contains', label: 'contains' },
   { value: 'icontains', label: 'contains (ignore case)' },
   { value: 'regex', label: 'regular expression' },
+  { value: 'includes', label: 'list includes' },
   { value: 'exists', label: 'exists' },
   { value: 'not_exists', label: 'does not exist' },
 ];
@@ -86,8 +94,11 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
   setJidString,
   minionID,
   setMinionID,
+  isWholeID,
   fun,
   setFun,
+  args,
+  setArgs,
   success,
   setSuccess,
   since,
@@ -225,6 +236,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           label="Minion ID"
           value={minionID}
           onChange={(event) => setMinionID(event.target.value)}
+          helperText={isWholeID ? 'Only this minion' : undefined}
           sx={{ flex: '1 1 220px' }}
         />
       </Tooltip>
@@ -237,18 +249,23 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           freeSolo
           options={allFunKeys}
           loading={loading}
-          value={fun ? fun.split(',') : []}
+          value={splitFunctions(fun)}
+          getOptionLabel={functionLabel}
           inputValue={inputValue}
           sx={{ flex: '2 1 320px' }}
           onInputChange={(_event, newInputValue) => {
             setInputValue(newInputValue);
-            setAllFunKeys([]);
             setPage(1);
           }}
           onChange={handleFunChange}
           renderValue={(value: string[], getItemProps) =>
             value.map((option: string, index: number) => (
-              <Chip variant="outlined" label={option} {...getItemProps({ index })} key={option} />
+              <Chip
+                variant="outlined"
+                label={functionLabel(option)}
+                {...getItemProps({ index })}
+                key={option}
+              />
             ))
           }
           renderInput={(params) => (
@@ -269,6 +286,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
           }}
         />
       </Tooltip>
+      <ArgumentsFilter value={args} onChange={setArgs} />
       <Tooltip {...hoverHelpProps} title="Show only returns that succeeded or failed.">
         <TextField
           select
@@ -435,7 +453,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
             <Tooltip
               {...hoverHelpProps}
               title={
-                'Enter a dot-separated nested path, such as fun_args.0 or changes.diff. Numeric components select array indexes. Escape a literal dot as \\.'
+                'Enter a dot-separated nested path, such as changes.diff. Numeric components select array indexes. Escape a literal dot as \\.'
               }
             >
               <TextField
@@ -451,7 +469,7 @@ const ReturnsSearch: React.FC<ReturnsSearchProps> = ({
             </Tooltip>
             <Tooltip
               {...hoverHelpProps}
-              title="Choose how the selected JSON value is compared. Numeric and string comparisons enforce compatible value types."
+              title="Choose how the selected JSON value is compared. For a list, “list includes” finds a whole item, and “contains” and regular expressions look at the text of its items."
             >
               <FilterTypeaheadSelect
                 label="Comparison"

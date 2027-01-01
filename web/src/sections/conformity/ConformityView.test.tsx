@@ -15,6 +15,7 @@ vi.mock('src/api/client.ts', () => ({
 
 const LIST = '/api/v1/conformity';
 const SUMMARY = '/api/v1/conformity/summary';
+const FAILING = '/api/v1/conformity/failing_states';
 const REFRESH = '/api/v1/conformity/refresh';
 const get = vi.mocked(apiClient.get);
 const post = vi.mocked(apiClient.post);
@@ -95,6 +96,20 @@ describe('ConformityView', () => {
         return Promise.resolve({ data: { ...summary, refreshed_at: refreshedAt } });
       }
       if (url === REFRESH) return Promise.resolve({ data: { status: refreshStatus, message: '' } });
+      if (url === `${FAILING}/minions`) return Promise.resolve({ data: ['web1', 'web2', 'web6'] });
+      if (url === FAILING) {
+        return Promise.resolve({
+          data: [
+            {
+              state: 'pkg.installed',
+              state_id: 'nginx',
+              sls: 'web',
+              minions: 7,
+              examples: ['web1', 'web2'],
+            },
+          ],
+        });
+      }
       return Promise.reject(new Error('Not expected'));
     });
   });
@@ -109,6 +124,44 @@ describe('ConformityView', () => {
       '/conformity/web1?filter=failed'
     );
     expect(screen.queryByRole('link', { name: '0 changed on web1' })).not.toBeInTheDocument();
+  });
+
+  it('loads the most common failing states on demand', async () => {
+    await open();
+    const button = await screen.findByRole('button', { name: /most common failing states/ });
+    expect(get.mock.calls.some(([url]) => url === FAILING)).toBe(false);
+    await userEvent.click(button);
+    const table = await screen.findByRole('table', { name: 'Most common failing states' });
+    expect(within(table).getByText('pkg.installed')).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'web2' })).toHaveAttribute(
+      'href',
+      '/conformity/web2?filter=failed'
+    );
+  });
+
+  it('lists all minions of a failing state to run a command on them', async () => {
+    await open();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /most common failing states/ })
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Show the 7 minions/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('3 of 3 selected')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith(
+      `${FAILING}/minions`,
+      expect.objectContaining({
+        params: { state: 'pkg.installed', state_id: 'nginx', sls: 'web' },
+      })
+    );
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Select web2' }));
+    expect(dialog.getByRole('link', { name: 'Run a command on these' })).toHaveAttribute(
+      'href',
+      '/run?tgt=web1%2Cweb6&tgt_type=list'
+    );
+    expect(dialog.getByRole('link', { name: 'Run this state' })).toHaveAttribute(
+      'href',
+      '/run?tgt=web1%2Cweb6&tgt_type=list&fun=state.sls_id&args=nginx%2Cweb'
+    );
   });
 
   it('sorts counts from high to low first', async () => {

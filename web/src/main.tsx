@@ -9,7 +9,11 @@ import { queryClient } from './api/queryClient.ts';
 
 // ----------------------------------------------------------------------
 
-const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
+const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement, {
+  // The browser tests look for this message.
+  onCaughtError: (error, { componentStack }) =>
+    console.error('A page crashed:', error, componentStack),
+});
 
 root.render(
   <HelmetProvider>

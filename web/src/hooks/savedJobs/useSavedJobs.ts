@@ -8,6 +8,7 @@ import type { Answers, SurveyQuestion } from 'src/sections/survey/survey.ts';
 
 import type { Sharing } from '../teams/useTeams.ts';
 import type { PlaybookJob } from '../runs/useRuns.ts';
+import type { Notifications } from '../schedules/useSchedules.ts';
 
 /** A condition of a step: the result of an earlier one, counted from 0. */
 export interface StepAfter {
@@ -34,13 +35,20 @@ export interface RolloutStep {
   wait: number;
   /** Whether someone has to let the step start. */
   approval?: boolean;
+  /** Whether that has to be someone other than who started the rollout. */
+  approval_by_other?: boolean;
   /** Minutes to wait for that before the step counts as failed. 0 or missing is 7 days. */
   approval_timeout?: number;
   /** Minutes that the step may take. */
   time_limit: number;
 }
 
-export interface SavedJobInput extends Sharing {
+/** What happens to a new run of a job while another one hasn’t finished. */
+export type Overlap = 'allow' | 'refuse' | 'queue';
+
+/** The notifications are for runs that someone starts by hand or with an API token. */
+export interface SavedJobInput extends Sharing, Partial<Notifications> {
+  overlap?: Overlap;
   name: string;
   description: string;
   /** Empty if the job runs a playbook. */
@@ -63,6 +71,18 @@ export interface SavedJob extends SavedJobInput {
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * Whether the server has to start a job, because it follows the job afterwards or may have to queue
+ * it. Salt gets other commands right away.
+ */
+export const startsOnServer = ({
+  playbook,
+  steps,
+  notify = 'never',
+  overlap = 'allow',
+}: SavedJob) =>
+  Boolean(playbook) || Boolean(steps?.length) || notify !== 'never' || overlap !== 'allow';
 
 const URL = '/api/v1/saved_jobs';
 

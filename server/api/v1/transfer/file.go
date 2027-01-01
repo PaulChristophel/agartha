@@ -38,6 +38,8 @@ type Inventory struct {
 	Ansible *model.InventoryAnsible `json:"ansible,omitempty"`
 	// Smart chooses the devices from other device lists, which it names.
 	Smart *SmartFilter `json:"smart,omitempty"`
+	// MaxRuns limits how many playbooks the runner works on at once. Without it, there is no limit.
+	MaxRuns int `json:"max_runs,omitempty"`
 }
 
 // SmartFilter is the filter of a smart device list, with the names of the lists to look in.
@@ -68,6 +70,12 @@ type Job struct {
 	Playbook    *Run       `json:"playbook,omitempty"`
 	Steps       []Step     `json:"steps,omitempty"`
 	Survey      []Question `json:"survey,omitempty"`
+	// Notify is failure or always. Without it, the job tells nobody. The channels are those of the
+	// configuration, by name, and @me.
+	Notify   string   `json:"notify,omitempty"`
+	Channels []string `json:"channels,omitempty"`
+	// Overlap is refuse or queue. Without it, runs of the job may overlap.
+	Overlap string `json:"overlap,omitempty"`
 }
 
 // Command is a model.JobCommand without its empty fields. An inventory is given by name.
@@ -110,11 +118,13 @@ type Step struct {
 	Tgt     string         `json:"tgt,omitempty"`
 	TgtType string         `json:"tgtType,omitempty"`
 	// After is missing if the step before has to succeed. An empty list starts with the rollout.
-	After     *[]model.StepAfter `json:"after,omitempty"`
-	Any       bool               `json:"any,omitempty"`
-	Wait      int                `json:"wait,omitempty"`
-	Approval  bool               `json:"approval,omitempty"`
-	TimeLimit int                `json:"time_limit"`
+	After    *[]model.StepAfter `json:"after,omitempty"`
+	Any      bool               `json:"any,omitempty"`
+	Wait     int                `json:"wait,omitempty"`
+	Approval bool               `json:"approval,omitempty"`
+	// ApprovalByOther keeps whoever started the rollout from approving the step.
+	ApprovalByOther bool `json:"approval_by_other,omitempty"`
+	TimeLimit       int  `json:"time_limit"`
 	// ApprovalTimeout is in minutes; 0 is 7 days.
 	ApprovalTimeout int `json:"approval_timeout,omitempty"`
 }

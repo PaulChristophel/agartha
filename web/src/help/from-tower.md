@@ -11,7 +11,7 @@ Most of what you know from Ansible Tower or AWX is here under another name.
 | Inventory | [Inventory](/inventories) | A named group of minions, or a **device list** |
 | Smart inventory | Device list with **Chosen from other lists** | Filters on names, groups, variables and facts |
 | Dynamic inventory | **Fill from another system…** on a device list | Uses the same Ansible plugins |
-| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval, which times out as failed |
+| Workflow | **Rollout** in Saved jobs | Steps can branch, wait and ask for an approval, which times out as failed and can need someone other than whoever started the rollout |
 | Workflow visualizer | The graph in the rollout's dialog | Click **+** to add a step, drag it onto another step to link them, click a line to change it |
 | Survey | **Ask for values when it runs…** | |
 | Schedule | [Schedule](/schedules) | Runs with your own permissions |

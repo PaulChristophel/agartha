@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -28,7 +29,8 @@ const (
 // superusers are explicit operational overrides; ordinary users are authorized
 // from the effective Salt permissions cached after Salt login.
 //
-// It also sets the minions whose data the handlers may return.
+// It also sets the minions whose data the handlers may return, which salt.restrict_minions limits, and
+// with salt.restrict_pillar those whose pillar they may.
 func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := AuthenticatedUser(c)
@@ -37,8 +39,16 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
+		options := config.Current().Salt
+		set := func(scope saltaccess.Scope) {
+			// The job results that hold pillar are hidden from such tokens too then.
+			if options.RestrictPillar && !ReadsPillar(c) {
+				scope = scope.WithoutPillar()
+			}
+			saltaccess.Set(c, scope)
+		}
 		if user.IsSuperuser || user.IsStaff {
-			saltaccess.Set(c, saltaccess.Everything())
+			set(saltaccess.Everything())
 			c.Next()
 			return
 		}
@@ -57,7 +67,17 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 			c.Abort()
 			return
 		}
-		saltaccess.Set(c, saltaccess.Parse(permissions))
+		scope := saltaccess.Parse(permissions)
+		if options.RestrictMinions {
+			scope = scope.RestrictMinions(permissions)
+		}
+		if options.RestrictPillar {
+			scope = scope.RestrictPillar(permissions)
+		}
+		if options.RestrictCache {
+			scope = scope.RestrictCache(permissions)
+		}
+		set(scope)
 		c.Next()
 	}
 }
@@ -73,7 +93,7 @@ func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
 		}
 		var settings model.UserSettings
 		// Without stored permissions, the user hasn't signed in to Salt.
-		if err := database.Select("salt_permissions").Where("user_id = ?", user.ID).Limit(1).Find(&settings).Error; err != nil {
+		if err := database.WithContext(c.Request.Context()).Select("salt_permissions").Where("user_id = ?", user.ID).Limit(1).Find(&settings).Error; err != nil {
 			httputil.NewError(c, http.StatusInternalServerError, "Unable to authorize Salt access.")
 			c.Abort()
 			return
@@ -131,6 +151,22 @@ func SaltWheelPermissionRequired(database *gorm.DB, function string) gin.Handler
 	}
 }
 
+// HasWheelPermission tells whether the user may use a wheel function, for handlers that leave
+// something out otherwise. If it can't find out, it answers the request and returns false for ok.
+func HasWheelPermission(c *gin.Context, database *gorm.DB, function string) (allowed, ok bool) {
+	user, ok := AuthenticatedUser(c)
+	if !ok {
+		httputil.NewError(c, http.StatusUnauthorized, "User authorization context is missing.")
+		c.Abort()
+		return false, false
+	}
+	if user.IsSuperuser || user.IsStaff {
+		return true, true
+	}
+	permissions, ok := loadSaltPermissions(c, database, user.ID)
+	return ok && hasWheelPermission(permissions, function), ok
+}
+
 // SaltWheelAdministrationRequired protects raw salt_keys access, including
 // master-key material. Scoped wheel grants are insufficient for this boundary.
 func SaltWheelAdministrationRequired(database *gorm.DB) gin.HandlerFunc {
@@ -180,7 +216,7 @@ func AdministrationRequired() gin.HandlerFunc {
 
 func loadSaltPermissions(c *gin.Context, database *gorm.DB, userID uint) (any, bool) {
 	var settings model.UserSettings
-	err := database.Select("salt_permissions").Where("user_id = ?", userID).First(&settings).Error
+	err := database.WithContext(c.Request.Context()).Select("salt_permissions").Where("user_id = ?", userID).First(&settings).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			httputil.NewError(c, http.StatusForbidden, "Permission denied: no Salt permissions are available.")

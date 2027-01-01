@@ -25,7 +25,10 @@ import { useSession } from 'src/api/session.ts';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import TeamDialog from './TeamDialog.tsx';
+import SourceChip from './SourceChip.tsx';
 import MembersDialog from './MembersDialog.tsx';
+import SaltGroupsDialog from './SaltGroupsDialog.tsx';
+import SaltPermissionsDialog from './SaltPermissionsDialog.tsx';
 
 const TeamsView: React.FC = () => {
   const superuser = useSession().authUser?.is_superuser === true;
@@ -34,6 +37,8 @@ const TeamsView: React.FC = () => {
   const remove = useDeleteTeam();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Team | 'new' | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [inspecting, setInspecting] = useState<Team | null>(null);
   const [members, setMembers] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Team | null>(null);
   // The list changes while the dialog is open.
@@ -44,6 +49,7 @@ const TeamsView: React.FC = () => {
       team.name,
       team.description,
       ...team.groups,
+      ...team.salt_groups,
       ...team.members.flatMap(({ username, name }) => [username, name]),
     ].some((text) => text?.toLowerCase().includes(wanted))
   );
@@ -53,14 +59,18 @@ const TeamsView: React.FC = () => {
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="h4">Teams</Typography>
         {superuser && (
-          <Button variant="contained" onClick={() => setEditing('new')}>
-            New team
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={() => setAdding(true)}>Add from Salt</Button>
+            <Button variant="contained" onClick={() => setEditing('new')}>
+              New team
+            </Button>
+          </Stack>
         )}
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Saved jobs, playbooks, inventories and credentials can be shared with a team instead of
-        everyone. Teams grant no access to minions: Salt still decides who can run what where.
+        everyone. Salt decides what can run where. Teams only give access to minions through the
+        Salt groups that superusers choose for them.
       </Typography>
       {superuser && (
         <FormControlLabel
@@ -95,6 +105,7 @@ const TeamsView: React.FC = () => {
                 <TableCell>Name</TableCell>
                 <TableCell>Members</TableCell>
                 <TableCell>LDAP groups</TableCell>
+                <TableCell>Salt groups</TableCell>
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
@@ -119,6 +130,13 @@ const TeamsView: React.FC = () => {
                   </TableCell>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>{team.groups.join('; ')}</TableCell>
                   <TableCell>
+                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                      {team.salt_groups.map((name) => (
+                        <SourceChip key={name} group={name} label={name} />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
                     {team.editable && (
                       <>
                         <Button size="small" onClick={() => setMembers(team.id)}>
@@ -128,6 +146,11 @@ const TeamsView: React.FC = () => {
                           Edit
                         </Button>
                       </>
+                    )}
+                    {superuser && (
+                      <Button size="small" onClick={() => setInspecting(team)}>
+                        Salt permissions
+                      </Button>
                     )}
                     {superuser && (
                       <Button size="small" color="error" onClick={() => setDeleting(team)}>
@@ -146,6 +169,10 @@ const TeamsView: React.FC = () => {
           team={editing === 'new' ? undefined : editing}
           onClose={() => setEditing(null)}
         />
+      )}
+      {adding && <SaltGroupsDialog onClose={() => setAdding(false)} />}
+      {inspecting && (
+        <SaltPermissionsDialog team={inspecting} onClose={() => setInspecting(null)} />
       )}
       {open && <MembersDialog team={open} onClose={() => setMembers(null)} />}
       {deleting && (

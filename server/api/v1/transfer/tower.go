@@ -483,7 +483,7 @@ func (t *tower) explain(item towerJob) {
 	for text, applies := range map[string]bool{
 		"Tower runs it on a schedule. Add that under Schedules, and turn the one in Tower off first.":                                      len(item.Related.Schedules) > 0,
 		"Tower starts it with a webhook. Set that up under Schedules.":                                                                     item.Webhook != "",
-		"Tower sends notifications for it. In Agartha, schedules do that.":                                                                 len(item.Related.OnError)+len(item.Related.OnSuccess)+len(item.Related.OnStart) > 0,
+		"Tower sends notifications for it. Saved jobs and schedules have that under Notify.":                                               len(item.Related.OnError)+len(item.Related.OnSuccess)+len(item.Related.OnStart) > 0,
 		"Tower asks for extra variables when it starts. Add the ones that people use to its survey.":                                       item.AskVariables,
 		"It had a time limit in Tower. In Agartha, schedules and rollouts have one.":                                                       item.Timeout > 0,
 		"Tower splits it into slices. In Agartha, it runs as one.":                                                                         item.Slices > 1,

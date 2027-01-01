@@ -56,14 +56,74 @@ jobs:
           --output server/docs/v1
       - name: Run Go tests
         run: go test ./...
+      - name: Run Python tests
+        env:
+          AGARTHA_TEST_DATABASE_URL: postgres://agartha:agartha@localhost:5432/agartha_migration_test?sslmode=disable
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install psycopg2-binary==2.9.13 'psycopg[binary]==3.3.6' cryptography==51.0.0
+          "$RUNNER_TEMP/python/bin/python" -m unittest discover -v -s extras/tests
       - name: Run Go vet
         run: go vet ./...
       - name: Run Go lint
         uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v${{ steps.toolchain.outputs.GOLANGCI_LINT }}
-          args: --build-tags=integration
-      - name: Verify migration contracts
+          args: --build-tags=integration,e2e
+      - name: Verify migration contracts, the queue of runs and small connection pools
         env:
           AGARTHA_TEST_DATABASE_URL: postgres://agartha:agartha@localhost:5432/agartha_migration_test?sslmode=disable
-        run: go test -tags=integration ./server/db -run '^TestSQLMigrationsSaltCacheCompatibility$' -count=1
+        run: |
+          go test -tags=integration ./server/db -run '^TestSQLMigrationsSaltCacheCompatibility$' -count=1
+          go test -tags=integration ./server/model/salt -run '^TestSucceeded$' -count=1
+          go test -race -tags=integration ./server/db -run '^TestSmallPool' -count=1
+          go test -race -tags=integration ./server/saltlogin -count=1
+          go test -race -tags=integration ./server/runs -count=1
+          go test -race -tags=integration ./server/auth -count=1
+          go test -race -tags=integration ./server/routes -run '^TestServiceAccountTokens$' -count=1
+          go test -tags=integration ./server/api/v1/tokens -count=1
+          go test -tags=integration ./server/credentials ./server/api/v1/credentials -count=1
+          go test -tags=integration ./server/upkeep -run '^TestAuditCleanupOnSeveralServers$' -count=1
+          go test -tags=integration ./server/saltaccess -run '^TestHiddenPillar$' -count=1
+          go test -tags=integration ./server/api/v1/saltMinion/get -run '^TestRestrictedPillar$' -count=1
+
+  e2e:
+    name: End-to-end with Salt and Ansible
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read tool versions
+        id: toolchain
+        run: sed -nE 's/^ARG ([A-Z_]+)_VERSION=(.+)$/\1=\2/p' glibc.podmanfile >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.toolchain.outputs.GO }}
+          cache-dependency-path: go.sum
+      - uses: pnpm/setup@v3
+        with:
+          version: ${{ steps.toolchain.outputs.PNPM }}
+          runtime: node@${{ steps.toolchain.outputs.NODE }}
+          cache: true
+          cache-dependency-path: web/pnpm-lock.yaml
+          install: false
+      - name: Install the browser
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec playwright install --with-deps --only-shell chromium
+      # Unlike Docker Compose, it needs no Podman service.
+      - name: Install podman-compose
+        run: |
+          python3 -m venv "$RUNNER_TEMP/podman-compose"
+          "$RUNNER_TEMP/podman-compose/bin/pip" install podman-compose==1.6.0
+      - name: Run the end-to-end test
+        env:
+          PODMAN_COMPOSE_PROVIDER: ${{ runner.temp }}/podman-compose/bin/podman-compose
+        run: make test-e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+          path: web/test-results/**/*.png

@@ -35,8 +35,12 @@ type Config struct {
 	Playbooks     PlaybookOptions     `mapstructure:"playbooks" yaml:"playbooks"`
 	Notifications NotificationOptions `mapstructure:"notifications" yaml:"notifications"`
 	APITokens     APITokenOptions     `mapstructure:"api_tokens" yaml:"api_tokens"`
+	Conformity    ConformityOptions   `mapstructure:"conformity" yaml:"conformity"`
+	Alerts        AlertOptions        `mapstructure:"alerts" yaml:"alerts"`
+	Cleanup       CleanupOptions      `mapstructure:"cleanup" yaml:"cleanup"`
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
+	Metrics       MetricsOptions      `mapstructure:"metrics" yaml:"metrics"`
 }
 
 func NewConfig() *Config {
@@ -52,7 +56,7 @@ func NewConfig() *Config {
 			IdleTimeout:       60 * time.Second,
 			ShutdownTimeout:   15 * time.Second,
 		},
-		Auth: AuthOptions{MaxFailedSignIns: 5},
+		Auth: AuthOptions{MaxFailedSignIns: 5, RequireTwoFactor: TwoFactorOff},
 		LDAP: LDAPOptions{
 			Server:            "ldap.example.com",
 			User:              "user",
@@ -74,6 +78,12 @@ func NewConfig() *Config {
 			RetryInitialBackoff: time.Second,
 			RetryMaxBackoff:     10 * time.Second,
 			RetryMultiplier:     2,
+
+			MaxOpenConnections:    20,
+			MaxIdleConnections:    5,
+			ConnectionMaxLifetime: 30 * time.Minute,
+			ConnectionMaxIdleTime: 5 * time.Minute,
+
 			Tables: SaltDBTables{
 				JIDs:        "jids",
 				SaltCache:   "salt_cache",
@@ -84,10 +94,11 @@ func NewConfig() *Config {
 			},
 		},
 		Salt: SaltOptions{
-			URL:         "",
-			ExternalURL: "",
-			Auth:        "agartha",
-			Insecure:    false,
+			URL:           "",
+			ExternalURL:   "",
+			Auth:          "agartha",
+			Insecure:      false,
+			RestrictCache: true,
 		},
 		SAML: SAMLOptions{
 			MetadataURL: "",
@@ -119,7 +130,9 @@ func NewConfig() *Config {
 			Email:    EmailOptions{Security: EmailStartTLS},
 			Channels: []NotificationChannel{},
 		},
-		APITokens: APITokenOptions{MaxDays: 365, DefaultDays: 90},
+		APITokens:  APITokenOptions{MaxDays: 365, DefaultDays: 90},
+		Conformity: ConformityOptions{RefreshHours: 24},
+		Alerts:     AlertOptions{QuietDays: 3, Conformity: true, NewKeys: true, Failures: true},
 	}
 }
 
@@ -192,14 +205,38 @@ func (c Config) ValidateForServe() error {
 	if err := c.APITokens.validate(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := c.Alerts.validate(c.Notifications.Channels); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Cleanup.validate(c.Alerts); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Conformity.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Auth.validateTwoFactor(c.Credentials); err != nil {
+		errs = append(errs, err)
+	}
 	if err := c.Credentials.validate(); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.Forward.validate(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := c.Metrics.validate(); err != nil {
+		errs = append(errs, err)
+	}
 
 	return errors.Join(errs...)
+}
+
+// ValidateForReencrypt validates what encrypting the stored credentials again needs.
+func (c Config) ValidateForReencrypt() error {
+	err := errors.Join(c.ValidateDatabase(), c.Credentials.validate())
+	if err == nil && c.Credentials.KeyBytes() == nil {
+		return errors.New("credentials.key is not set, so the credential store is off")
+	}
+	return err
 }
 
 // EffectiveAuthMethods returns the explicitly configured authentication
@@ -261,6 +298,9 @@ func (c Config) ValidateDatabase() error {
 	}
 	if c.DB.RetryMultiplier < 1 {
 		errs = append(errs, errors.New("db.retry_multiplier must be at least 1"))
+	}
+	if err := c.DB.validatePool(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

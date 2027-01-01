@@ -93,13 +93,28 @@ func (s *Service) startDue(ctx context.Context) error {
 		return err
 	}
 	for _, run := range claimed {
-		if run.State == model.RunMissed {
-			s.pending.Go(func() { s.tell(run) })
-			continue
-		}
-		s.pending.Go(func() { s.runSchedule(run) })
+		s.begin(run)
 	}
 	return nil
+}
+
+// begin goes on with the stored run of a schedule. If it is queued, there is nothing to do yet.
+func (s *Service) begin(run model.JobRun) {
+	switch run.State {
+	case model.RunMissed:
+		// Everyone knows about a freeze, and a frequent schedule would tell about it all the time.
+		if !run.Frozen {
+			s.pending.Go(func() { s.tell(run) })
+		}
+	case model.RunStarting:
+		s.pending.Go(func() { s.runSchedule(run) })
+	}
+}
+
+// hold locks a schedule, so that two servers don't both find that nothing of it runs.
+func hold(tx *gorm.DB, id uint) error {
+	var locked model.JobSchedule
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, id).Error
 }
 
 // claim stores the run and when the schedule comes up next.
@@ -111,18 +126,10 @@ func (s *Service) claim(tx *gorm.DB, schedule model.JobSchedule) (model.JobRun, 
 		return model.JobRun{}, fmt.Errorf("load the job of schedule %d: %w", schedule.ID, err)
 	}
 	run := newRun(schedule, job.Name)
-	var unfinished int64
-	if err := tx.Model(&model.JobRun{}).Where("schedule_id = ? AND state IN ?", schedule.ID, active).Count(&unfinished).Error; err != nil {
+	if now.Sub(due) > maxDelay {
+		miss(&run, "Agartha wasn't running at the time.")
+	} else if err := placeScheduled(tx, &run); err != nil {
 		return run, err
-	}
-	switch {
-	case now.Sub(due) > maxDelay:
-		run.Message = "Agartha wasn't running at the time."
-	case unfinished > 0:
-		run.Message = "The previous run hadn't finished."
-	}
-	if run.Message != "" {
-		run.State, run.FinishedAt = model.RunMissed, &now
 	}
 	if err := tx.Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
 		return run, err
@@ -135,6 +142,41 @@ func (s *Service) claim(tx *gorm.DB, schedule model.JobSchedule) (model.JobRun, 
 	}
 	schedule.Enabled = schedule.NextRun != nil
 	return run, tx.Model(&schedule).Select("NextRun", "Enabled").UpdateColumns(&schedule).Error
+}
+
+func miss(run *model.JobRun, message string) {
+	now := time.Now()
+	run.State, run.FinishedAt, run.Message = model.RunMissed, &now, message
+}
+
+// placeScheduled is place for a run whose time has come. It is missed if the one before hasn't
+// finished, even if that one is only queued, so that a slow job doesn't pile up. The caller has to
+// hold a lock on the schedule.
+func placeScheduled(tx *gorm.DB, run *model.JobRun) error {
+	var before int64
+	if err := tx.Model(&model.JobRun{}).Where("schedule_id = ? AND state IN ?", *run.ScheduleID, unfinished).Count(&before).Error; err != nil {
+		return err
+	}
+	if before > 0 {
+		miss(run, "The previous run hadn't finished.")
+		rules, err := loadRules(tx, *run)
+		if err != nil {
+			return err
+		}
+		run.Frozen = rules.frozenBy(*run, nil) != nil
+		return nil
+	}
+	err := place(tx, run)
+	if frozen, ok := errors.AsType[*FrozenError](err); ok {
+		miss(run, frozen.Error())
+		run.Frozen = true
+		return nil
+	}
+	if errors.Is(err, ErrBusy) {
+		miss(run, "Another run of the same job hadn't finished.")
+		return nil
+	}
+	return err
 }
 
 func newRun(schedule model.JobSchedule, name string) model.JobRun {
@@ -174,39 +216,39 @@ func (s *Service) Trigger(ctx context.Context, schedule model.JobSchedule, trigg
 	run := newRun(schedule, schedule.Job.Name)
 	run.Trigger = trigger
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Two webhooks at the same time must not both find nothing running.
-		var locked model.JobSchedule
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, schedule.ID).Error; err != nil {
+		if err := hold(tx, schedule.ID); err != nil {
 			return err
 		}
-		var unfinished int64
-		if err := tx.Model(&model.JobRun{}).Where("schedule_id = ? AND state IN ?", schedule.ID, active).Count(&unfinished).Error; err != nil {
+		if err := placeScheduled(tx, &run); err != nil {
 			return err
 		}
-		if unfinished > 0 {
-			now := time.Now()
-			run.State, run.FinishedAt, run.Message = model.RunMissed, &now, "The previous run hadn't finished."
-		}
-		return tx.Omit("User", "Schedule", "Parent").Create(&run).Error
+		return create(tx, &run, nil)
 	})
 	if err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
-	if run.State == model.RunMissed {
-		s.pending.Go(func() { s.tell(run) })
-	} else {
-		s.pending.Go(func() { s.runSchedule(run) })
-	}
+	s.begin(run)
 	return run, nil
 }
 
-// StartSchedule runs the job of a schedule now, in the same way as when its time comes.
-func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string) (model.JobRun, error) {
+// StartSchedule runs the job of a schedule now, in the same way as when its time comes. It can return
+// ErrBusy or a FrozenError, because whoever asked for it is there to try again.
+func (s *Service) StartSchedule(ctx context.Context, schedule model.JobSchedule, name string, start Start) (model.JobRun, error) {
 	run := newRun(schedule, name)
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
+	run.ByHand = start == ByHand
+	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := hold(tx, schedule.ID); err != nil {
+			return err
+		}
+		if err := place(tx, &run); err != nil {
+			return err
+		}
+		return create(tx, &run, nil)
+	})
+	if err != nil {
 		return run, fmt.Errorf("store the run: %w", err)
 	}
-	s.pending.Go(func() { s.runSchedule(run) })
+	s.begin(run)
 	return run, nil
 }
 
@@ -249,6 +291,15 @@ func (s *Service) runSchedule(run model.JobRun) {
 	}
 	if problem != "" {
 		s.finish(run, model.RunFailed, problem)
+		return
+	}
+	ready, err := s.settle(s.work, &run, playbook)
+	if err != nil {
+		s.report("find a slot on a runner", err)
+		s.finish(run, model.RunFailed, "The limit of the runner can't be checked.")
+		return
+	}
+	if !ready {
 		return
 	}
 	job := Job{Name: schedule.Job.Name, Command: command, Playbook: playbook}

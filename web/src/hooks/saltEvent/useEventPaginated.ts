@@ -15,6 +15,10 @@ export interface Event {
 interface QueryParams {
   /** The start of a tag. */
   tag?: string;
+  /** The start of a function's name. */
+  fun?: string;
+  /** Words that the arguments contain. */
+  args?: string;
   master_id?: string;
   since?: string;
   until?: string;
@@ -23,13 +27,15 @@ interface QueryParams {
 }
 
 const useEventPaginated = (
-  { tag, master_id, since, until, order_by, data_query }: QueryParams,
+  { tag, fun, args, master_id, since, until, order_by, data_query }: QueryParams,
   page = 1,
   per_page = 10,
   options?: PageOptions
 ) => {
   const params = {
     tag: tag ? `${tag}*` : undefined,
+    fun: fun ? `${fun}*` : undefined,
+    args: args || undefined,
     master_id: master_id || undefined,
     since: toTime(since),
     until: toTime(until),

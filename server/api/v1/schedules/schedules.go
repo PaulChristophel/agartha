@@ -4,7 +4,6 @@ package schedules
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +104,7 @@ type handler struct {
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service, notifier *notify.Notifier, key []byte) {
 	h := handler{key: key, database: database, service: service, notifier: notifier}
 	rg.GET("/schedules", h.list)
+	rg.GET("/schedules/:id", h.get)
 	rg.POST("/schedules", h.create)
 	rg.PUT("/schedules/:id", h.update)
 	rg.PUT("/schedules/:id/enabled", h.enable)
@@ -166,6 +166,39 @@ func (h handler) list(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, schedules)
+}
+
+// get retrieves one schedule.
+//
+//	@Summary		Get a schedule.
+//	@Description	Returns one of the caller's schedules with its latest run. Superusers can get those of all users.
+//	@Tags			Schedules
+//	@Produce		json
+//	@Param			id	path		int	true	"Schedule ID"
+//	@Success		200	{object}	Schedule
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/schedules/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	user, schedule, ok := h.find(c)
+	if !ok {
+		return
+	}
+	var runs []model.JobRun
+	err := h.database.WithContext(c.Request.Context()).Where("schedule_id = ?", schedule.ID).Order("id DESC").Limit(1).Find(&runs).Error
+	if err != nil {
+		fail(c, "load", err)
+		return
+	}
+	shown := toSchedule(schedule, user)
+	if len(runs) > 0 {
+		last := runsapi.ToRun(runs[0])
+		shown.LastRun = &last
+	}
+	c.JSON(http.StatusOK, shown)
 }
 
 // create adds a schedule.
@@ -317,6 +350,7 @@ func (h handler) remove(c *gin.Context) {
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		409	{object}	httputil.HTTPError	"Another run of the job hasn't finished, and the job doesn't wait, or a change freeze refuses runs with API tokens"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/schedules/{id}/run [post]
 //	@Security		Bearer
@@ -325,7 +359,19 @@ func (h handler) run(c *gin.Context) {
 	if !ok {
 		return
 	}
-	run, err := h.service.StartSchedule(c.Request.Context(), schedule, schedule.Job.Name)
+	start := runs.ByHand
+	if _, viaToken := middleware.APITokenName(c); viaToken {
+		start = runs.ByToken
+	}
+	run, err := h.service.StartSchedule(c.Request.Context(), schedule, schedule.Job.Name, start)
+	if frozen, ok := errors.AsType[*runs.FrozenError](err); ok {
+		httputil.NewError(c, http.StatusConflict, frozen.Error())
+		return
+	}
+	if errors.Is(err, runs.ErrBusy) {
+		httputil.NewError(c, http.StatusConflict, "Another run of this job hasn't finished.")
+		return
+	}
 	if err != nil {
 		fail(c, "run", err)
 		return
@@ -370,7 +416,7 @@ func (h handler) test(c *gin.Context) {
 		return
 	}
 	var input Test
-	if err := c.ShouldBindJSON(&input); err != nil || !h.offers(user, input.Channel) {
+	if err := c.ShouldBindJSON(&input); err != nil || !h.notifier.Offers(user.Email, input.Channel) {
 		httputil.NewError(c, http.StatusBadRequest, "The notification channel is not known.")
 		return
 	}
@@ -384,10 +430,6 @@ func (h handler) test(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func (h handler) offers(user model.AuthUser, name string) bool {
-	return slices.ContainsFunc(h.notifier.Channels(user.Email), func(channel notify.Channel) bool { return channel.Name == name })
 }
 
 // find loads the requested schedule. One that the caller can't see looks like a missing one.
@@ -436,7 +478,6 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		httputil.NewError(c, http.StatusBadRequest, "The schedule is not valid JSON or is too large.")
 		return false
 	}
-	known := append([]string{}, schedule.Channels...)
 	message := ""
 	switch {
 	case input.Webhook != nil && (input.Cron != "" || input.RunAt != nil):
@@ -449,15 +490,8 @@ func (h handler) bind(c *gin.Context, user model.AuthUser, schedule *model.JobSc
 		message = "The cron expression or the time zone is too long."
 	case input.TimeLimit < 1 || input.TimeLimit > maxTimeLimit:
 		message = "The time limit must be between 1 minute and 7 days."
-	case !slices.Contains([]string{model.NotifyNever, model.NotifyFailure, model.NotifyAlways}, input.Notify):
-		message = "Notify must be never, failure or always."
-	case input.Notify != model.NotifyNever && len(input.Channels) == 0:
-		message = "Choose where to send notifications."
-	case slices.ContainsFunc(input.Channels, func(name string) bool {
-		// A channel that the administrator removed since then must not block other changes.
-		return !h.offers(user, name) && !slices.Contains(known, name)
-	}):
-		message = "The notification channel is not known."
+	default:
+		message = h.notifier.Check(user.Email, input.Notify, input.Channels, schedule.Channels)
 	}
 	if message != "" {
 		httputil.NewError(c, http.StatusBadRequest, message)

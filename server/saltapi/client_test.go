@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +29,14 @@ func TestPayload(t *testing.T) {
 		{
 			"runners need both kinds of arguments", model.JobCommand{Client: "runner", Async: true, Batch: "2", Fun: "jobs.active", Args: []any{1}},
 			`{"client":"runner_async","fun":"jobs.active","arg":[1],"kwarg":{}}`,
+		},
+		{
+			"several functions", model.JobCommand{Client: "local", Tgt: "*", TgtType: "glob", Fun: "state.sls,cmd.run", Args: []any{[]any{"web", map[string]any{"__kwarg__": true, "test": true}}, []any{"id"}}},
+			`{"client":"local","fun":["state.sls","cmd.run"],"tgt":"*","tgt_type":"glob","arg":[["web",{"__kwarg__":true,"test":true}],["id"]]}`,
+		},
+		{
+			"several functions without arguments", model.JobCommand{Client: "local", Tgt: "*", TgtType: "glob", Fun: "test.ping, test.version"},
+			`{"client":"local","fun":["test.ping","test.version"],"tgt":"*","tgt_type":"glob","arg":[[],[]]}`,
 		},
 		{
 			"salt-ssh", model.JobCommand{Client: "ssh", Async: true, Tgt: "*", TgtType: "glob", Fun: "test.ping"},
@@ -57,7 +66,7 @@ func TestSession(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := New(server.URL + "/salt")
+	client := New(config.SaltOptions{URL: server.URL + "/salt"})
 
 	_, _, err := client.Login(t.Context(), "me", "wrong", "agartha")
 	require.ErrorIs(t, err, ErrDenied)

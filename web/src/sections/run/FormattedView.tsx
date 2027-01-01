@@ -12,15 +12,23 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { useInventories, withInventoryName } from 'src/hooks/inventories/useInventories.ts';
+
 import { usePreferences } from 'src/api/preferences.ts';
 
+import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
+
+import { isTargetLost } from './longTarget.ts';
 import FunctionField from './FunctionField.tsx';
 import ScheduleFields from './ScheduleFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
-import { readForm, writeForm, type FormState } from './form.ts';
+import { formPath, readForm, writeForm, type FormState } from './form.ts';
+import { shorten, findReach, type Reach, describeReach, reachToConfirm } from './reach.ts';
 import {
   hasTarget,
   parsePillar,
+  isTestValue,
+  supportsTest,
   CLIENT_TYPES,
   type Schedule,
   supportsAsync,
@@ -52,12 +60,25 @@ const previewPillar = (value: string): { text: string; error: boolean } => {
   }
 };
 
+interface Confirmation {
+  verb: string;
+  fun: string;
+  target: string;
+  /** Missing for orchestrations, which run on the master. */
+  reach?: Reach;
+  /** Whether it applies states. */
+  changes: boolean;
+  run: () => void;
+}
+
 const FormattedView: React.FC<{
-  onRun: (command: RunCommand) => void;
+  /** The path fills in the form with the command again. It is left out if it can't, as for schedules. */
+  onRun: (command: RunCommand, path?: string) => void;
   onSave: (command: RunCommand) => void;
 }> = ({ onRun, onSave }) => {
   const preferences = usePreferences();
   const [form, setForm] = useState(() => readForm(preferences));
+  const [targetLost] = useState(isTargetLost);
   const [scheduled, setScheduled] = useState(false);
   const [schedule, setSchedule] = useState<Schedule>({
     name: '',
@@ -66,6 +87,10 @@ const FormattedView: React.FC<{
     cron: '0 * * * *',
   });
   const [error, setError] = useState<string | null>(null);
+  // Holds the command itself, so that exactly what was asked about runs.
+  const [confirming, setConfirming] = useState<Confirmation | null>(null);
+  const [counting, setCounting] = useState(false);
+  const { data: inventories = [] } = useInventories();
 
   // Browsers limit how often the history may be rewritten, so wait for a pause in typing.
   useEffect(() => {
@@ -89,34 +114,79 @@ const FormattedView: React.FC<{
     (!targeted || form.tgt.trim() !== '') &&
     (!scheduling || scheduleReady);
 
-  const submit = (action: 'run' | 'test' | 'save') => {
-    try {
-      const kwargs = parseFormKwargs(form.kwargs);
-      if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
+  const testable = supportsTest(form);
+  // Someone may still write test=… themselves, which then counts.
+  const written = /(?:^|,)\s*test\s*=([^,]*)/.exec(form.kwargs);
+  const testing = testable && (written ? isTestValue(written[1]) : form.test);
 
-      let command: RunCommand = {
-        client: form.client,
-        async: form.async && supportsAsync(form.client),
-        batch: supportsBatch(form.client) ? form.batch : '',
-        timeout: targeted ? form.timeout : '',
-        tgt: targeted ? form.tgt.trim() : '',
-        tgtType: form.tgtType,
-        fun: form.fun.trim(),
-        args: parseFormArgs(form.args),
-        kwargs,
-      };
-      if (scheduling) command = scheduleCommand(command, schedule);
-      if (action === 'test') command.kwargs.test = true;
-      setError(null);
-      if (action === 'save') onSave(command);
-      else onRun(command);
+  const readCommand = (): RunCommand => {
+    const kwargs = parseFormKwargs(form.kwargs);
+    if (pillar && form.pillar.trim()) kwargs.pillar = parsePillar(form.pillar);
+    if (testing) kwargs.test = true;
+    else if (testable && written) kwargs.test = false;
+    return {
+      client: form.client,
+      async: form.async && supportsAsync(form.client),
+      batch: supportsBatch(form.client) ? form.batch : '',
+      timeout: targeted ? form.timeout : '',
+      tgt: targeted ? form.tgt.trim() : '',
+      tgtType: form.tgtType,
+      fun: form.fun.trim(),
+      args: parseFormArgs(form.args),
+      kwargs,
+    };
+  };
+
+  const verb = scheduling ? 'Schedule' : 'Run';
+
+  const attempt = async (action: () => void | Promise<void>) => {
+    setError(null);
+    try {
+      await action();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The command is not valid.');
     }
   };
 
+  const submit = () =>
+    attempt(async () => {
+      const command = readCommand();
+      const sent = scheduling ? scheduleCommand(command, schedule) : command;
+      const path = scheduling ? undefined : formPath(form);
+      const start = () => {
+        setConfirming(null);
+        onRun(sent, path);
+      };
+      const changes = testable && !testing;
+      setCounting(true);
+      try {
+        const reach =
+          changes && targeted ? await findReach(command) : await reachToConfirm(command);
+        if (!changes && !reach) {
+          start();
+          return;
+        }
+        setConfirming({
+          verb,
+          fun: command.fun,
+          target: `${form.tgtType} “${shorten(withInventoryName(form, inventories).tgt.trim())}”`,
+          reach: reach ?? undefined,
+          changes,
+          run: start,
+        });
+      } finally {
+        setCounting(false);
+      }
+    });
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      {targetLost && !form.tgt && (
+        <Alert severity="warning">
+          The list of minions was too long for this address, and only the browser tab where it was
+          chosen knows it. Choose the minions again.
+        </Alert>
+      )}
       <Grid container spacing={2} sx={{ alignItems: 'center' }}>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField
@@ -281,30 +351,62 @@ const FormattedView: React.FC<{
         </Grid>
       )}
 
+      {testable && (
+        <Tooltip
+          describeChild
+          title={
+            written ? 'The keyword arguments set this. Remove test= there to change it here.' : ''
+          }
+        >
+          <FormControlLabel
+            sx={{ alignSelf: 'flex-start' }}
+            disabled={written !== null}
+            control={
+              <Checkbox
+                checked={testing}
+                onChange={(event) => update({ test: event.target.checked })}
+              />
+            }
+            label="Test only: show what would change without changing it"
+          />
+        </Tooltip>
+      )}
+
       {error && <Alert severity="error">{error}</Alert>}
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
         {!scheduling && (
-          <Button disabled={!ready || pillar?.error} onClick={() => submit('save')}>
-            Save job
+          <Button
+            disabled={!ready || pillar?.error}
+            onClick={() => void attempt(() => onSave(readCommand()))}
+          >
+            {testing ? 'Save test as job' : 'Save job'}
           </Button>
         )}
         <Button
           variant="contained"
-          color="warning"
-          disabled={!ready || pillar?.error}
-          onClick={() => submit('test')}
+          color={testing ? 'warning' : 'primary'}
+          disabled={!ready || pillar?.error || counting}
+          onClick={() => void submit()}
         >
-          Test
-        </Button>
-        <Button
-          variant="contained"
-          disabled={!ready || pillar?.error}
-          onClick={() => submit('run')}
-        >
-          {scheduling ? 'Schedule' : 'Run'}
+          {testing ? (scheduling ? 'Schedule test' : 'Test') : verb}
         </Button>
       </Box>
+
+      {confirming && (
+        <ConfirmDialog
+          title={`${confirming.verb} ${confirming.fun}?`}
+          action={confirming.verb}
+          onClose={() => setConfirming(null)}
+          onConfirm={confirming.run}
+        >
+          <Typography sx={{ overflowWrap: 'anywhere' }}>
+            {confirming.reach
+              ? `This ${confirming.changes ? 'changes' : 'runs on'} ${describeReach(confirming.reach)}, matching ${confirming.target}.`
+              : 'This runs on the Salt master and changes the minions that the orchestration names.'}
+          </Typography>
+        </ConfirmDialog>
+      )}
     </Box>
   );
 };

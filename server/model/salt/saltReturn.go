@@ -15,7 +15,12 @@ type SaltReturn struct {
 	ID         string      `json:"id" gorm:"type:varchar(255);not null;index:idx_salt_returns_id;primaryKey" example:"server.example.com"`
 	Success    bool        `json:"success" gorm:"-" example:"true"`
 	SuccessStr string      `json:"-" gorm:"column:success;type:varchar(10);not null;index:idx_salt_returns_success"`
-	AlterTime  *time.Time  `json:"alter_time" gorm:"type:TIMESTAMP WITH TIME ZONE;DEFAULT:now();index:idx_salt_returns_updated" example:"2006-01-02T15:04:05.999999-07:00"`
+	// Arguments is a line of text without secrets, for lists that ask for it.
+	Arguments string `json:"arguments,omitempty" gorm:"-" example:"webserver test=True"`
+	// PillarHidden tells that return and full_ret are null because they hold pillar that the user
+	// can't read.
+	PillarHidden bool       `json:"pillar_hidden,omitempty" gorm:"-"`
+	AlterTime    *time.Time `json:"alter_time" gorm:"type:TIMESTAMP WITH TIME ZONE;DEFAULT:now();index:idx_salt_returns_updated" example:"2006-01-02T15:04:05.999999-07:00"`
 }
 
 // BeforeSave is a GORM hook that is called before saving a record to the database

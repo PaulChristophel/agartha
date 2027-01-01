@@ -38,6 +38,8 @@ declare module 'axios' {
   }
 }
 
+/** These answer 401 to a wrong password, which says nothing about the session. */
+const PASSWORD_URLS = ['/auth/token', '/auth/two_factor/setup', '/auth/two_factor/enable'];
 const SALT_URL = '/api/v1/netapi';
 const SALT_LOGIN_URL = `${SALT_URL}/login`;
 let renewal: Promise<unknown> | null = null;
@@ -57,7 +59,7 @@ apiClient.interceptors.response.use(
 
     const { config } = error;
     const url = config?.url ?? '';
-    if (error.response?.status === 401 && !url.startsWith('/auth/token')) {
+    if (error.response?.status === 401 && !PASSWORD_URLS.includes(url)) {
       if (config && url.startsWith(SALT_URL) && url !== SALT_LOGIN_URL) {
         // Salt answers 401 both when its token is gone and when the user may not run the command.
         // Nothing ran in either case, so it is safe to send the request again with a new token.

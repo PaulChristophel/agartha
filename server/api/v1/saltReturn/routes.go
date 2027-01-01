@@ -11,6 +11,7 @@ func AddRoutes(rg *gin.RouterGroup) {
 
 	grp.GET("", get.GetSaltReturns)
 	grp.GET("/fun", get.ListSaltReturnFuns)
+	grp.GET("/history", get.GetHistory)
 	grp.GET("/:jid", get.GetSaltReturnJID)
 	grp.GET("/:jid/:id", get.GetSaltReturnID)
 }

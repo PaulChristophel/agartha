@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,7 +115,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: "pkg_|-chrony_|-chrony_|-installed",
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'object' ` +
 				`AND jsonb_exists\("return", \$1\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND jsonb_exists\("return", \$1\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -126,7 +127,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: "Unhandled exception running event.fire",
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'string' ` +
 				`AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'string' AND "return" = to_jsonb\(CAST\(\$1 AS text\)\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -141,7 +142,7 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 			expectedArg: `{"file_|-Install root Bashrc_|-/root/.bashrc_|-managed":{"result":false}}`,
 			countQuery: `SELECT count\(\*\) FROM "salt_returns" WHERE \(jsonb_typeof\("return"\) = 'object' ` +
 				`AND "return" @> CAST\(\$1 AS jsonb\)\) AND fun = \$2 AND alter_time >= \$3`,
-			selectionQuery: `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+			selectionQuery: `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 				`\(jsonb_typeof\("return"\) = 'object' AND "return" @> CAST\(\$1 AS jsonb\)\) ` +
 				`AND fun = \$2 AND alter_time >= \$3 ORDER BY alter_time desc, jid desc, id LIMIT \$4`,
 		},
@@ -199,6 +200,52 @@ func TestGetSaltReturnsAppliesTypedJSONBFilters(t *testing.T) {
 	}
 }
 
+func TestFunctionsOfOneCommandStayTogether(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "salt_returns" WHERE \(fun = \$1 OR fun = \$2 OR fun LIKE \$3\) AND alter_time >= \$4`).
+		WithArgs("test.ping", "{state.sls,cmd.run}", "{state.apply,test.ping}%", sqlmock.AnyArg()).
+		WillReturnError(errors.New("stop here"))
+
+	query := url.Values{"fun": {"test.ping,{state.sls,cmd.run},{state.apply,test.ping}*"}}
+	serveSaltReturnRequest("/salt_return?" + query.Encode())
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetSaltReturnsFiltersByArguments(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "salt_returns" WHERE EXISTS .*"full_ret" -> 'fun_args'.* AND EXISTS .* AND fun LIKE \$3 AND alter_time >= \$4`).
+		WithArgs("gtad", "test=True", "state.apply%", sqlmock.AnyArg()).
+		WillReturnError(errors.New("stop here"))
+
+	query := url.Values{"fun": {"state.apply*"}, "args": {"gtad test=True"}}
+	serveSaltReturnRequest("/salt_return?" + query.Encode())
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListSaltReturnFunsSearchesAllFunctions(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	where := `WHERE strpos\(lower\(fun\), lower\(\$1\)\) > 0 AND strpos\(lower\(fun\), lower\(\$2\)\) > 0 AND alter_time >= \$3`
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT\("fun"\)\) FROM "salt_returns" `+where).
+		WithArgs("state.sls", "cmd", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`SELECT DISTINCT "?fun"? FROM "salt_returns" `+where).
+		WithArgs("state.sls", "cmd", sqlmock.AnyArg(), 50).
+		WillReturnRows(sqlmock.NewRows([]string{"fun"}).AddRow("{state.sls,cmd.run}"))
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Everything()) })
+	router.GET("/fun", ListSaltReturnFuns)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/fun?like_includes="+url.QueryEscape("state.sls, cmd"), nil))
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"{state.sls,cmd.run}"`)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBuildReturnQueryClause(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -234,8 +281,10 @@ func TestBuildReturnQueryClause(t *testing.T) {
 				Operator: "icontains", Value: "kernel", ValueType: "string",
 			},
 			wantPredicate: `EXISTS (SELECT 1 FROM (SELECT jsonb_extract_path("return", ?, ?, ?) AS value) AS return_target ` +
-				`WHERE jsonb_typeof(return_target.value) = 'string' AND ` +
-				`strpos(lower((return_target.value #>> '{}')), lower(?)) > 0)`,
+				`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(return_target.value) ` +
+				`WHEN 'array' THEN return_target.value WHEN 'string' THEN jsonb_build_array(return_target.value) ` +
+				`ELSE '[]'::jsonb END) AS item(value) WHERE jsonb_typeof(item.value) = 'string' AND ` +
+				`strpos(lower((item.value #>> '{}')), lower(?)) > 0))`,
 			wantArgs: []any{"an-object-key", "changes", "diff", "kernel"},
 		},
 		{
@@ -244,7 +293,7 @@ func TestBuildReturnQueryClause(t *testing.T) {
 				Scope: "root", Operator: "regex", Value: "(?i)exception", ValueType: "string",
 			},
 			wantPredicate: `EXISTS (SELECT 1 FROM (SELECT "return" AS value) AS return_target ` +
-				`WHERE jsonb_typeof(return_target.value) = 'string' AND (return_target.value #>> '{}') ~ ?)`,
+				`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(return_target.value) WHEN 'array' THEN return_target.value WHEN 'string' THEN jsonb_build_array(return_target.value) ELSE '[]'::jsonb END) AS item(value) WHERE jsonb_typeof(item.value) = 'string' AND (item.value #>> '{}') ~ ?))`,
 			wantArgs: []any{"(?i)exception"},
 		},
 		{
@@ -321,7 +370,7 @@ func TestGetSaltReturnsCombinesAdvancedClausesWithOr(t *testing.T) {
 		`]}`
 	countQuery := `SELECT count\(\*\) FROM "salt_returns" WHERE .*CAST\(\$2 AS numeric\).* OR ` +
 		`.*CAST\(\$4 AS jsonb\).* AND jid = \$5`
-	selectionQuery := `SELECT "fun","jid","id","success","alter_time" FROM "salt_returns" WHERE ` +
+	selectionQuery := `SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns" WHERE ` +
 		`.*CAST\(\$2 AS numeric\).* OR .*CAST\(\$4 AS jsonb\).* AND jid = \$5 ` +
 		`ORDER BY alter_time desc, jid desc, id LIMIT \$6`
 
@@ -397,4 +446,21 @@ func serveSaltReturnRequest(requestURL string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	return response
+}
+
+func TestGetSaltReturnsAddsArguments(t *testing.T) {
+	_, mock := installSaltReturnMockDatabase(t, true)
+	mock.ExpectQuery(`SELECT count`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(`SELECT "fun","jid","id",.+ AS success,"alter_time" FROM "salt_returns"`).
+		WillReturnRows(sqlmock.NewRows([]string{"fun", "jid", "id", "success"}).
+			AddRow("state.apply", "1", "web1", "true").AddRow("test.ping", "1", "web2", "true"))
+	mock.ExpectQuery(`SELECT jid, id, .*fun_args.* FROM "salt_returns" WHERE \(jid, id\) IN \(\(\$1,\$2\),\(\$3,\$4\)\)`).
+		WithArgs("1", "web1", "1", "web2").
+		WillReturnRows(sqlmock.NewRows([]string{"jid", "id", "arguments"}).
+			AddRow("1", "web2", []byte(`[]`)).AddRow("1", "web1", []byte(`["gtad",{"test":true,"token":"abc"}]`)))
+	response := serveSaltReturnRequest("/salt_return?load_arguments=true")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"arguments":"gtad test=True token=[hidden]"`)
+	require.Equal(t, 1, strings.Count(response.Body.String(), `"arguments"`))
+	require.NoError(t, mock.ExpectationsWereMet())
 }

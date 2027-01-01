@@ -11,14 +11,15 @@ Enable Agartha authentication.
 .. code-block:: yaml
 
     external_auth:
-      Agartha:
+      agartha:
         paul:
           - test.*
 
-:depends:   - psycopg2.
+:depends:   - psycopg2 or psycopg, or the pg_pool utility module when master_job_cache is pg_pool.
 """
 
 from __future__ import absolute_import
+import importlib
 import logging
 import itertools
 import sys
@@ -31,13 +32,17 @@ import salt.utils.stringutils
 
 from salt.exceptions import CommandExecutionError, SaltInvocationError, SaltMasterError
 
+try:
+    from salt_typing import SaltVirtualReturn
+except ImportError:
+    SaltVirtualReturn = object
+
 log = logging.getLogger(__name__)
 
 try:
     # pylint: disable=no-name-in-module
-    import ldap
-    import ldap.filter
-    import ldap.modlist
+    LDAP = importlib.import_module("ldap")
+    LDAP_FILTER = importlib.import_module("ldap.filter")
 
     HAS_LDAP = True
     # pylint: enable=no-name-in-module
@@ -46,11 +51,14 @@ except ImportError:
 
 __virtualname__ = "agartha"
 
+# Starts the names of the groups in external_auth whose members Agartha chooses.
+TEAM_PREFIX = "agartha/"
 
-def __virtual__():
-    if HAS_MYSQL or HAS_POSTGRES:
+
+def __virtual__() -> SaltVirtualReturn:
+    if HAS_MYSQL or HAS_POSTGRES or (HAS_PG_POOL and _using_pg_pool()):
         return __virtualname__
-    return False, "Missing MySQL or Postgres modules"
+    return False, "Missing MySQL, Postgres, or pg_pool modules"
 
 
 # Defaults, override in master config
@@ -82,16 +90,40 @@ except ImportError:
     HAS_MYSQL = False
 
 try:
-    import psycopg2
+    try:
+        import psycopg2
+    except ImportError:
+        # What this module uses is the same in psycopg 3.
+        import psycopg as psycopg2
 
     HAS_POSTGRES = True
 except ImportError:
     HAS_POSTGRES = False
 
+try:
+    PG_POOL_UTIL = importlib.import_module("pg_pool")
+
+    HAS_PG_POOL = True
+except ImportError:
+    PG_POOL_UTIL = None
+    HAS_PG_POOL = False
+
+
+def _using_pg_pool():
+    """
+    Return whether the master job cache is backed by the shared pg_pool helper.
+    """
+    return globals().get("__opts__", {}).get("master_job_cache") == "pg_pool"
+
 
 def _get_options():
-    """
-    Returns options used for the database connection.
+    """Read database connection options for the configured job cache.
+
+    Returns:
+        dict: Database connection parameters with legacy aliases resolved.
+
+    Raises:
+        ValueError: If a configured numeric option cannot be converted.
     """
 
     _options = {}
@@ -99,6 +131,8 @@ def _get_options():
         "host": "salt",
         "user": "salt",
         "pass": "salt",
+        "passwd": "salt",
+        "password": "salt",
         "db": "salt",
         "port": 3306,
         "ssl_ca": None,
@@ -109,19 +143,42 @@ def _get_options():
     if HAS_MYSQL:
         for k, v in defaults.items():
             try:
-                _options[k] = __opts__["{}.{}".format("mysql", k)]
+                _options[k] = __opts__[f"mysql.{k}"]
             except KeyError:
                 _options[k] = v
     else:
-        # Use "returner.pgupsert" options.
-        defaults.pop("pass")
-        defaults["passwd"] = "salt"
         defaults["port"] = 5432
+        cache = __opts__.get("master_job_cache", "pgupsert")
+        prefixes = [f"returner.{cache}"]
+        if cache == "pg_pool":
+            prefixes.append("pg_pool")
+        elif cache != "pgupsert":
+            # The settings can be there for this module alone.
+            prefixes.append("returner.pgupsert")
         for k, v in defaults.items():
-            try:
-                _options[k] = __opts__["{}.{}".format("returner.pgupsert", k)]
-            except KeyError:
-                _options[k] = v
+            if k in ("pass", "passwd", "password"):
+                _options[k] = (
+                    next(
+                        (
+                            __opts__[key]
+                            for prefix in prefixes
+                            for key in (
+                                f"{prefix}.{k}",
+                                f"{prefix}.pass",
+                                f"{prefix}.passwd",
+                                f"{prefix}.password",
+                            )
+                            if key in __opts__
+                        ),
+                        None,
+                    )
+                    or v
+                )
+                continue
+            keys = [f"{prefix}.{k}" for prefix in prefixes]
+            if k == "db":
+                keys.extend(f"{prefix}.dbname" for prefix in prefixes)
+            _options[k] = next((__opts__[key] for key in keys if key in __opts__), v)
 
     # post processing
     for k, v in defaults.items():
@@ -130,27 +187,45 @@ def _get_options():
             _options[k] = None
         if k == "port":
             # Ensure port is an int
-            _options[k] = int(v)
+            _options[k] = int(_options[k] or v)
+        if (
+            k in ("pass", "passwd", "password")
+            and _options[k]
+            and _options[k] != "salt"
+        ):
+            _options["pass"] = _options[k]
+            _options["passwd"] = _options[k]
+            _options["password"] = _options[k]
 
     return _options
 
 
 def _config(key, mandatory=True, opts=None):
-    """
-    Return a value for 'name' from master config file options or defaults.
+    """Read an LDAP option from the supplied or injected master configuration.
+
+    Args:
+        key: LDAP option name without the namespace prefix.
+        mandatory: Whether to reject an option with no configured default.
+        opts: Optional explicit master configuration.
+
+    Returns:
+        object: Configured value, default, or False for an absent optional value.
+
+    Raises:
+        SaltInvocationError: If a mandatory option has no value or default.
     """
     try:
         if opts:
-            value = opts["auth.ldap.{}".format(key)]
+            value = opts[f"auth.ldap.{key}"]
         else:
-            value = __opts__["auth.ldap.{}".format(key)]
+            value = __opts__[f"auth.ldap.{key}"]
     except KeyError:
         try:
-            value = __defopts__["auth.ldap.{}".format(key)]
-        except KeyError:
+            value = __defopts__[f"auth.ldap.{key}"]
+        except KeyError as exc:
             if mandatory:
-                msg = "missing auth.ldap.{} in master config".format(key)
-                raise SaltInvocationError(msg)
+                msg = f"missing auth.ldap.{key} in master config"
+                raise SaltInvocationError(msg) from exc
             return False
     return value
 
@@ -165,11 +240,14 @@ def _render_template(param, username):
     return template.render(variables)
 
 
+# LDAP connection configuration is an established keyword-based interface.
+# pylint: disable=too-many-instance-attributes,too-few-public-methods
 class _LDAPConnection:
     """
     Setup an LDAP connection.
     """
 
+    # pylint: disable=too-many-arguments,too-many-positional-arguments,unused-argument
     def __init__(
         self,
         uri,
@@ -184,8 +262,27 @@ class _LDAPConnection:
         accountattributename,
         activedirectory=False,
     ):
-        """
-        Bind to an LDAP directory using passed credentials.
+        """Initialize and optionally bind an LDAP connection.
+
+        Args:
+            uri: Explicit LDAP URI, or an empty string to build one.
+            server: LDAP hostname used when building a URI.
+            port: LDAP port used when building a URI.
+            starttls: Whether to upgrade the connection with StartTLS.
+            tls: Whether to use an LDAPS URI.
+            no_verify: Whether to disable certificate verification.
+            binddn: Distinguished name used for binding.
+            bindpw: Password used for binding.
+            anonymous: Whether to skip authenticated binding.
+            accountattributename: Compatibility option accepted by this interface.
+            activedirectory: Compatibility option accepted by this interface.
+
+        Returns:
+            None: Initializes the connection attributes.
+
+        Raises:
+            CommandExecutionError: If LDAP support is missing, TLS options conflict,
+                or the connection cannot bind.
         """
         self.uri = uri
         self.server = server
@@ -207,38 +304,44 @@ class _LDAPConnection:
 
         schema = "ldaps" if tls else "ldap"
         if self.uri == "":
-            self.uri = "{}://{}:{}".format(schema, self.server, self.port)
+            self.uri = f"{schema}://{self.server}:{self.port}"
 
         try:
             if no_verify:
-                ldap.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_NEVER)
+                LDAP.set_option(LDAP.OPT_X_TLS_REQUIRE_CERT, LDAP.OPT_X_TLS_NEVER)
 
-            self.ldap = ldap.initialize("{}".format(self.uri))
-            self.ldap.protocol_version = 3  # ldap.VERSION3
-            self.ldap.set_option(ldap.OPT_REFERRALS, 0)  # Needed for AD
+            self.ldap = LDAP.initialize(f"{self.uri}")
+            self.ldap.protocol_version = 3  # LDAP.VERSION3
+            self.ldap.set_option(LDAP.OPT_REFERRALS, 0)  # Needed for AD
 
             if not anonymous:
                 if not self.bindpw:
                     raise CommandExecutionError(
-                        "LDAP bind password is not set: password cannot be empty if auth.ldap.anonymous is False"
+                        "LDAP bind password is not set: password cannot be empty "
+                        "if auth.ldap.anonymous is False"
                     )
                 if self.starttls:
                     self.ldap.start_tls_s()
                 self.ldap.simple_bind_s(self.binddn, self.bindpw)
         except Exception as ldap_error:  # pylint: disable=broad-except
             raise CommandExecutionError(
-                "Failed to bind to LDAP server {} as {}: {}".format(
-                    self.uri, self.binddn, ldap_error
-                )
-            )
+                f"Failed to bind to LDAP server {self.uri} as {self.binddn}: {ldap_error}"
+            ) from ldap_error
 
 
 def _bind_for_search(anonymous=False, opts=None):
-    """
-    Bind with binddn and bindpw only for searching LDAP
-    :param anonymous: Try binding anonymously
-    :param opts: Pass in when __opts__ is not available
-    :return: LDAPConnection object
+    """Bind with configured service credentials for LDAP searches.
+
+    Args:
+        anonymous: Whether to skip authenticated binding.
+        opts: Optional explicit master configuration.
+
+    Returns:
+        object: Bound LDAP connection, or None when no search bind is performed.
+
+    Raises:
+        SaltInvocationError: If mandatory LDAP configuration is missing.
+        CommandExecutionError: If the LDAP connection cannot bind.
     """
     # Get config params; create connection dictionary
     connargs = {}
@@ -290,11 +393,26 @@ def _bind_for_search(anonymous=False, opts=None):
         if paramvalues["binddn"] and paramvalues["bindpw"]:
             # search for the user's DN to be used for the actual authentication
             return _LDAPConnection(**connargs).ldap
+    return None
 
 
+# Preserve the LDAP referral handling in one bind operation.
+# pylint: disable-next=too-many-branches
 def _bind(username, anonymous=False, opts=None):
-    """
-    Authenticate via an LDAP bind
+    """Validate the LDAP bind and username search.
+
+    Args:
+        username: Username used to render the bind DN and search filter.
+        anonymous: Whether to skip authenticated binding.
+        opts: Optional explicit master configuration.
+
+    Returns:
+        bool: Whether binding and any configured username lookup succeed.
+
+    Raises:
+        SaltInvocationError: If mandatory LDAP configuration is missing.
+        CommandExecutionError: If the LDAP connection cannot bind.
+        Exception: Propagates LDAP search failures.
     """
     # Get config params; create connection dictionary
     basedn = _config("basedn", opts=opts)
@@ -337,10 +455,10 @@ def _bind(username, anonymous=False, opts=None):
         #   - cn={{ username }},ou=users,dc=company,dc=tld
         # so make sure to render it first before using it
         paramvalues["binddn"] = _render_template(paramvalues["binddn"], username)
-        paramvalues["binddn"] = ldap.filter.escape_filter_chars(paramvalues["binddn"])
+        paramvalues["binddn"] = LDAP_FILTER.escape_filter_chars(paramvalues["binddn"])
 
     if paramvalues["filter"]:
-        escaped_username = ldap.filter.escape_filter_chars(username)
+        escaped_username = LDAP_FILTER.escape_filter_chars(username)
         paramvalues["filter"] = _render_template(
             paramvalues["filter"], escaped_username
         )
@@ -371,9 +489,9 @@ def _bind(username, anonymous=False, opts=None):
             if not result:
                 log.warning("Unable to find user %s", username)
                 return False
-            elif len(result) > 1:
+            if len(result) > 1:
                 # Active Directory returns something odd.  Though we do not
-                # chase referrals (ldap.set_option(ldap.OPT_REFERRALS, 0) above)
+                # chase referrals (LDAP.set_option(LDAP.OPT_REFERRALS, 0) above)
                 # it still appears to return several entries for other potential
                 # sources for a match.  All these sources have None for the
                 # CN (ldap array return items are tuples: (cn, ldap entry))
@@ -389,7 +507,7 @@ def _bind(username, anonymous=False, opts=None):
                         "LDAP lookup found multiple results for user %s", username
                     )
                     return False
-                elif total_not_none == 0:
+                if total_not_none == 0:
                     log.error(
                         "LDAP lookup--unable to find CN matching user %s", username
                     )
@@ -434,9 +552,17 @@ def _ldap_user(username):
 
 
 @contextmanager
+# This adapter supports the three existing database backends.
+# pylint: disable-next=too-many-branches
 def _get_serv():
-    """
-    Return a database cursor
+    """Yield a database cursor for the configured authentication backend.
+
+    Yields:
+        object: Cursor from MySQL, PostgreSQL, or the shared PostgreSQL pool.
+
+    Raises:
+        SaltMasterError: If the configured backend cannot provide a connection.
+        Exception: Propagates database cursor operation failures.
     """
     _options = _get_options()
 
@@ -463,8 +589,8 @@ def _get_serv():
 
         except MySQLdb.connections.OperationalError as exc:
             raise SaltMasterError(
-                "MySQL returner could not connect to database: {exc}".format(exc=exc)
-            )
+                f"MySQL returner could not connect to database: {exc}"
+            ) from exc
 
         cursor = conn.cursor()
 
@@ -475,19 +601,34 @@ def _get_serv():
             sys.stderr.write(str(error))
             raise err
     else:
+        if _using_pg_pool():
+            if not HAS_PG_POOL or PG_POOL_UTIL is None:
+                raise SaltMasterError("pg_pool utility module is unavailable")
+            try:
+                pool_name = PG_POOL_UTIL.init_pool_from_master(
+                    application_name="salt-auth-agartha"
+                )
+                with PG_POOL_UTIL.get_cursor(pool_name=pool_name) as cursor:
+                    yield cursor
+                return
+            except Exception as exc:  # pylint: disable=broad-except
+                raise SaltMasterError(
+                    f"pg_pool returner could not connect to database: {exc}"
+                ) from exc
+
         try:
             conn = psycopg2.connect(
                 host=_options.get("host"),
                 user=_options.get("user"),
                 password=_options.get("passwd"),
-                database=_options.get("db"),
+                dbname=_options.get("db"),
                 port=_options.get("port"),
             )
 
         except psycopg2.OperationalError as exc:
             raise SaltMasterError(
-                "postgres returner could not connect to database: {exc}".format(exc=exc)
-            )
+                f"postgres returner could not connect to database: {exc}"
+            ) from exc
 
         cursor = conn.cursor()
 
@@ -502,19 +643,97 @@ def _get_serv():
 
 
 def groups(username, **kwargs):
+    """Return the LDAP groups of a user and the groups from teams in Agartha.
+
+    Agartha's superusers can give a team the permissions of groups in external_auth whose names
+    start with "agartha/". Without such groups, only LDAP counts:
+
+    .. code-block:: yaml
+
+        external_auth:
+          agartha:
+            'agartha/web-restarts%':
+              - 'web*':
+                - service.restart
+
+    Args:
+        username: Username whose groups should be retrieved.
+        **kwargs: Salt authentication metadata, including the optional show_jid flag.
+
+    Returns:
+        list: Group names. Only those from LDAP when the teams cannot be read.
     """
-    Authenticate against an LDAP group
+    group_list = []
+    for group in _ldap_groups(username, **kwargs) or []:
+        # The directory must not decide who is in the groups of Agartha.
+        if group.lower().startswith(TEAM_PREFIX):
+            log.warning("Ignoring the LDAP group %s of user %s", group, username)
+        else:
+            group_list.append(group)
+    return group_list + _team_groups(username, group_list)
 
-    Behavior is highly dependent on if Active Directory is in use.
 
-    AD handles group membership very differently than OpenLDAP.
-    See the :ref:`External Authentication <acl-eauth>` documentation for a thorough
-    discussion of available parameters for customizing the search.
+def _team_groups(username, ldap_groups):
+    """Return the groups in external_auth that a user gets through teams.
 
-    OpenLDAP allows you to search for all groups in the directory
-    and returns members of those groups.  Then we check against
-    the username entered.
+    Args:
+        username: Username whose teams should be read.
+        ldap_groups: Names of the LDAP groups that the user is in now.
 
+    Returns:
+        list: Configured group names, or an empty list when the lookup fails.
+    """
+    configured = {
+        name.rstrip("%")
+        for name in __opts__.get("external_auth", {}).get(__virtualname__) or {}
+        if name.startswith(TEAM_PREFIX) and name.endswith("%")
+    }
+    if not configured:
+        return []
+
+    # Agartha knows the LDAP groups from the last sign-in there, so those that the user has left
+    # since then don't count.
+    current = [group.lower() for group in ldap_groups]
+    sql = """
+        SELECT DISTINCT s.name
+        FROM team_salt_groups s
+        INNER JOIN auth_user u ON u.username = %s AND u.is_active
+        WHERE s.team_id IN (SELECT m.team_id FROM team_members m WHERE m.user_id = u.id)
+        OR s.team_id IN (
+            SELECT g.team_id
+            FROM team_groups g
+            INNER JOIN directory_groups d ON g.match IN (d.dn, d.cn)
+            WHERE d.user_id = u.id AND d.cn = ANY(%s)
+        );
+    """
+    try:
+        with _get_serv() as cur:
+            cur.execute(sql, (username, current))
+            found = {row[0] for row in cur.fetchall()}
+    except Exception as exc:  # pylint: disable=broad-except
+        # Users keep what they have through LDAP.
+        log.error("Could not read the teams of user %s from Agartha: %s", username, exc)
+        return []
+    log.debug("User %s is in groups of Agartha: %s", username, found)
+    return sorted(found & configured)
+
+
+# Keep directory-specific group membership rules together.
+# pylint: disable-next=too-many-branches,too-many-locals,too-many-statements
+def _ldap_groups(username, **kwargs):
+    """Look up group memberships using the configured LDAP directory rules.
+
+    Args:
+        username: Username whose group memberships should be retrieved.
+        **kwargs: Salt authentication metadata, including the optional show_jid flag.
+
+    Returns:
+        list: Group names, or an empty list when lookup or validation fails.
+
+    Raises:
+        SaltInvocationError: If mandatory LDAP configuration is missing.
+        CommandExecutionError: If the LDAP connection cannot bind.
+        Exception: Propagates uncaught directory search or result decoding failures.
     """
     group_list = []
 
@@ -524,9 +743,14 @@ def groups(username, **kwargs):
     else:
         bind = _bind(
             username,
-            kwargs.get("password", ""),
             anonymous=_config("auth_by_group_membership_only", mandatory=False)
             and _config("anonymous", mandatory=False),
+        )
+
+    if bind is True:
+        # Without bind credentials there is no connection to search with.
+        raise SaltInvocationError(
+            "auth.ldap.binddn and auth.ldap.bindpw are required in the master config"
         )
 
     if bind:
@@ -534,12 +758,13 @@ def groups(username, **kwargs):
 
         if _config("activedirectory"):
             try:
-                get_user_dn_search = "(&({}={})(objectClass={}))".format(
-                    _config("accountattributename"), username, _config("persontype")
+                get_user_dn_search = (
+                    f"(&({_config('accountattributename')}={username})"
+                    f"(objectClass={_config('persontype')}))"
                 )
                 user_dn_results = bind.search_s(
                     _config("basedn"),
-                    ldap.SCOPE_SUBTREE,
+                    LDAP.SCOPE_SUBTREE,
                     get_user_dn_search,
                     ["distinguishedName"],
                 )
@@ -550,15 +775,15 @@ def groups(username, **kwargs):
                 log.error("Could not get distinguished name for user %s", username)
                 return group_list
             # LDAP results are always tuples.  First entry in the tuple is the DN
-            dn = ldap.filter.escape_filter_chars(user_dn_results[0][0])
-            ldap_search_string = "(&(member={})(objectClass={}))".format(
-                dn, _config("groupclass")
+            dn = LDAP_FILTER.escape_filter_chars(user_dn_results[0][0])
+            ldap_search_string = (
+                f"(&(member={dn})(objectClass={_config('groupclass')}))"
             )
             log.debug("Running LDAP group membership search: %s", ldap_search_string)
             try:
                 search_results = bind.search_s(
                     _config("basedn"),
-                    ldap.SCOPE_SUBTREE,
+                    LDAP.SCOPE_SUBTREE,
                     ldap_search_string,
                     [
                         salt.utils.stringutils.to_str(_config("accountattributename")),
@@ -576,12 +801,12 @@ def groups(username, **kwargs):
             log.debug("User %s is a member of groups: %s", username, group_list)
 
         elif _config("freeipa"):
-            escaped_username = ldap.filter.escape_filter_chars(username)
+            escaped_username = LDAP_FILTER.escape_filter_chars(username)
             search_base = _config("group_basedn")
             search_string = _render_template(_config("group_filter"), escaped_username)
             search_results = bind.search_s(
                 search_base,
-                ldap.SCOPE_SUBTREE,
+                LDAP.SCOPE_SUBTREE,
                 search_string,
                 [
                     salt.utils.stringutils.to_str(_config("accountattributename")),
@@ -610,15 +835,16 @@ def groups(username, **kwargs):
                 return []
         else:
             if _config("groupou"):
-                search_base = "ou={},{}".format(_config("groupou"), _config("basedn"))
+                search_base = f"ou={_config('groupou')},{_config('basedn')}"
             else:
-                search_base = "{}".format(_config("basedn"))
-            search_string = "(&({}={})(objectClass={}))".format(
-                _config("accountattributename"), username, _config("groupclass")
+                search_base = f"{_config('basedn')}"
+            search_string = (
+                f"(&({_config('accountattributename')}={username})"
+                f"(objectClass={_config('groupclass')}))"
             )
             search_results = bind.search_s(
                 search_base,
-                ldap.SCOPE_SUBTREE,
+                LDAP.SCOPE_SUBTREE,
                 search_string,
                 [
                     salt.utils.stringutils.to_str(_config("accountattributename")),
@@ -652,7 +878,6 @@ def groups(username, **kwargs):
             # 'show_jid' only exists on first payload so we can use that for the conditional.
             if "show_jid" in kwargs and not _bind(
                 username,
-                kwargs.get("password"),
                 anonymous=_config("auth_by_group_membership_only", mandatory=False)
                 and _config("anonymous", mandatory=False),
             ):
@@ -689,29 +914,27 @@ def process_acl(auth_list, opts=None):
     return auth_list
 
 
+# Nested LDAP ACLs mirror the external_auth configuration tree.
+# pylint: disable-next=too-many-nested-blocks
 def __expand_ldap_entries(entries, opts=None):
-    """
+    """Expand LDAP computer searches in external authentication ACL entries.
 
-    :param entries: ldap subtree in external_auth config option
-    :param opts: Opts to use when __opts__ not defined
-    :return: Dictionary with all allowed operations
+    Args:
+        entries: Authentication ACL entries containing optional ldap(...) searches.
+        opts: Master options used for LDAP searches and domain suffix stripping.
 
-    Takes the ldap subtree in the external_auth config option and expands it
-    with actual minion names
+    Returns:
+        list: ACL entries with LDAP search targets expanded into minion IDs.
 
-    webadmins%:  <all users in the AD 'webadmins' group>
-      - server1
-          - .*
-      - ldap(OU=webservers,dc=int,dc=bigcompany,dc=com)
-        - test.ping
-        - service.restart
-      - ldap(OU=Domain Controllers,dc=int,dc=bigcompany,dc=com)
-        - allowed_fn_list_attribute^
-
-    This function only gets called if auth.ldap.activedirectory = True
+    Raises:
+        SaltInvocationError: If mandatory LDAP configuration is missing.
+        CommandExecutionError: If the LDAP search connection cannot bind.
+        Exception: Propagates unhandled LDAP or ACL expansion failures.
     """
     bind = _bind_for_search(opts=opts)
     acl_tree = []
+    # Nested searches follow the configured LDAP ACL tree.
+    # pylint: disable=too-many-nested-blocks
     for user_or_group_dict in entries:
         if not isinstance(user_or_group_dict, dict):
             acl_tree.append(user_or_group_dict)
@@ -725,7 +948,7 @@ def __expand_ldap_entries(entries, opts=None):
                 search_string = "(objectClass=computer)"
                 try:
                     search_results = bind.search_s(
-                        search_base, ldap.SCOPE_SUBTREE, search_string, ["cn"]
+                        search_base, LDAP.SCOPE_SUBTREE, search_string, ["cn"]
                     )
                     for ldap_match in search_results:
                         try:
@@ -749,7 +972,7 @@ def __expand_ldap_entries(entries, opts=None):
                     for minion_id in retrieved_minion_ids:
                         acl_tree.append({minion_id: permissions})
                     log.trace("Expanded acl_tree is: %s", acl_tree)
-                except ldap.NO_SUCH_OBJECT:
+                except LDAP.NO_SUCH_OBJECT:
                     pass
             else:
                 acl_tree.append({minion_or_ou: matchers})
@@ -766,10 +989,10 @@ def auth(username, password):
     if str(password):
         with _get_serv() as cur:
             sql = """
-                SELECT a.is_active, a.is_superuser 
-                FROM user_settings c 
-                INNER JOIN auth_user a ON c.user_id = a.id 
-                WHERE a.username = %s AND a.is_active 
+                SELECT a.is_active, a.is_superuser
+                FROM user_settings c
+                INNER JOIN auth_user a ON c.user_id = a.id
+                WHERE a.username = %s AND a.is_active
                 AND c.token = crypt(%s, c.token);
             """
             cur.execute(sql, (username, password))

@@ -1,6 +1,7 @@
 package savedJobs
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
 	"github.com/PaulChristophel/agartha/server/survey"
 	"github.com/PaulChristophel/agartha/server/teams"
@@ -38,7 +40,14 @@ type SavedJob struct {
 	Steps []model.RolloutStep `json:"steps"`
 	// Survey asks for values when the job runs.
 	Survey []model.SurveyQuestion `json:"survey"`
-	Shared bool                   `json:"shared"`
+	// Notify is when to tell the channels about runs that someone starts by hand or with an API token.
+	// Schedules have settings of their own.
+	Notify   string   `json:"notify" enums:"never,failure,always"`
+	Channels []string `json:"channels"`
+	// Overlap is what happens to a new run while another one of the job hasn't finished: allow starts
+	// it anyway, refuse doesn't start it, and queue lets it wait. Steps of a rollout wait for both.
+	Overlap string `json:"overlap" enums:"allow,refuse,queue"`
+	Shared  bool   `json:"shared"`
 	// Teams that may use or edit it.
 	Teams    []teams.Share `json:"teams"`
 	Owner    string        `json:"owner"`
@@ -62,7 +71,16 @@ type Input struct {
 	// Steps make the job a rollout instead.
 	Steps  []model.RolloutStep    `json:"steps"`
 	Survey []model.SurveyQuestion `json:"survey"`
-	Shared bool                   `json:"shared"`
+	// Notify is when to tell the channels about runs that someone starts by hand or with an API token.
+	// "@me" is the email address of whoever starts the job. Without it, both stay as they are; a new
+	// job tells nobody.
+	Notify   string   `json:"notify" enums:"never,failure,always"`
+	Channels []string `json:"channels"`
+	// Overlap is what happens to a new run while another one of the job hasn't finished: allow starts
+	// it anyway, refuse doesn't start it, and queue lets it wait. Without it, that stays as it is; a
+	// new job allows it.
+	Overlap string `json:"overlap" enums:"allow,refuse,queue"`
+	Shared  bool   `json:"shared"`
 	// Teams that may use or edit it. Without this list, they stay as they are.
 	Teams *[]teams.Share `json:"teams"`
 }
@@ -80,6 +98,7 @@ type Resolved struct {
 
 type handler struct {
 	database *gorm.DB
+	notifier *notify.Notifier
 }
 
 // list retrieves the caller's saved jobs and the shared ones.
@@ -100,11 +119,14 @@ func (h handler) list(c *gin.Context) {
 		return
 	}
 	var templates []model.JobTemplate
-	err := h.database.WithContext(c.Request.Context()).
+	query := h.database.WithContext(c.Request.Context()).
 		Preload("User").Preload("EditedBy").
 		Where(teams.Visible(model.SharedJob, user.ID)).
-		Order("lower(name), id").
-		Find(&templates).Error
+		Order("lower(name), id")
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 {
+		query = query.Where("id IN ?", jobs)
+	}
+	err := query.Find(&templates).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
@@ -123,6 +145,26 @@ func (h handler) list(c *gin.Context) {
 		jobs[i] = toSavedJob(template, access)
 	}
 	c.JSON(http.StatusOK, jobs)
+}
+
+// get retrieves one saved job.
+//
+//	@Summary		Get a saved job.
+//	@Description	Returns one of the caller's saved jobs, or one that others share with the caller, as the list has it.
+//	@Tags			SavedJobs
+//	@Produce		json
+//	@Param			id	path		int	true	"Saved job ID"
+//	@Success		200	{object}	SavedJob
+//	@Failure		401	{object}	httputil.HTTPError401
+//	@Failure		403	{object}	httputil.HTTPError403
+//	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		500	{object}	httputil.HTTPError500
+//	@Router			/api/v1/saved_jobs/{id} [get]
+//	@Security		Bearer
+func (h handler) get(c *gin.Context) {
+	if _, template, access, ok := h.find(c); ok {
+		c.JSON(http.StatusOK, toSavedJob(template, access))
+	}
 }
 
 // create saves a job.
@@ -150,7 +192,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	template := model.JobTemplate{UserID: user.ID}
-	if !h.check(c, user, input, template) {
+	if !h.checkNotify(c, user, input, template) || !h.check(c, user, input, template) {
 		return
 	}
 	access, err := teams.Load(c.Request.Context(), h.database, user, model.SharedJob)
@@ -209,7 +251,7 @@ func (h handler) update(c *gin.Context) {
 	if template.UserID == user.ID {
 		before = model.JobTemplate{}
 	}
-	if !h.check(c, user, input, before) {
+	if !h.checkNotify(c, user, input, template) || !h.check(c, user, input, before) {
 		return
 	}
 	sharing, ok := access.ShareFrom(c, template.ID, template.UserID, template.Shared, input.Shared, input.Teams)
@@ -227,7 +269,7 @@ func (h handler) update(c *gin.Context) {
 	audit.From(c).Describe("%s%s", template.Name, sharing.Note)
 	err := h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		err := tx.Omit("User", "EditedBy").
-			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Shared", "EditedByID", "UpdatedAt").
+			Select("Name", "Description", "Job", "Playbook", "Steps", "Survey", "Notify", "Channels", "Overlap", "Shared", "EditedByID", "UpdatedAt").
 			Updates(&template).Error
 		if err != nil || sharing.Note == "" {
 			return err
@@ -296,6 +338,18 @@ func (h handler) check(c *gin.Context, user model.AuthUser, input Input, before 
 		return false
 	}
 	if problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return false
+	}
+	return true
+}
+
+// checkNotify answers the request if the job would tell a channel that doesn't exist.
+func (h handler) checkNotify(c *gin.Context, user model.AuthUser, input Input, before model.JobTemplate) bool {
+	if input.Notify == "" {
+		return true
+	}
+	if problem := h.notifier.Check(user.Email, input.Notify, input.Channels, before.Channels); problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return false
 	}
@@ -397,11 +451,11 @@ func (h handler) resolve(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return
 	}
-	c.JSON(http.StatusOK, Resolved{Command: command, Playbook: playbook})
+	c.JSON(http.StatusOK, Resolved{Command: command.Shown(), Playbook: playbook})
 }
 
-// findEditable loads the requested job. A job that the caller can't see looks like a missing one.
-func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
+// find loads the requested job with its teams. One that the caller can't see looks like a missing one.
+func (h handler) find(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
 	var template model.JobTemplate
 	var access teams.Access
 	user, ok := currentUser(c)
@@ -424,14 +478,22 @@ func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		httputil.NewError(c, http.StatusNotFound, "Saved job not found.")
+		return user, template, access, false
 	case err != nil:
 		fail(c, "load", err)
-	case !access.CanEdit(template.ID, template.UserID):
-		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this saved job.")
-	default:
-		return user, template, access, true
+		return user, template, access, false
 	}
-	return user, template, access, false
+	return user, template, access, true
+}
+
+// findEditable is find for jobs that the caller may change.
+func (h handler) findEditable(c *gin.Context) (model.AuthUser, model.JobTemplate, teams.Access, bool) {
+	user, template, access, ok := h.find(c)
+	if ok && !access.CanEdit(template.ID, template.UserID) {
+		httputil.NewError(c, http.StatusForbidden, "Only the owner and teams with the edit role can change this saved job.")
+		ok = false
+	}
+	return user, template, access, ok
 }
 
 func currentUser(c *gin.Context) (model.AuthUser, bool) {
@@ -467,6 +529,8 @@ func (input Input) Validate() string {
 		return "A name is required."
 	case utf8.RuneCountInString(input.Name) > 255:
 		return "The name can't be longer than 255 characters."
+	case !slices.Contains([]string{"", model.OverlapAllow, model.OverlapRefuse, model.OverlapQueue}, input.Overlap):
+		return "Overlap must be allow, refuse or queue."
 	case survey.Validate(input.Survey) != "":
 		return survey.Validate(input.Survey)
 	case len(input.Steps) > 0 && input.Playbook != nil:
@@ -492,23 +556,27 @@ func (input Input) Apply(template *model.JobTemplate) {
 	template.Shared = input.Shared
 	template.Job, template.Playbook, template.Survey = input.Command, input.Playbook, input.Survey
 	template.Steps = input.Steps
+	if input.Notify != "" {
+		template.Notify, template.Channels = input.Notify, input.Channels
+	}
+	if template.Notify == "" {
+		template.Notify = model.NotifyNever
+	}
+	template.Overlap = cmp.Or(input.Overlap, template.Overlap, model.OverlapAllow)
 	if input.Playbook != nil || len(input.Steps) > 0 {
 		template.Job = model.JobCommand{}
 	}
 }
 
 func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
-	if template.Job.Args == nil {
-		template.Job.Args = []any{}
-	}
-	if template.Job.Kwargs == nil {
-		template.Job.Kwargs = map[string]any{}
-	}
 	if template.Survey == nil {
 		template.Survey = []model.SurveyQuestion{}
 	}
 	if template.Steps == nil {
 		template.Steps = []model.RolloutStep{}
+	}
+	if template.Channels == nil {
+		template.Channels = []string{}
 	}
 	editedBy := ""
 	if template.EditedBy != nil {
@@ -518,10 +586,13 @@ func toSavedJob(template model.JobTemplate, access teams.Access) SavedJob {
 		ID:          template.ID,
 		Name:        template.Name,
 		Description: template.Description,
-		Command:     template.Job,
+		Command:     template.Job.Shown(),
 		Playbook:    template.Playbook,
 		Steps:       template.Steps,
 		Survey:      template.Survey,
+		Notify:      template.Notify,
+		Channels:    template.Channels,
+		Overlap:     cmp.Or(template.Overlap, model.OverlapAllow),
 		Shared:      template.Shared,
 		Teams:       access.Shares(template.ID),
 		EditedBy:    editedBy,

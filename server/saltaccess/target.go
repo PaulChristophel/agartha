@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"gorm.io/gorm"
 )
 
 // target is a minion matcher of a Salt permission. It can be evaluated here and in the database.
@@ -87,6 +89,63 @@ func parseTarget(expression string) (target, error) {
 		return nil, fmt.Errorf("unexpected %q", p.words[0])
 	}
 	return result, nil
+}
+
+// Targeted limits a query to the minions that a command with the target reaches, as far as Agartha's
+// data tells. It fails for targets that only Salt itself can resolve.
+func Targeted(expression, kind, column, grains string) (func(*gorm.DB) *gorm.DB, error) {
+	var (
+		result target
+		err    error
+	)
+	switch kind {
+	case "glob", "":
+		result, err = parseGlob(expression)
+	case "pcre":
+		result, err = parseExpression(expression)
+	case "list":
+		result, err = parseMatcher("L@" + strings.Join(strings.Fields(expression), ""))
+	case "compound":
+		result, err = parseTarget(expression)
+	case "grain":
+		return grainTarget(expression, grains)
+	default:
+		return nil, fmt.Errorf("the target type %q is not supported", kind)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return limit(false, anyOf{result}, "split_part("+column+", ':', 1)"), nil
+}
+
+// grainTarget reads os:Debian* or a:b:value. Any colon can separate the name from the value, and a
+// list matches with any of its values, as for Salt.
+func grainTarget(expression, column string) (func(*gorm.DB) *gorm.DB, error) {
+	parts := strings.Split(expression, ":")
+	if len(parts) < 2 || parts[0] == "" {
+		return nil, errors.New("a grain and its value are missing")
+	}
+	var conditions []string
+	var args []any
+	for i := 1; i < len(parts); i++ {
+		value, err := parseGlob(strings.ToLower(strings.Join(parts[i:], ":")))
+		if err != nil {
+			return nil, err
+		}
+		sql, valueArgs := value.sql("lower(item)")
+		path := column + strings.Repeat(" -> ?", i)
+		conditions = append(conditions, "EXISTS (SELECT 1 FROM (SELECT "+path+" AS found) AS grain, "+
+			"jsonb_array_elements_text(CASE jsonb_typeof(found) WHEN 'array' THEN found "+
+			"WHEN 'object' THEN (SELECT COALESCE(jsonb_agg(name), '[]'::jsonb) FROM jsonb_object_keys(found) AS name) "+
+			"ELSE jsonb_build_array(found) END) AS item WHERE "+sql+")")
+		for _, name := range parts[:i] {
+			args = append(args, name)
+		}
+		args = append(args, valueArgs...)
+	}
+	return func(query *gorm.DB) *gorm.DB {
+		return query.Where("("+strings.Join(conditions, " OR ")+")", args...)
+	}, nil
 }
 
 type parser struct{ words []string }

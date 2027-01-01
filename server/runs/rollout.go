@@ -51,6 +51,8 @@ func ValidateSteps(steps []model.RolloutStep) string {
 			problem = "the approval can take at most 7 days."
 		case step.ApprovalTimeout > 0 && !step.Approval:
 			problem = "only a step that needs an approval can wait for one."
+		case step.ApprovalByOther && !step.Approval:
+			problem = "only a step that needs an approval can need it from someone else."
 		case step.TimeLimit < 1 || step.TimeLimit > maxStepMinutes:
 			problem = "the time limit must be between 1 minute and 7 days."
 		case step.Tgt != "" && (strings.TrimSpace(step.Tgt) == "" || !slices.Contains(targetTypes, step.TgtType)):
@@ -199,8 +201,8 @@ func prepareStep(ctx context.Context, database *gorm.DB, user model.AuthUser, in
 		return model.RunStep{}, job.Name + ": " + problem, nil
 	}
 	prepared := model.RunStep{
-		Name: job.Name, Command: command, Playbook: playbook, After: conditions(index, step.After), Any: step.Any,
-		Wait: step.Wait, Approval: step.Approval, TimeLimit: step.TimeLimit, ApprovalTimeout: step.ApprovalTimeout,
+		JobID: job.ID, Name: job.Name, Command: command, Playbook: playbook, After: conditions(index, step.After), Any: step.Any,
+		Wait: step.Wait, Approval: step.Approval, ApprovalByOther: step.ApprovalByOther, TimeLimit: step.TimeLimit, ApprovalTimeout: step.ApprovalTimeout,
 	}
 	if playbook == nil {
 		switch {
@@ -256,18 +258,29 @@ func NeedsMaster(steps []model.RunStep) bool {
 }
 
 // StartRollout stores a rollout. The service then runs its steps as their conditions are met. It signs in to
-// Salt as the user for each, because the rollout can take longer than a browser session.
-func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep) (model.JobRun, error) {
+// Salt as the user for each, because the rollout can take longer than a browser session. While another
+// run of the job goes on, the rollout can be queued, or refused with ErrBusy. A change
+// freeze can do the same, with a FrozenError.
+func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job model.JobTemplate, steps []model.RunStep, request *Request, start Start) (model.JobRun, error) {
 	limit := slack
 	for _, step := range steps {
 		limit += time.Duration(step.Wait+step.TimeLimit) * time.Minute
 	}
 	run := model.JobRun{
-		UserID: user.ID, SavedJobID: &job.ID, Name: job.Name, State: model.RunRunning, Steps: steps,
+		UserID: user.ID, SavedJobID: &job.ID, NotifiesJob: true, Name: job.Name, State: model.RunRunning, Steps: steps, ByHand: start == ByHand,
 		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: time.Now().Add(limit),
 	}
-	if err := s.database.WithContext(ctx).Omit("User", "Schedule", "Parent").Create(&run).Error; err != nil {
+	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := place(tx, &run); err != nil {
+			return err
+		}
+		return create(tx, &run, request)
+	})
+	if err != nil {
 		return run, fmt.Errorf("store the rollout: %w", err)
+	}
+	if run.State == model.RunQueued {
+		return run, nil
 	}
 	s.pending.Go(func() { s.report("advance rollouts", s.advance(s.work)) })
 	return run, nil
@@ -276,14 +289,22 @@ func (s *Service) StartRollout(ctx context.Context, user model.AuthUser, job mod
 // StopRollout keeps the remaining steps of a rollout from starting. It returns false if the rollout
 // was over already.
 func (s *Service) StopRollout(run model.JobRun, username string) bool {
-	return s.finish(run, model.RunFailed, username+" stopped the rollout. Steps that had already started go on.")
+	if !s.finish(run, model.RunFailed, username+" stopped the rollout. Steps that had already started go on.") {
+		return false
+	}
+	s.pending.Go(func() { s.report("end queued steps", s.dispatch(s.work)) })
+	return true
 }
 
 // ErrNotWaiting tells that a rollout doesn't wait for this approval, or not any more.
 var ErrNotWaiting = errors.New("the rollout isn't waiting for this approval")
 
-// Approve lets a rollout go on with a step, counted from 0.
-func (s *Service) Approve(ctx context.Context, id uint, step int, username string) error {
+// ErrOwnRollout tells that a step needs the approval of someone other than who started the rollout.
+var ErrOwnRollout = errors.New("you started this rollout, and this step needs the approval of someone else")
+
+// Approve lets a rollout go on with a step, counted from 0. Whether the user may approve the steps of
+// the rollout at all is up to the caller.
+func (s *Service) Approve(ctx context.Context, id uint, step int, user model.AuthUser) error {
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var run model.JobRun
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -300,6 +321,9 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 		if !asked(step) {
 			return ErrNotWaiting
 		}
+		if !MayApprove(run, step, user.ID) {
+			return ErrOwnRollout
+		}
 		// A step whose approval timed out has a failed run already.
 		var ran int64
 		if err := tx.Model(&model.JobRun{}).Where("parent_id = ? AND step = ?", run.ID, step).Count(&ran).Error; err != nil {
@@ -309,7 +333,7 @@ func (s *Service) Approve(ctx context.Context, id uint, step int, username strin
 			return ErrNotWaiting
 		}
 		now := time.Now()
-		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: username, At: now})
+		run.Approvals = append(run.Approvals, model.Approval{Step: step, By: user.Username, At: now})
 		if !slices.ContainsFunc(run.Asked, func(other model.Asked) bool { return asked(other.Step) }) {
 			run.Deadline, run.WaitingSince = deadline(run, now), nil
 		}
@@ -357,8 +381,9 @@ func (s *Service) advance(ctx context.Context) error {
 	}
 	var ended []ending
 	var started, asking, expired []model.JobRun
+	queued := false
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		ended, started, asking, expired = nil, nil, nil, nil
+		ended, started, asking, expired, queued = nil, nil, nil, nil, false
 		var rollouts []model.JobRun
 		// Other servers skip the locked rows, so that a step starts only once.
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
@@ -406,12 +431,24 @@ func (s *Service) advance(ctx context.Context) error {
 				}
 				expired = append(expired, run)
 			}
+			run.Deadline = run.Deadline.Add(queuedFor(steps, now))
 			for _, index := range what.start {
 				step := newStep(run, index, now)
+				rules, err := loadRules(tx, step)
+				if err != nil {
+					return err
+				}
+				// Whether it has to wait is decided afterwards: nobody may take the lock of the queue
+				// while holding a rollout.
+				if rules.concern(step, &run) {
+					step.State, step.QueuedSince, queued = model.RunQueued, &now, true
+				}
 				if err := tx.Omit("User", "Schedule", "Parent").Create(&step).Error; err != nil {
 					return err
 				}
-				started = append(started, step)
+				if step.State != model.RunQueued {
+					started = append(started, step)
+				}
 			}
 		}
 		return nil
@@ -424,12 +461,13 @@ func (s *Service) advance(ctx context.Context) error {
 		s.finish(item.run, item.what.state, item.what.message)
 	}
 	for _, run := range asking {
-		if run.ScheduleID != nil {
-			s.pending.Go(func() { s.tell(run) })
-		}
+		s.pending.Go(func() { s.tell(run) })
 	}
 	for _, run := range started {
 		s.pending.Go(func() { s.runStep(run) })
+	}
+	if queued {
+		s.pending.Go(func() { s.report("start queued runs", s.dispatch(s.work)) })
 	}
 	if len(expired) > 0 {
 		// The failed steps may let others start, or end the rollout.
@@ -444,11 +482,16 @@ func newStep(rollout model.JobRun, index int, now time.Time) model.JobRun {
 	if last := deadline(rollout, now); last.Before(end) {
 		end = last
 	}
-	return model.JobRun{
+	run := model.JobRun{
 		UserID: rollout.UserID, ParentID: &rollout.ID, Step: index, Name: step.Name, State: model.RunStarting,
 		Playbook: step.Playbook, Command: &step.Command,
 		Minions: []string{}, Problems: []model.RunProblem{}, Deadline: end,
 	}
+	if step.JobID != 0 {
+		run.StepJobID = &step.JobID
+	}
+	book(&run, step.Playbook)
+	return run
 }
 
 func (s *Service) runStep(run model.JobRun) {

@@ -1,6 +1,12 @@
 const ACTIONS: Record<string, string> = {
   'auth.login': 'Sign in',
   'auth.logout': 'Sign out',
+  'auth.password': 'Password without second factor',
+  'two_factor.setup': 'Set up second factor',
+  'two_factor.enable': 'Turn on second factor',
+  'two_factor.disable': 'Turn off second factor',
+  'two_factor.recovery_codes': 'Make recovery codes',
+  'two_factor.reset': 'Reset second factor',
   'salt.run': 'Run Salt command',
   'salt.login': 'Connect to Salt',
   'key.accept': 'Accept minion key',
@@ -20,6 +26,9 @@ const ACTIONS: Record<string, string> = {
   'saved_job.create': 'Create saved job',
   'saved_job.update': 'Change saved job',
   'saved_job.delete': 'Delete saved job',
+  'saved_filter.create': 'Save filter',
+  'saved_filter.update': 'Change saved filter',
+  'saved_filter.delete': 'Delete saved filter',
   'import.run': 'Import file',
   'inventory.create': 'Create inventory',
   'inventory.import': 'Read devices from Git',
@@ -51,6 +60,7 @@ const ACTIONS: Record<string, string> = {
   'team.remove_member': 'Remove team member',
   'cache.create': 'Write Salt cache',
   'cache.delete': 'Delete Salt cache',
+  'audit.cleanup': 'Delete old audit entries',
   'other.change': 'Other change',
 };
 

@@ -13,7 +13,10 @@ vi.mock('../playbooks/salt.ts', () => ({ start: mocks.start }));
 
 const row = (id: string, success: boolean) => ({ id, success, return: {} }) as never;
 
-it('retries the same command on the minions where it failed, in one click', async () => {
+it.each([
+  ['Retry on 1 failed', 'b'],
+  ['Retry on all 2', 'b,c'],
+])('asks which minions to retry, and then starts the same command: %s', async (choice, tgt) => {
   mocks.start.mockResolvedValue({ jid: 'new-job', minions: ['b'] });
   const job: JobDetails = {
     jid: 'old-job',
@@ -43,12 +46,18 @@ it('retries the same command on the minions where it failed, in one click', asyn
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Retry on 2 unsuccessful minions' }));
+  mocks.start.mockClear();
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Retry on 1 failed and 1 without a return…' })
+  );
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(screen.getByText(/may be offline, or still running this job/)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: choice }));
   await waitFor(() => expect(screen.getByText('New job')).toBeInTheDocument());
   expect(mocks.start).toHaveBeenCalledWith(
     expect.objectContaining({
       fun: 'state.apply',
-      tgt: 'b,c',
+      tgt,
       tgtType: 'list',
       args: ['nginx'],
       kwargs: { test: true },

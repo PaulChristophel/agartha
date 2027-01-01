@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PaulChristophel/agartha/server/saltfilter"
 	"gorm.io/gorm"
 )
 
@@ -229,20 +230,21 @@ func buildReturnComparison(target string, clause returnQueryClause) (string, []a
 		if strings.ToLower(strings.TrimSpace(clause.ValueType)) != "string" {
 			return "", nil, errors.New("string operators require a string value type")
 		}
-		textTarget := "(" + valueExpression + ` #>> '{}')`
-		switch operator {
-		case "contains":
-			return wrap(`jsonb_typeof(` + valueExpression + `) = 'string' AND strpos(` + textTarget + `, ?) > 0`), []any{clause.Value}, nil
-		case "icontains":
-			return wrap(`jsonb_typeof(` + valueExpression + `) = 'string' AND strpos(lower(` + textTarget + `), lower(?)) > 0`), []any{clause.Value}, nil
-		default:
-			if _, compileErr := regexp.Compile(clause.Value); compileErr != nil {
+		if operator == "regex" {
+			if _, err := regexp.Compile(clause.Value); err != nil {
 				return "", nil, errors.New("invalid regular expression value")
 			}
-			return wrap(`jsonb_typeof(` + valueExpression + `) = 'string' AND ` + textTarget + ` ~ ?`), []any{clause.Value}, nil
 		}
+		predicate, args := saltfilter.Text(valueExpression, operator, clause.Value)
+		return wrap(predicate), args, nil
+	case "includes":
+		predicate, args, err := saltfilter.Includes(valueExpression, value)
+		if err != nil {
+			return "", nil, err
+		}
+		return wrap(predicate), args, nil
 	default:
-		return "", nil, errors.New("operator must be eq, ne, gt, gte, lt, lte, contains, icontains, regex, exists, or not_exists")
+		return "", nil, errors.New("operator must be eq, ne, gt, gte, lt, lte, contains, icontains, regex, includes, exists, or not_exists")
 	}
 }
 

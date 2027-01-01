@@ -2,7 +2,7 @@ import { it, expect, describe } from 'vitest';
 
 import type { JobDetails } from 'src/hooks/jid/useJobDetails.ts';
 
-import { pendingMinions, commandFromLoad, unsuccessfulMinions } from './pastJob.ts';
+import { failedMinions, pendingMinions, commandFromLoad } from './pastJob.ts';
 
 describe('commandFromLoad', () => {
   it('separates keyword arguments from positional ones', () => {
@@ -21,6 +21,21 @@ describe('commandFromLoad', () => {
     });
   });
 
+  it('keeps the arguments of each function that ran in one command', () => {
+    const arg = [['gtad', { __kwarg__: true, test: true }], ['uptime']];
+    expect(commandFromLoad({ fun: ['state.sls', 'cmd.run'], tgt: '*', arg })).toMatchObject({
+      fun: 'state.sls,cmd.run',
+      args: arg,
+      kwargs: {},
+    });
+    expect(commandFromLoad({ fun: ['state.sls'], tgt: '*', arg: [arg[0]] })).toMatchObject({
+      fun: 'state.sls',
+      args: ['gtad'],
+      kwargs: { test: true },
+    });
+    expect(commandFromLoad({ fun: ['state.sls', 'cmd.run'], tgt: '*', arg: ['gtad'] })).toBeNull();
+  });
+
   it.each([
     ['runners', { fun: 'runner.jobs.list_jobs', tgt: 'master', arg: [] }],
     ['missing targets', { fun: 'test.ping' }],
@@ -31,8 +46,8 @@ describe('commandFromLoad', () => {
   });
 });
 
-describe('unsuccessfulMinions', () => {
-  it('lists minions that failed or never answered', () => {
+describe('failedMinions', () => {
+  it('lists minions that answered without success', () => {
     const job = {
       targets: ['a', 'b', 'c'],
       returns: [
@@ -40,7 +55,7 @@ describe('unsuccessfulMinions', () => {
         { id: 'b', success: false },
       ],
     } as unknown as JobDetails;
-    expect(unsuccessfulMinions(job)).toEqual(['b', 'c']);
+    expect(failedMinions(job)).toEqual(['b']);
   });
 });
 

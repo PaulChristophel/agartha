@@ -1,6 +1,6 @@
 # Superusers can change some settings on the administration page, where they take effect at once:
 # notifications (url, email and channels), api_tokens.max_days, api_tokens.default_days,
-# auth.max_failed_sign_ins, playbooks.galaxy_server and playbooks.pip_index. A value in this file or in an environment variable wins over the page
+# auth.max_failed_sign_ins, auth.require_two_factor, playbooks.galaxy_server and playbooks.pip_index. A value in this file or in an environment variable wins over the page
 # and locks the setting there. Leave those keys out to let superusers choose; set them to fix them,
 # for example to keep the lifetime of API tokens short.
 http:
@@ -30,6 +30,11 @@ auth:
   # for up to a minute. 0 turns the limit off. Set http.trusted_proxies as well if a proxy is in
   # front of Agartha, so that it can also limit single addresses.
   max_failed_sign_ins: 5
+  # Who needs a code from an authenticator app besides the password of a local or LDAP account: off,
+  # superusers (and staff) or all. Everyone else can turn it on in their preferences. It needs
+  # credentials.key and credentials.delivery_key. Before choosing all, mark service accounts on the
+  # administration page, or they can't sign in any more.
+  require_two_factor: "off"
 db:
   port: 5432
   host: psql.example.com
@@ -41,6 +46,16 @@ db:
   retry_initial_backoff: 1s
   retry_max_backoff: 10s
   retry_multiplier: 2
+  # How many connections each Agartha server opens at most. The limit counts per server, so all
+  # servers together can take this many times their number. With what Salt and others need, that must
+  # stay below max_connections of PostgreSQL. See "Database connections" in README.md.
+  # Requests wait for a free connection. At least 2; 0 means no limit.
+  max_open_connections: 20
+  # How many of them stay open while nothing uses them.
+  max_idle_connections: 5
+  # When to replace a connection, and when to close one that nothing used. 0 means never.
+  connection_max_lifetime: 30m
+  connection_max_idle_time: 5m
   tables:
     jids: "jids"
     salt_cache: "salt_cache"
@@ -81,7 +96,22 @@ salt:
   auth: agartha
   url: http://salt-api.example.svc.cluster.local:8080
   external_url: https://salt.example.com
+  # Set to true to accept any certificate from salt-api, such as a self-signed one, when url uses
+  # https. Anyone who can get between Agartha and salt-api can then pose as it, and read and change
+  # sign-ins, Salt tokens, commands and results. Prefer to trust the CA that signed the certificate.
+  # See "Connecting to salt-api" in the README. Applies to nothing but salt-api.
   insecure: false
+  # Only shows the minions and jobs on which users may run more than test.* and sys.*. Otherwise a
+  # bare test.ping lets someone see all minions with their grains, jobs and results.
+  restrict_minions: false
+  # Only shows the pillar of a minion to users whose Salt permissions let them run a function there
+  # that shows it, such as pillar.items. Otherwise everyone who can see a minion can read its pillar.
+  # See "What users can read" in the README.
+  restrict_pillar: false
+  # Asks for Salt's permission for the runner cache.flush to delete from Salt's cache, cache.store to
+  # write to it and cache.fetch to read it. With false, everyone who can see all minions and may run
+  # anything can change the cache. See "Permissions for Salt's cache" in the README.
+  restrict_cache: true
 playbooks:
   # Hosts that the server may read Ansible playbooks and Git repositories from. Add your own Git
   # server here. A name alone allows HTTPS on port 443 and SSH on port 22. Other ports need an entry
@@ -111,12 +141,21 @@ api_tokens:
   max_days: 365
   # The lifetime that the page suggests for new tokens; at most max_days.
   default_days: 90
+conformity:
+  # Collects the conformity data again once it is this many hours old, up to 168. This reads the
+  # latest highstate of every minion. 0 leaves it to the button on the Conformity page.
+  refresh_hours: 24
 credentials:
   # Encrypts the credentials that playbooks use: 32 random bytes in base64, from
-  # "openssl rand -base64 32". Leave it empty to turn the credential store off. Changing it makes
-  # the stored credentials unreadable. Delivering them also needs the agartha ext_pillar on the
-  # Salt master; see the README.
+  # "openssl rand -base64 32". Leave it empty to turn the credential store off. Keep a copy apart from
+  # the backups of the database: without it, nobody can read the stored credentials, and the codes for
+  # two-factor sign-in stop working. To change it, use old_key. Delivering credentials also needs the
+  # agartha ext_pillar on the Salt master; see the README.
   key: ""
+  # The key from before, while you change key. It only decrypts. Set both on all servers, run
+  # "agartha reencrypt", and empty it once that says that the database doesn't need it any more. Keep
+  # the old key as long as backups from before. See "Changing the main key" in the README.
+  old_key: ""
   # Encrypts credentials on their way to the Salt master. Required with key: make another one the
   # same way, and set it as agartha.delivery_key in the configuration of the Salt master too.
   delivery_key: ""
@@ -152,10 +191,44 @@ notifications:
   #  - name: Operations in Slack
   #    type: slack
   #    url: https://hooks.slack.com/services/REPLACE_WITH_SECRET
-  #  # Gets JSON with event (succeeded, failed, missed or test), title, lines and url.
+  #  # Gets JSON with event (succeeded, failed, missed, approval, alert or test), title, lines and url.
   #  - name: Monitoring
   #    type: webhook
   #    url: https://monitoring.example.com/hooks/REPLACE_WITH_SECRET
+
+# Tells about problems with minions and functions, once for each new problem. It is off without a channel.
+alerts:
+  # The name of a channel from notifications.channels.
+  channel: ""
+  # Accepted minions that returned nothing for this many days, up to 90. 0 turns this off.
+  quiet_days: 3
+  # Minions that no longer conform with their highstate. The data is as old as
+  # conformity.refresh_hours allows.
+  conformity: true
+  # Keys that wait to be accepted. This needs Salt to keep its keys in the salt_keys table.
+  new_keys: true
+  # Functions, runners too, that fail at least 10 times in a day, and far more often than in the
+  # two weeks before. This starts once there are counts of a week.
+  failures: true
+
+# Deletes what is this many days old from the database. 0, the default, deletes nothing. What is deleted
+# can't be restored.
+cleanup:
+  # Jobs and their returns, after 7 to 3650 days. The latest highstate of each minion stays. It must be
+  # more than alerts.quiet_days. Salt can do the same with keep_jobs_seconds.
+  jobs_days: 0
+  # Events of the Salt master, after 7 to 3650 days.
+  events_days: 0
+  # Agartha's audit log, after 30 to 3650 days. Superusers can't change this on the administration page,
+  # because someone could hide what they did that way. Each cleanup is recorded in the audit log.
+  audit_days: 0
+
+# Numbers for Prometheus at /metrics. They cover all minions, so they need a token of their own, which
+# the monitoring system sends as a bearer token: at least 32 characters, such as from
+# "openssl rand -hex 32". Set it through AGARTHA_METRICS_TOKEN in production. Without it, there are no
+# metrics.
+metrics:
+  token: ""
 
 # Sends every audit entry (sign-ins, changes, commands) and the result of every run to other
 # systems as it happens, as one JSON object: {"type": "audit" or "run", "time": ..., "data": ...}.

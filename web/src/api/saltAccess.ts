@@ -11,6 +11,12 @@ export interface SaltAccess {
   targets: string[];
   /** Whether the user may run any command on the Salt master and on all minions. */
   master_commands: boolean;
+  /** Whether the user can read the pillar of all minions that they can read. */
+  all_pillar: boolean;
+  /** The minions whose pillar the user can read if not all, as matchers like "web*". */
+  pillar_targets: string[];
+  /** Whether the user may delete the cached data of minions. */
+  cache_flush: boolean;
 }
 
 /** Returns what Salt lets the user read, or undefined until that is known. */
@@ -26,6 +32,14 @@ export function useSaltAccess(): SaltAccess | undefined {
   return data;
 }
 
-/** Events and the like belong to no minion, so they need access to all. */
+/** Events and the like belong to no minion and can hold pillar, so they need access to all. */
 export const isFullAccess = (access?: SaltAccess) =>
-  Boolean(access?.all_minions && access.all_jobs);
+  Boolean(access?.all_minions && access.all_jobs && access.all_pillar);
+
+/** Says why the user can't see events, or nothing if they can or that isn't known yet. */
+export function eventsRefusal(access?: SaltAccess): string | undefined {
+  if (!access || isFullAccess(access)) return undefined;
+  return access.all_minions && access.all_jobs
+    ? 'Events can contain pillar, so they are only for users who can read the pillar of all minions.'
+    : 'Events are only for users who can manage all minions.';
+}

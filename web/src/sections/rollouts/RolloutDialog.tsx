@@ -18,6 +18,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { reachesAll, type Sharing } from 'src/hooks/teams/useTeams.ts';
+import { notifyValid, type Notifications } from 'src/hooks/schedules/useSchedules.ts';
 import { useSaveJob, useSavedJobs, type SavedJob } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   INVENTORY,
@@ -33,6 +34,8 @@ import ConditionFields from './ConditionFields.tsx';
 import SurveyEditor from '../survey/SurveyEditor.tsx';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
+import OverlapField from '../savedJobs/OverlapField.tsx';
+import NotifyFields from '../schedules/NotifyFields.tsx';
 import TargetFields from '../inventories/TargetFields.tsx';
 import { command as newCommand } from '../playbooks/salt.ts';
 import {
@@ -224,6 +227,15 @@ const StepFields: React.FC<StepFieldsProps> = ({
         )}
         {!first && step.approval && (
           <>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={step.approval_by_other ?? false}
+                  onChange={(event) => onChange({ approval_by_other: event.target.checked })}
+                />
+              }
+              label="Someone other than whoever started the rollout must approve it"
+            />
             <TextField
               type="number"
               label="Minutes to wait for the approval"
@@ -234,9 +246,11 @@ const StepFields: React.FC<StepFieldsProps> = ({
               slotProps={{ htmlInput: { min: 1, max: 10_080 }, inputLabel: { shrink: true } }}
             />
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              Whoever started the rollout can approve it, and superusers. If nobody does in time, at
-              most 7 days, the step counts as failed: steps that follow its failure start, and the
-              others don’t.
+              {step.approval_by_other
+                ? 'The owner of this rollout, teams that may edit it and superusers can approve the step, but not whoever started the rollout. For schedules and webhooks, that is the owner of the schedule. Whoever may edit this rollout can turn this off for later runs.'
+                : 'Whoever started the rollout can approve it, and so can its owner, teams that may edit it, and superusers.'}{' '}
+              If nobody does in time, at most 7 days, the step counts as failed: steps that follow
+              its failure start, and the others don’t.
             </Typography>
           </>
         )}
@@ -266,6 +280,11 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     shared: (!copy && job?.shared) ?? false,
     teams: (!copy && job?.teams) || [],
   });
+  const [overlap, setOverlap] = useState(job?.overlap ?? 'allow');
+  const [notifications, setNotifications] = useState<Notifications>({
+    notify: job?.notify ?? 'never',
+    channels: job?.channels ?? [],
+  });
   const [questions, setQuestions] = useState<SurveyQuestion[]>(job?.survey ?? []);
   const [surveyOpen, setSurveyOpen] = useState(questions.length > 0);
   const [view, setView] = useState<'graph' | 'list'>('graph');
@@ -286,6 +305,10 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
     );
   };
   const hidden = steps.some((step) => !reachesAll(jobOf(step), sharing));
+  // Whoever is in a team isn't known here, so a team counts as someone else.
+  const onlySuperusers =
+    savedSteps(steps).some((step) => step.approval_by_other) &&
+    !sharing.teams.some(({ role }) => role === 'edit');
   const nextKey = () => Math.max(...steps.map(({ key }) => key)) + 1;
   const selected = Math.max(
     0,
@@ -343,6 +366,8 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
             label: question.label.trim(),
             choices: question.choices?.map((choice) => choice.trim()).filter(Boolean) ?? null,
           })),
+          overlap,
+          ...notifications,
           ...sharing,
         },
       },
@@ -461,6 +486,13 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
                 Ask for values when it runs…
               </Button>
             )}
+            <OverlapField value={overlap} onChange={setOverlap} />
+            <NotifyFields
+              value={notifications}
+              onChange={setNotifications}
+              ownEmail="Email address of whoever runs it"
+              help="For rollouts that someone starts by hand or with an API token, also when a step waits for an approval. Schedules have their own setting."
+            />
             <SharingFields
               value={sharing}
               disabled={!copy && job?.manageable === false}
@@ -470,6 +502,13 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
               <Alert severity="info">
                 Whoever it is shared with can see and run it, with their own Salt permissions.
                 {hidden && ' To run it, they also need the jobs of all steps.'}
+              </Alert>
+            )}
+            {onlySuperusers && (
+              <Alert severity="warning">
+                When the owner starts this rollout, only other superusers can approve the steps that
+                need someone else. Share it with a team that may edit it to let its members approve
+                them.
               </Alert>
             )}
             {!copy && job?.edited_by && (
@@ -486,7 +525,12 @@ const RolloutDialog: React.FC<RolloutDialogProps> = ({ job, copy = false, onClos
           <Button
             type="submit"
             variant="contained"
-            disabled={!name.trim() || !steps.every(complete) || save.isPending}
+            disabled={
+              !name.trim() ||
+              !steps.every(complete) ||
+              !notifyValid(notifications) ||
+              save.isPending
+            }
           >
             Save
           </Button>

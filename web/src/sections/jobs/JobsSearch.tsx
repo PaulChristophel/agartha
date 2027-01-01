@@ -3,12 +3,18 @@ import React from 'react';
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 
+import { FunctionFilter, ArgumentsFilter } from 'src/components/RanFields.tsx';
+
 import type { DataFilterState } from '../events/dataFilter.ts';
 import DataFilterBuilder from '../events/DataFilterBuilder.tsx';
 
 interface JobsSearchProps {
   filterName: string;
   setFilterName: (value: string) => void;
+  fun: string;
+  setFun: (value: string) => void;
+  args: string;
+  setArgs: (value: string) => void;
   since: string;
   setSince: (value: string) => void;
   until: string;
@@ -20,6 +26,10 @@ interface JobsSearchProps {
 const JobsSearch: React.FC<JobsSearchProps> = ({
   filterName,
   setFilterName,
+  fun,
+  setFun,
+  args,
+  setArgs,
   since,
   setSince,
   until,
@@ -50,8 +60,10 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
           setFilterName(e.target.value);
         }
       }}
-      sx={{ flex: '1 1 260px' }}
+      sx={{ flex: '1 1 180px' }}
     />
+    <FunctionFilter value={fun} onChange={setFun} />
+    <ArgumentsFilter value={args} onChange={setArgs} />
     <TextField
       label="From"
       type="datetime-local"

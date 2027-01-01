@@ -35,12 +35,20 @@ type Scope struct {
 	// MasterCommands means that the user can run any command on the master and on all minions. The
 	// master controls every minion, so the first must not be offered without the second.
 	MasterCommands bool
-	minions        anyOf
+	// AllPillar means that the user can read the pillar of all minions that they can read. It is only
+	// false after RestrictPillar or WithoutPillar, or without any permissions.
+	AllPillar bool
+	// PillarTargets are the minion matchers that apply to pillar otherwise.
+	PillarTargets []string
+	minions       anyOf
+	pillar        anyOf
+	// cache is nil without RestrictCache.
+	cache *cacheRights
 }
 
 // Everything is the scope of administrators for reading. What they can run is up to Salt.
 func Everything() Scope {
-	return Scope{AllMinions: true, AllJobs: true}
+	return Scope{AllMinions: true, AllJobs: true, AllPillar: true}
 }
 
 // Full reports whether the user can read data that doesn't belong to one minion, such as events.
@@ -50,29 +58,51 @@ func (s Scope) Full() bool {
 
 // Parse reads the permissions that Salt returns at login.
 //
-//   - A function without a target, such as "test.*", may run everywhere, so it opens all minions.
+//   - A function without a target, such as "test.*", may run everywhere, so it opens all minions,
+//     unless RestrictMinions limits it.
 //   - {"web*": ["test.*"]} opens the matching minions.
 //   - Runners that read from the master open what they can show: jobs.lookup_jid all jobs, and
 //     cache.grains with cache.pillar all minions.
+//
+// The scope opens the pillar of these minions too, unless RestrictPillar limits it.
 func Parse(permissions any) Scope {
-	entries, ok := permissions.([]any)
-	if !ok {
-		entries = []any{permissions}
-	}
-	scope := parseReading(entries)
+	entries := entriesOf(permissions)
+	scope := parseReading(entries, grantsAnything)
 	// Being able to read all minions isn't enough: "test.ping" opens that too.
 	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
 	return scope
 }
 
-func parseReading(entries []any) Scope {
-	var scope Scope
+func entriesOf(permissions any) []any {
+	if entries, ok := permissions.([]any); ok {
+		return entries
+	}
+	return []any{permissions}
+}
+
+func parseReading(entries []any, counts func(functions any) bool) Scope {
+	all, targets, minions := matching(entries, counts)
+	if all {
+		return Everything()
+	}
+	return Scope{
+		AllJobs:    allowsRunner(entries, "jobs", "lookup_jid"),
+		AllMinions: allowsRunner(entries, "cache", "grains") && allowsRunner(entries, "cache", "pillar"),
+		AllPillar:  true,
+		Targets:    targets,
+		minions:    minions,
+	}
+}
+
+// matching returns the minions on which the permissions grant functions that count: all of them, or
+// those that match the targets.
+func matching(entries []any, counts func(functions any) bool) (all bool, targets []string, minions anyOf) {
 	var exact names
 	for _, entry := range entries {
 		switch entry := entry.(type) {
 		case string:
-			if strings.TrimSpace(entry) != "" && !strings.HasPrefix(entry, "@") {
-				return Everything()
+			if !strings.HasPrefix(entry, "@") && counts(entry) {
+				return true, nil, nil
 			}
 		case map[string]any:
 			// Salt ignores entries with several keys.
@@ -80,11 +110,11 @@ func parseReading(entries []any) Scope {
 				continue
 			}
 			for expression, functions := range entry {
-				if strings.HasPrefix(expression, "@") || !grantsAnything(functions) || slices.Contains(scope.Targets, expression) {
+				if strings.HasPrefix(expression, "@") || !counts(functions) || slices.Contains(targets, expression) {
 					continue
 				}
 				if expression == "*" {
-					return Everything()
+					return true, nil, nil
 				}
 				parsed, err := parseTarget(expression)
 				if err != nil {
@@ -95,22 +125,20 @@ func parseReading(entries []any) Scope {
 					}
 					continue
 				}
-				scope.Targets = append(scope.Targets, expression)
+				targets = append(targets, expression)
 				// Generated rules can list many minions, which the database finds faster together.
 				if ids, ok := parsed.(names); ok {
 					exact = append(exact, ids...)
 				} else {
-					scope.minions = append(scope.minions, parsed)
+					minions = append(minions, parsed)
 				}
 			}
 		}
 	}
 	if len(exact) > 0 {
-		scope.minions = append(scope.minions, exact)
+		minions = append(minions, exact)
 	}
-	scope.AllJobs = allowsRunner(entries, "jobs", "lookup_jid")
-	scope.AllMinions = allowsRunner(entries, "cache", "grains") && allowsRunner(entries, "cache", "pillar")
-	return scope
+	return false, targets, minions
 }
 
 func grantsAnything(functions any) bool {

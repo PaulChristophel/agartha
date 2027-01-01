@@ -133,3 +133,45 @@ func TestMirrorAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestReadingIsNotRestrictedByDefault(t *testing.T) {
+	restricted := func() [2]bool { return [2]bool{Current().Salt.RestrictMinions, Current().Salt.RestrictPillar} }
+	withFile(t, "salt:\n  url: https://salt.example.org\n")
+	require.NoError(t, InitConfig())
+	require.Equal(t, [2]bool{false, false}, restricted())
+	// What users may read is up to the operators.
+	require.False(t, IsEditable("salt.restrict_minions"))
+	require.False(t, IsEditable("salt.restrict_pillar"))
+
+	withFile(t, "salt:\n  restrict_minions: true\n")
+	require.NoError(t, InitConfig())
+	require.Equal(t, [2]bool{true, false}, restricted())
+
+	t.Setenv("AGARTHA_SALT_RESTRICT_MINIONS", "false")
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "true")
+	require.NoError(t, InitConfig())
+	require.Equal(t, [2]bool{false, true}, restricted())
+}
+
+func TestRequireTwoFactor(t *testing.T) {
+	key, other := "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=", "YWJjZGVmZ2hpamFiY2RlZmdoaWphYmNkZWZnaGlqYWI="
+	withFile(t, "")
+	c, err := Preview(nil)
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorOff, c.Auth.RequireTwoFactor)
+	// Nobody could set up an app without a key to encrypt its secret.
+	_, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.ErrorContains(t, err, "credentials.key")
+
+	withFile(t, "credentials:\n  key: "+key+"\n  delivery_key: "+other+"\n")
+	c, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorAll, c.Auth.RequireTwoFactor)
+	_, err = Preview(map[string]any{"auth.require_two_factor": "everyone"})
+	require.ErrorContains(t, err, "off, superusers or all")
+
+	withFile(t, "auth:\n  require_two_factor: off\n")
+	c, err = Preview(map[string]any{"auth.require_two_factor": "all"})
+	require.NoError(t, err)
+	require.Equal(t, TwoFactorOff, c.Auth.RequireTwoFactor, "the file wins, and YAML must not read off as false")
+}

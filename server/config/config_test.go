@@ -99,6 +99,40 @@ func TestValidateDatabaseRejectsInvalidRetryPolicy(t *testing.T) {
 	require.ErrorContains(t, err, "db.retry_multiplier")
 }
 
+func TestDatabasePoolLimits(t *testing.T) {
+	for _, limit := range []int{0, 2, 20} {
+		config := validConfig()
+		config.DB.MaxOpenConnections = limit
+		require.NoError(t, config.ValidateDatabase(), limit)
+	}
+	for _, limit := range []int{-1, 1} {
+		config := validConfig()
+		config.DB.MaxOpenConnections = limit
+		require.ErrorContains(t, config.ValidateDatabase(), "db.max_open_connections", limit)
+	}
+	config := validConfig()
+	config.DB.MaxIdleConnections = -1
+	config.DB.ConnectionMaxLifetime = -time.Second
+	config.DB.ConnectionMaxIdleTime = -time.Second
+	err := config.ValidateDatabase()
+	require.ErrorContains(t, err, "db.max_idle_connections")
+	require.ErrorContains(t, err, "db.connection_max_lifetime")
+	require.ErrorContains(t, err, "db.connection_max_idle_time")
+}
+
+func TestInitConfigReadsPoolLimitsFromTheEnvironment(t *testing.T) {
+	originalConfig := AgarthaConfig
+	t.Cleanup(func() { AgarthaConfig = originalConfig })
+	t.Setenv("AGARTHA_DB_MAX_OPEN_CONNECTIONS", "12")
+	t.Setenv("AGARTHA_DB_CONNECTION_MAX_LIFETIME", "10m")
+
+	require.NoError(t, InitConfig())
+	require.Equal(t, 12, AgarthaConfig.DB.MaxOpenConnections)
+	require.Equal(t, 5, AgarthaConfig.DB.MaxIdleConnections)
+	require.Equal(t, 10*time.Minute, AgarthaConfig.DB.ConnectionMaxLifetime)
+	require.Equal(t, 5*time.Minute, AgarthaConfig.DB.ConnectionMaxIdleTime)
+}
+
 func TestValidateForServeRequiresCompleteTLSConfiguration(t *testing.T) {
 	config := validConfig()
 	config.HTTP.TLSCertFile = "/cert.pem"

@@ -13,6 +13,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -49,11 +50,12 @@ type Result struct {
 
 type handler struct {
 	database *gorm.DB
+	notifier *notify.Notifier
 }
 
 // AddRoutes registers export and import with the caller's Salt authorization middleware.
-func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
-	h := handler{database: database}
+func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, notifier *notify.Notifier) {
+	h := handler{database: database, notifier: notifier}
 	rg.GET("/export", h.export)
 	rg.POST("/import", h.load)
 }
@@ -61,7 +63,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 // export writes a file.
 //
 //	@Summary		Export saved jobs, playbooks and inventories.
-//	@Description	Returns a YAML file with the chosen things and everything that they need, or with all that the caller owns if nothing is chosen. The things refer to each other by name. The file names credentials but doesn't hold them, and it doesn't tell with whom something is shared.
+//	@Description	Returns a YAML file with the chosen things and everything that they need, or with all that the caller owns if nothing is chosen. The things refer to each other by name. The file names credentials but doesn't hold them, and it doesn't tell with whom something is shared. Notification channels are named too, and must exist where the file is imported.
 //	@Tags			Transfer
 //	@Produce		application/yaml
 //	@Param			jobs		query		string	false	"IDs of saved jobs, separated by commas"
@@ -190,7 +192,7 @@ func (h handler) load(c *gin.Context) {
 	}
 	result := Result{Tower: fromTower, Left: []Note{}, Notes: []Note{}}
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		importer := newImporter(c.Request.Context(), tx, user, input.Update)
+		importer := newImporter(c.Request.Context(), tx, user, h.notifier, input.Update)
 		if fromTower {
 			followed, err := followedPlaybooks(importer.tx, user.ID)
 			if err != nil {

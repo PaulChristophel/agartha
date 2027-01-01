@@ -18,7 +18,7 @@ import (
 // GetSaltMinion func one saltMinion by the item's UUID
 //
 //	@Summary		Get one salt_minion item by UUID
-//	@Description	Get one salt_minion item by UUID
+//	@Description	Get one salt_minion item by UUID. API tokens without the right to read pillar get it as null. With salt.restrict_pillar, so do users who may not run a function on the minion that shows it, and pillar_hidden is true.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -31,8 +31,9 @@ import (
 //	@Param			uuid	path	string	true	"uuid of the salt minion item to retrieve"
 //	@Security		Bearer
 func GetSaltMinionUUID(c *gin.Context) {
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
+	scope := saltaccess.From(c)
 	var saltMinion model.SaltMinion
 
 	// Read the param saltMinion
@@ -50,7 +51,7 @@ func GetSaltMinionUUID(c *gin.Context) {
 	}
 
 	// Find the saltMinion with the given UUID
-	if err := db.Scopes(saltaccess.From(c).Minions("minion_id")).Where("id = ?", uuid).Find(&saltMinion).Error; err != nil {
+	if err := withoutPillar(c, scope.MinionData(db)).Where("id = ?", uuid).Find(&saltMinion).Error; err != nil {
 		log.Error("Failed to fetch salt minion data", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to fetch salt minion data.")
 		return
@@ -65,5 +66,6 @@ func GetSaltMinionUUID(c *gin.Context) {
 
 	log.Debug("Successfully retrieved salt minion", zap.String("uuid", uuid))
 	// Return the saltMinion with the UUID
+	saltMinion.PillarHidden = !scope.SeesPillarOf(saltMinion.MinionID)
 	c.JSON(http.StatusOK, saltMinion)
 }

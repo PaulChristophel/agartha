@@ -14,10 +14,10 @@ Return data to a postgresql server
 
 :maintainer:    Paul Christophel <https://github.com/PaulChristophel>
 :maturity:      New
-:depends:       psycopg2
+:depends:       psycopg2 or psycopg
 :platform:      all
 
-To enable this returner the minion will need the psycopg2 installed and
+To enable this returner the minion will need psycopg2 or psycopg installed and
 the following values configured in the minion or master config:
 
 .. code-block:: yaml
@@ -102,7 +102,10 @@ correctly:
 
     EOF
 
-Required python modules: psycopg2
+Required python modules: psycopg2 or psycopg
+
+On a master with ``pg_pool.host``, but without ``returner.pgupsert.host``, the returner uses the
+connection pool of the ``pg_pool`` utility module, if the master has it.
 
 To use the pgupsert returner, append '--return pgupsert' to the salt command.
 
@@ -118,7 +121,8 @@ To use the alternative configuration, append '--return_config alternative' to th
 
     salt '*' test.ping --return pgupsert --return_config alternative
 
-To override individual configuration items, append --return_kwargs '{"key:": "value"}' to the salt command.
+To override individual configuration items, append --return_kwargs '{"key:": "value"}' to the salt
+command.
 
 .. versionadded:: 2016.3.0
 
@@ -128,21 +132,37 @@ To override individual configuration items, append --return_kwargs '{"key:": "va
 
 """
 
+import importlib
 import logging
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 import salt.exceptions
 import salt.returners
 import salt.utils.data
+import salt.utils.jid
 import salt.utils.json
 
-try:
-    import psycopg2
+# Pylint takes the tuples of exceptions below for something else.
+# pylint: disable=catching-non-exception,bad-exception-cause,no-member
 
-    HAS_POSTGRES = True
+# psycopg2 or psycopg 3, whichever the master has.
+DRIVERS = []
+for _name in ("psycopg2", "psycopg"):
+    try:
+        DRIVERS.append(importlib.import_module(_name))
+    except ImportError:
+        pass
+
+try:
+    import pg_pool
 except ImportError:
-    HAS_POSTGRES = False
+    pg_pool = None
+
+# The pool uses psycopg 3, even if the module itself would use psycopg2.
+ERRORS = tuple(driver.Error for driver in DRIVERS)
+OPERATIONAL_ERRORS = tuple(driver.OperationalError for driver in DRIVERS)
+INTEGRITY_ERRORS = tuple(driver.IntegrityError for driver in DRIVERS)
 
 __virtualname__ = "pgupsert"
 
@@ -150,8 +170,11 @@ log = logging.getLogger(__name__)
 
 
 def __virtual__():
-    if not HAS_POSTGRES:
-        return False, "Could not import pgupsert returner; psycopg2 is not installed."
+    if not DRIVERS:
+        return (
+            False,
+            "Could not import pgupsert returner; neither psycopg2 nor psycopg is installed.",
+        )
     return __virtualname__
 
 
@@ -189,42 +212,71 @@ def _get_options(ret=None):
     return _options
 
 
+def _uses_pool(ret=None):
+    """
+    Tell whether to use the connection pool of the pg_pool utility module
+    """
+    chosen = isinstance(ret, dict) and (ret.get("ret_config") or ret.get("ret_kwargs"))
+    return (
+        pg_pool is not None
+        and "pg_pool.host" in __opts__
+        and "returner.pgupsert.host" not in __opts__
+        and not chosen
+    )
+
+
 @contextmanager
 def _get_serv(ret=None, commit=False):
     """
     Return a Pg cursor
     """
+    if _uses_pool(ret):
+        try:
+            name = pg_pool.init_pool_from_master(
+                application_name="salt-returner-pgupsert"
+            )
+            # The pool commits each statement by itself.
+            with pg_pool.get_cursor(pool_name=name) as cursor:
+                yield cursor
+        except ERRORS as exc:
+            if isinstance(exc, OPERATIONAL_ERRORS) and not exc.sqlstate:
+                raise salt.exceptions.SaltMasterError(
+                    f"postgres returner could not connect to database: {exc}"
+                ) from exc
+            raise
+        return
+
     _options = _get_options(ret)
     try:
-        conn = psycopg2.connect(
+        conn = DRIVERS[0].connect(
             host=_options.get("host"),
             user=_options.get("user"),
             password=_options.get("passwd"),
-            database=_options.get("db"),
+            dbname=_options.get("db"),
             port=_options.get("port"),
         )
-
-    except psycopg2.OperationalError as exc:
+    except OPERATIONAL_ERRORS as exc:
         raise salt.exceptions.SaltMasterError(
             f"postgres returner could not connect to database: {exc}"
-        )
+        ) from exc
 
-    cursor = conn.cursor()
-
-    try:
-        yield cursor
-    except psycopg2.DatabaseError as err:
-        error = err.args
-        sys.stderr.write(str(error))
-        cursor.execute("ROLLBACK")
-        raise
-    else:
+    # Closing the connection without a commit undoes the changes.
+    with closing(conn):
+        with conn.cursor() as cursor:
+            try:
+                yield cursor
+            except ERRORS as err:
+                sys.stderr.write(str(err.args))
+                raise
         if commit:
-            cursor.execute("COMMIT")
-        else:
-            cursor.execute("ROLLBACK")
-    finally:
-        conn.close()
+            conn.commit()
+
+
+def _loads(value):
+    """
+    Return JSON from a text column, or from a jsonb column, which the driver has read already
+    """
+    return salt.utils.json.loads(value) if isinstance(value, str) else value
 
 
 def returner(ret):
@@ -305,7 +357,7 @@ def save_load(jid, load, minions=None):  # pylint: disable=unused-argument
         json_data = salt.utils.json.dumps(salt.utils.data.decode(load))
         try:
             cur.execute(sql, (jid, json_data))
-        except psycopg2.IntegrityError as e:
+        except INTEGRITY_ERRORS:
             # https://github.com/saltstack/salt/issues/22171
             # Without this try/except we get tons of duplicate entry errors
             # which result in job returns not being stored properly
@@ -327,7 +379,7 @@ def get_load(jid):
         cur.execute(sql, (jid,))
         data = cur.fetchone()
         if data:
-            return salt.utils.json.loads(data[0])
+            return _loads(data[0])
         return {}
 
 
@@ -345,7 +397,7 @@ def get_jid(jid):
         ret = {}
         if data:
             for minion, full_ret in data:
-                ret[minion] = salt.utils.json.loads(full_ret)
+                ret[minion] = _loads(full_ret)
         return ret
 
 
@@ -357,7 +409,7 @@ def get_fun(fun):
 
         sql = """SELECT s.id,s.jid, s.full_ret
                 FROM salt_returns s
-                JOIN ( SELECT MAX(`jid`) as jid
+                JOIN ( SELECT MAX(jid) as jid
                     from salt_returns GROUP BY fun, id) max
                 ON s.jid = max.jid
                 WHERE s.fun = %s
@@ -369,7 +421,7 @@ def get_fun(fun):
         ret = {}
         if data:
             for minion, _, full_ret in data:
-                ret[minion] = salt.utils.json.loads(full_ret)
+                ret[minion] = _loads(full_ret)
         return ret
 
 
@@ -386,9 +438,7 @@ def get_jids():
         data = cur.fetchall()
         ret = {}
         for jid, load in data:
-            ret[jid] = salt.utils.jid.format_jid_instance(
-                jid, salt.utils.json.loads(load)
-            )
+            ret[jid] = salt.utils.jid.format_jid_instance(jid, _loads(load))
         return ret
 
 

@@ -20,15 +20,19 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/secretstores"
+	"github.com/PaulChristophel/agartha/server/upkeep"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/admin"
+	"github.com/PaulChristophel/agartha/server/api/v1/alerts"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/dashboard"
+	"github.com/PaulChristophel/agartha/server/api/v1/freezes"
 	"github.com/PaulChristophel/agartha/server/api/v1/highState"
 	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/jid"
@@ -39,9 +43,11 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/runs"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltCache"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltEvent"
+	"github.com/PaulChristophel/agartha/server/api/v1/saltEvent/live"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltMinion"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltReturn"
+	"github.com/PaulChristophel/agartha/server/api/v1/savedFilters"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
 	"github.com/PaulChristophel/agartha/server/api/v1/secure/authUser"
@@ -63,37 +69,46 @@ import (
 	"github.com/PaulChristophel/agartha/server/forward"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/metrics"
 	"github.com/PaulChristophel/agartha/server/middleware"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/overrides"
 	jobruns "github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/saltapi"
+	"github.com/PaulChristophel/agartha/server/saltlogin"
 	gormsessions "github.com/gin-contrib/sessions/gorm"
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 var (
-	router           *gin.Engine
-	saltDBTables     config.SaltDBTables
-	options          config.HTTPOptions
-	ldapOptions      config.LDAPOptions
-	casOptions       config.CASOptions
-	oidcOptions      config.OIDCOptions
-	singleLogout     bool
-	saltOptions      config.SaltOptions
-	playbookOptions  config.PlaybookOptions
-	authMethods      []string
-	forwardOptions   config.ForwardOptions
-	credentialBox    *storedcredentials.Box
-	runService       *jobruns.Service
-	playbookSyncer   *playbooks.Syncer
-	inventorySyncer  *inventories.Syncer
-	log              *zap.Logger
+	router          *gin.Engine
+	saltDBTables    config.SaltDBTables
+	options         config.HTTPOptions
+	ldapOptions     config.LDAPOptions
+	casOptions      config.CASOptions
+	oidcOptions     config.OIDCOptions
+	singleLogout    bool
+	saltOptions     config.SaltOptions
+	playbookOptions config.PlaybookOptions
+	authMethods     []string
+	forwardOptions  config.ForwardOptions
+	credentialBox   *storedcredentials.Box
+	runService      *jobruns.Service
+	playbookSyncer  *playbooks.Syncer
+	inventorySyncer *inventories.Syncer
+	upkeepService   *upkeep.Service
+	log             *zap.Logger
 )
 
 // settingsInterval is how often each server looks for settings that superusers changed on
 // another server.
 const settingsInterval = 30 * time.Second
+
+// permissionsAge is how old the Salt permissions of a service account may be when it uses a token for
+// chosen actions.
+const permissionsAge = 15 * time.Minute
 
 func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	options = agarthaOptions.HTTP
@@ -106,6 +121,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	saltDBTables = agarthaOptions.DB.Tables
 	forwardOptions = agarthaOptions.Forward
 	credentialBox = storedcredentials.NewBox(agarthaOptions.Credentials.KeyBytes(), agarthaOptions.Credentials.DeliveryKeyBytes())
+	credentialBox.AcceptOld(agarthaOptions.Credentials.OldKeyBytes())
 	credentialBox.Connect(secretstores.New(agarthaOptions.Credentials.StoreHosts))
 	var err error
 	authMethods, err = agarthaOptions.EffectiveAuthMethods()
@@ -154,7 +170,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 			)
 			return ""
 		},
-	}), gin.Recovery(), refuseNull())
+	}), recovery(), refuseNull())
 
 	router.UseRawPath = true
 	router.UnescapePathValues = false
@@ -217,6 +233,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		var services sync.WaitGroup
 		services.Go(func() { playbookSyncer.Run(background) })
 		services.Go(func() { inventorySyncer.Run(background) })
+		services.Go(func() { upkeepService.Run(background) })
+		services.Go(func() { checkCredentials(background, db.DB, credentialBox, logger.GetLogger()) })
 		runService.Run(background)
 		services.Wait()
 	}()
@@ -224,6 +242,31 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	stopBackground()
 	<-done
 	return err
+}
+
+// checkCredentials logs once whether the keys fit the stored credentials and second factors: after a restore, or while
+// credentials.key is being changed.
+func checkCredentials(ctx context.Context, database *gorm.DB, box *storedcredentials.Box, log *zap.Logger) {
+	if box == nil {
+		return
+	}
+	report, err := box.Inspect(ctx, database)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			log.Error("Failed to check whether the stored credentials and second factors can be decrypted", zap.Error(err))
+		}
+		return
+	}
+	if len(report.Unreadable) > 0 {
+		log.Warn("Some stored credentials or second factors can't be decrypted. The configuration needs the credentials.key that they were encrypted with, as credentials.old_key if there is a new one",
+			zap.Stringers("secrets", report.Unreadable))
+	}
+	if report.Old > 0 {
+		log.Warn(`Some stored credentials or second factors still need credentials.old_key. Run "agartha reencrypt" once all servers have the new credentials.key`, zap.Int("secrets", report.Old))
+	}
+	if report.OldKeyDone() {
+		log.Info("The database doesn't need credentials.old_key any more. Backups from before still do")
+	}
 }
 
 func newHTTPServer(addr string, handler http.Handler, options config.HTTPOptions) *http.Server {
@@ -288,6 +331,7 @@ func addServerRoutes(router *gin.Engine) {
 	auth.SetSSOOptions(oidcOptions, singleLogout)
 	auth.SetSignInLimit(config.Current().Auth.MaxFailedSignIns, len(options.TrustedProxies) > 0)
 	config.Subscribe(func(c config.Config) { auth.SetMaxFailedSignIns(c.Auth.MaxFailedSignIns) })
+	auth.SetTwoFactor(credentialBox)
 	auth.AddRoutes(authRoute, router.Group("", audit.Log(db.DB)))
 	auth.AddSessionRoutes(authRoute.Group(
 		"",
@@ -295,20 +339,25 @@ func addServerRoutes(router *gin.Engine) {
 		middleware.ActiveUserRequired(db.DB),
 	))
 
+	saltClient := saltapi.New(saltOptions)
 	grpV1 := router.Group(
 		"/api/v1",
 		middleware.APITokenAuth(db.DB, func() int { return config.Current().APITokens.MaxDays }),
 		middleware.AuthRequired([]byte(options.Secret)),
 		middleware.ActiveUserRequired(db.DB),
 		audit.Log(db.DB),
+		middleware.RefreshTokenPermissions(func(ctx context.Context, user model.AuthUser) error {
+			return saltlogin.RefreshPermissions(ctx, db.DB, saltClient, user, permissionsAge)
+		}),
 	)
 	auditLog.AddRoutes(grpV1, db.DB)
 	preferences.AddRoutes(grpV1, db.DB)
 	tokens.AddRoutes(grpV1, db.DB, func() config.APITokenOptions { return config.Current().APITokens })
 	teams.AddRoutes(grpV1, db.DB)
-	admin.AddRoutes(grpV1, db.DB, saltOptions)
+	freezes.AddRoutes(grpV1, db.DB)
+	admin.AddRoutes(grpV1, db.DB, saltOptions, saltDBTables)
 	credentials.AddRoutes(grpV1, db.DB, credentialBox)
-	netapi.Handler(grpV1, saltOptions.URL, db.DB)
+	netapi.Handler(grpV1, saltOptions, db.DB)
 	saltOperational := grpV1.Group("", middleware.SaltPermissionForMethodRequired(db.DB))
 	saltaccess.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)))
 	conformity.AddRoutes(saltOperational)
@@ -327,14 +376,19 @@ func addServerRoutes(router *gin.Engine) {
 	saltReturn.AddRoutes(saltOperational)
 	dashboard.SetOptions(saltDBTables)
 	dashboard.AddRoutes(grpV1, db.DB)
-	savedJobs.AddRoutes(saltOperational, db.DB)
+	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
+	savedJobs.AddRoutes(saltOperational, db.DB, notifier)
+	savedFilters.AddRoutes(saltOperational, db.DB)
 	follower := &gitsource.Follower{
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
-	transfer.AddRoutes(saltOperational, db.DB)
-	notifier := notify.Follow(func() config.NotificationOptions { return config.Current().Notifications })
-	runService = jobruns.New(db.DB, saltDBTables, saltOptions.URL, notifier, logger.GetLogger(), credentialBox)
+	transfer.AddRoutes(saltOperational, db.DB, notifier)
+	runService = jobruns.New(db.DB, saltDBTables, saltOptions, notifier, logger.GetLogger(), credentialBox)
+	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
+	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
+	live.AddRoutes(saltOperational.Group("", saltaccess.RequireFull, saltaccess.RequireAllPillar), db.DB, saltDBTables.SaltEvents, runService.Stopping(), logger.GetLogger())
+	alerts.AddRoutes(saltOperational, db.DB, upkeepService)
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
 	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)

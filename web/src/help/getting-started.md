@@ -10,7 +10,7 @@ Agartha runs commands, Salt states and Ansible playbooks on your machines, and k
 
 The answer appears on the same page. If you know Salt's command line, use the **CLI** tab instead: `salt 'web*' state.apply` works as you are used to.
 
-**Test** runs a state without changing anything, and shows what it would change. Use it before you apply states for real.
+For states, **Test only** is checked at first: Salt then shows what would change, without changing it. Uncheck it to apply the states for real. Other functions, such as `cmd.run`, can’t be tested and always run for real. Agartha asks first if a command would reach all minions or more than 50, unless it only reads, like `test.ping`.
 
 ## Run a playbook
 
@@ -26,7 +26,7 @@ Press **Save job** on the Run page, or **Save as job…** on a playbook. [Saved 
 
 - ask questions when it starts, like a survey in Tower. Choose **Ask for values when it runs…** when you edit it.
 - be shared with everyone, or with a team that may use it or also change it.
-- be one step of a **rollout**, which runs several jobs in order and stops when one fails.
+- be one step of a **rollout**, which runs several jobs in order and stops when one fails. A step can wait for an approval, also from **someone other than whoever started the rollout**. For schedules and webhooks, that is the owner of the schedule. Whoever may edit the rollout can turn this off for later runs.
 
 ## Run it on a schedule
 
@@ -38,7 +38,8 @@ Scheduled jobs run with your permissions. That's why you can only schedule jobs 
 
 The **Dashboard**, the first page after you sign in, shows what needs you:
 
-- **Waiting for you**: rollout steps that wait for your approval, and when they fail without it.
+- **Waiting for you**: rollout steps that wait for your approval, and when they fail without it. Steps that need someone else’s approval show for the others, not for whoever started the rollout.
+- **Open problems**: minions that don't conform or returned nothing for some days, keys that wait to be accepted, and functions that fail far more often than usual.
 - **Recent failures**: your runs that failed in the last day, and the failed Salt returns then.
 - **Coming up**: the next scheduled runs.
 - **Quiet minions**: accepted minions that returned nothing for 3 days. They may be off or broken.
@@ -48,6 +49,40 @@ The **Dashboard**, the first page after you sign in, shows what needs you:
 - **Expiring soon**: your API tokens that expire within a week.
 
 Each card shows only what you may see. **Arrange** hides cards and changes their order. The choice is saved with your preferences, and cards added in later versions appear at the end.
+
+## Watch events
+
+**Watch live** on [Events](/events) shows new events as they arrive. **Pause** holds the list still, and tells how many events wait.
+
+## Two-factor sign-in
+
+If you sign in with a password, you can protect your account with a code from an authenticator app on your phone. Then a stolen password isn't enough.
+
+1. On [Preferences](/preferences), choose **Set up** under **Two-factor sign-in** and enter your password.
+2. Scan the QR code with the app, and enter the 6 digits that it shows.
+3. Save the recovery codes, for example in a password manager. Each one signs you in once without the app.
+
+From then on, signing in asks for a code after the password. Each code works once, so wait for the next one if you sign in twice in a row. If codes are refused, check that your phone sets its clock automatically.
+
+- **New phone:** turn it off with a code from the old one, then set it up again. If your account needs a second factor, the button says **Change app** and the next sign-in sets it up.
+- **Lost phone:** use a recovery code. Without one, ask a superuser to reset your second factor.
+- CAS and OpenID Connect don't ask for this code. They may have their own.
+
+## Save filters
+
+[Functions](/functions) shows how often functions ran and failed on each day, for example to notice that more runners fail. Choose **All runners**, or any functions. You see it if you may read the jobs of all minions.
+
+**Saved filters** on [Jobs](/jobs), [Returns](/returns), [Events](/events), [Minions](/minions) and [Conformity](/conformity) keeps filters under a name, such as “Failed gtad runs”. Set the filters, then choose **Save the current filters…**. You can share them with everyone or a team. Others see only the results that their own permissions allow.
+
+“From” and “To” are left out unless you tick their box, because the dates would stay the same.
+
+## Act on many minions
+
+On [Minions](/minions), tick the box in the heading to select the page, then **Select all … that match** to select the minions of the other pages too. **Run Job** opens the Run page with all of them as the target. To delete them, choose the bin and type how many there are.
+
+## Compare two minions
+
+When a state works on one minion but not on another, compare them: tick both on [Minions](/minions) and choose **Compare two minions**, or choose **Compare with another minion** on the page of one. It shows where their grains, their pillar and their last highstates differ. Of lists, it shows only the items that one of them lacks.
 
 ## When something fails
 

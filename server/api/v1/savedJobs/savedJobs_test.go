@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -53,7 +55,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), callerID, false, nil).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "never", nil, "allow", callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
 				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
@@ -67,7 +69,7 @@ func TestSavedJobs(t *testing.T) {
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(`INSERT INTO "job_templates"`).
-					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), callerID, false, nil).
+					WithArgs("Site", "", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), "never", nil, "allow", callerID, false, nil).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(4, time.Now(), time.Now()))
 				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 4).WillReturnResult(sqlmock.NewResult(0, 0))
 				mock.ExpectCommit()
@@ -99,6 +101,35 @@ func TestSavedJobs(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantBody: "The variable x is asked twice.",
 		},
 		{
+			name: "saves who hears about the runs, and that they wait for each other", method: http.MethodPost, path: "/saved_jobs",
+			body: `{"name":"Ping","command":` + command + `,"notify":"failure","channels":["ops"],"overlap":"queue"}`,
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectBegin()
+				mock.ExpectQuery(`INSERT INTO "job_templates"`).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "failure", `["ops"]`, "queue", callerID, false, nil).
+					WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(3, time.Now(), time.Now()))
+				mock.ExpectExec(`DELETE FROM "team_shares"`).WithArgs(model.SharedJob, 3).WillReturnResult(sqlmock.NewResult(0, 0))
+				mock.ExpectCommit()
+				expectShares(mock, "")
+			},
+			wantStatus: http.StatusCreated, wantBody: `"notify":"failure","channels":["ops"],"overlap":"queue"`,
+		},
+		{
+			name: "checks what happens to overlapping runs", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"overlap":"skip"}`,
+			wantStatus: http.StatusBadRequest, wantBody: "Overlap must be allow, refuse or queue.",
+		},
+		{
+			name: "refuses an unknown channel", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"notify":"always","channels":["gone"]}`,
+			wantStatus: http.StatusBadRequest, wantBody: "The notification channel is not known.",
+		},
+		{
+			name: "requires a channel", method: http.MethodPost, path: "/saved_jobs",
+			body:       `{"name":"Ping","command":` + command + `,"notify":"always"}`,
+			wantStatus: http.StatusBadRequest, wantBody: "Choose where to send notifications.",
+		},
+		{
 			name: "requires a target", method: http.MethodPost, path: "/saved_jobs",
 			body:       `{"name":"Ping","command":{"client":"local","fun":"test.ping"}}`,
 			wantStatus: http.StatusBadRequest, wantBody: "A target is required.",
@@ -107,6 +138,22 @@ func TestSavedJobs(t *testing.T) {
 			name: "requires a name", method: http.MethodPost, path: "/saved_jobs",
 			body:       `{"name":" ","command":` + command + `}`,
 			wantStatus: http.StatusBadRequest, wantBody: "A name is required.",
+		},
+		{
+			name: "gets a job of someone else without editing it", method: http.MethodGet, path: "/saved_jobs/3",
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(templateRow(8, true))
+				expectOwner(mock, 8)
+				expectShares(mock, "")
+			},
+			wantStatus: http.StatusOK, wantBody: `"name":"Ping"`,
+		},
+		{
+			name: "gets no hidden job", method: http.MethodGet, path: "/saved_jobs/3",
+			mock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(find).WithArgs(callerID, model.SharedJob, callerID, callerID, 3, 1).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			},
+			wantStatus: http.StatusNotFound,
 		},
 		{
 			name: "hides jobs that the caller can't see", method: http.MethodDelete, path: "/saved_jobs/3",
@@ -133,8 +180,8 @@ func TestSavedJobs(t *testing.T) {
 				expectOwner(mock, otherID)
 				expectShares(mock, model.RoleEdit)
 				mock.ExpectBegin()
-				mock.ExpectExec(`UPDATE "job_templates" SET .*"edited_by_id"=\$8`).
-					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, callerID, sqlmock.AnyArg(), 3).
+				mock.ExpectExec(`UPDATE "job_templates" SET .*"edited_by_id"=\$11`).
+					WithArgs("Ping", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "failure", `["ops","gone"]`, "allow", false, callerID, sqlmock.AnyArg(), 3).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 				expectShares(mock, model.RoleEdit)
@@ -143,14 +190,15 @@ func TestSavedJobs(t *testing.T) {
 		},
 		{
 			name: "lets a team rename a job", method: http.MethodPut, path: "/saved_jobs/3",
-			body: `{"name":"New","command":` + command + `}`,
+			// Changing who hears about it changes nothing about what runs.
+			body: `{"name":"New","command":` + command + `,"notify":"always","channels":["ops","gone"]}`,
 			mock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(find).WillReturnRows(templateRow(otherID, false))
 				expectOwner(mock, otherID)
 				expectShares(mock, model.RoleEdit)
 				mock.ExpectBegin()
 				mock.ExpectExec(`UPDATE "job_templates"`).
-					WithArgs("New", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), false, nil, sqlmock.AnyArg(), 3).
+					WithArgs("New", "", sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(), "always", `["ops","gone"]`, "allow", false, nil, sqlmock.AnyArg(), 3).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 				expectShares(mock, model.RoleEdit)
@@ -219,7 +267,7 @@ func TestSavedJobs(t *testing.T) {
 				c.Set("user_id", uint(callerID))
 				c.Set("username", "caller")
 			}, middleware.ActiveUserRequired(database))
-			AddRoutes(group, database)
+			AddRoutes(group, database, notify.New(config.NotificationOptions{Channels: []config.NotificationChannel{{Name: "ops", Type: config.ChannelWebhook}}}))
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(test.method, test.path, strings.NewReader(test.body)))
 
@@ -232,8 +280,8 @@ func TestSavedJobs(t *testing.T) {
 
 func templateRow(userID int, shared bool) *sqlmock.Rows {
 	now := time.Now()
-	return sqlmock.NewRows([]string{"id", "name", "description", "job", "user_id", "shared", "created_at", "updated_at"}).
-		AddRow(3, "Ping", "", command, userID, shared, now, now)
+	return sqlmock.NewRows([]string{"id", "name", "description", "job", "notify", "channels", "user_id", "shared", "created_at", "updated_at"}).
+		AddRow(3, "Ping", "", command, "failure", `["ops","gone"]`, userID, shared, now, now)
 }
 
 func expectOwner(mock sqlmock.Sqlmock, userID int) {

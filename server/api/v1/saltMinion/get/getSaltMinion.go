@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/dto"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
+	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/salt/view"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
@@ -24,7 +25,7 @@ import (
 // GetSaltMinion func retrieves a paginated list of saltMinion items filtered by minionID and key
 //
 //	@Summary		Retrieve a list of salt_minion items (paginated).
-//	@Description	Retrieve a list of salt_minion items filtered by minionID and key with pagination support.
+//	@Description	Retrieve a list of salt_minion items filtered by minionID and key with pagination support. With salt.restrict_pillar, pillar that the user can't read counts as missing for filters and sorting, and its minions have pillar_hidden if the request asks for pillar.
 //	@Tags			SaltMinion
 //	@Accept			json
 //	@Produce		json
@@ -49,7 +50,7 @@ import (
 //	@Security		Bearer
 func GetSaltMinion(c *gin.Context) {
 
-	db := db.DB
+	db := db.DB.WithContext(c.Request.Context())
 	log := logger.GetLogger()
 	var saltMinions []model.SaltMinion
 
@@ -102,11 +103,17 @@ func GetSaltMinion(c *gin.Context) {
 		boolPillarValue = false
 	}
 
+	// Filters would tell the values too.
+	if (boolPillarValue || jsonpathPillar != "" || jsonpathPillarFilter != "") && !middleware.ReadsPillar(c) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can't read pillar.")
+		return
+	}
+
 	if perPage > 1000 {
 		perPage = 1000
 		log.Debug("PerPage exceeds maximum, setting to 1000")
 	}
-	if boolPillarValue || boolGrainsValue && perPage > 10 {
+	if (boolPillarValue || boolGrainsValue) && perPage > 10 {
 		perPage = 10
 		log.Debug("PerPage exceeds maximum for detailed data, setting to 10")
 	}
@@ -144,7 +151,8 @@ func GetSaltMinion(c *gin.Context) {
 	}
 
 	// Create a base query with selected fields
-	baseQuery := db.Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{}).Scopes(saltaccess.From(c).Minions("minion_id"))
+	scope := saltaccess.From(c)
+	baseQuery := scope.MinionData(db).Select(strings.Join(selection, ", "), selectionVars...).Model(&model.SaltMinion{})
 
 	// Apply filters based on provided minionID and key
 	if minionID != "" {
@@ -247,6 +255,11 @@ func GetSaltMinion(c *gin.Context) {
 		log.Error("Failed to retrieve minions", zap.Error(err))
 		httputil.NewError(c, http.StatusInternalServerError, "Failed to retrieve minions.")
 		return
+	}
+	if boolPillarValue || jsonpathPillar != "" {
+		for i := range saltMinions {
+			saltMinions[i].PillarHidden = !scope.SeesPillarOf(saltMinions[i].MinionID)
+		}
 	}
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltMinions)))
 

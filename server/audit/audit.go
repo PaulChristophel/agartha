@@ -31,6 +31,12 @@ const (
 var actions = map[string]string{
 	"POST /auth/token":  "auth.login",
 	"POST /auth/logout": "auth.logout",
+
+	"POST /auth/two_factor/setup":               "two_factor.setup",
+	"POST /auth/two_factor/enable":              "two_factor.enable",
+	"POST /auth/two_factor/disable":             "two_factor.disable",
+	"POST /auth/two_factor/recovery_codes":      "two_factor.recovery_codes",
+	"DELETE /api/v1/admin/users/:id/two_factor": "two_factor.reset",
 	// Sign-in services send the browser back with GET.
 	"GET /cas":                "auth.login",
 	"GET /auth/oidc/callback": "auth.login",
@@ -43,8 +49,10 @@ var actions = map[string]string{
 	"POST /api/v1/salt_keys/minion_keys/accept": "key.accept",
 	"POST /api/v1/salt_keys/minion_keys/reject": "key.reject",
 	"POST /api/v1/salt_keys/minion_keys/delete": "key.delete",
-	"DELETE /api/v1/salt_keys/bank/:bank":       "key.delete",
-	"DELETE /api/v1/salt_keys/:bank/*key":       "key.delete",
+	// Looking up fingerprints only reads.
+	"POST /api/v1/salt_keys/minion_keys/fingerprints": "",
+	"DELETE /api/v1/salt_keys/bank/:bank":             "key.delete",
+	"DELETE /api/v1/salt_keys/:bank/*key":             "key.delete",
 
 	"POST /api/v1/playbooks":              "playbook.create",
 	"POST /api/v1/playbooks/import":       "playbook.import",
@@ -58,6 +66,9 @@ var actions = map[string]string{
 	"POST /api/v1/saved_jobs":               "saved_job.create",
 	"PUT /api/v1/saved_jobs/:id":            "saved_job.update",
 	"DELETE /api/v1/saved_jobs/:id":         "saved_job.delete",
+	"POST /api/v1/saved_filters":            "saved_filter.create",
+	"PUT /api/v1/saved_filters/:id":         "saved_filter.update",
+	"DELETE /api/v1/saved_filters/:id":      "saved_filter.delete",
 	"POST /api/v1/inventories":              "inventory.create",
 	"POST /api/v1/runs/test":                "inventory.test",
 	"PUT /api/v1/inventories/:id":           "inventory.update",
@@ -98,6 +109,7 @@ var actions = map[string]string{
 	"POST /api/v1/teams":                     "team.create",
 	"PUT /api/v1/teams/:id":                  "team.update",
 	"DELETE /api/v1/teams/:id":               "team.delete",
+	"PUT /api/v1/teams/:id/salt_groups":      "team.salt_groups",
 	"POST /api/v1/teams/:id/members":         "team.add_member",
 	"DELETE /api/v1/teams/:id/members/:user": "team.remove_member",
 

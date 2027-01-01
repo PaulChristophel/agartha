@@ -1,5 +1,298 @@
 # Changelog
 
+## [0.69.0](https://github.com/PaulChristophel/agartha/compare/v0.68.0...v0.69.0) (2027-01-01)
+
+
+### Features
+
+* let superusers create job tokens for service accounts ([ff11b73](https://github.com/PaulChristophel/agartha/commit/ff11b73f281bc6f3f5d85633ca18c29829f08aed))
+* let superusers create job tokens for service accounts ([547ba2c](https://github.com/PaulChristophel/agartha/commit/547ba2ce32ec773891a8582836b6b9afb368fa63))
+
+## [0.68.0](https://github.com/PaulChristophel/agartha/compare/v0.67.0...v0.68.0) (2026-12-31)
+
+
+### Features
+
+* API tokens for service accounts, limited to chosen actions ([4dc533f](https://github.com/PaulChristophel/agartha/commit/4dc533f7dc4a1b127e184270a4f8c2048470a667))
+* API tokens for service accounts, limited to chosen actions ([02dd98f](https://github.com/PaulChristophel/agartha/commit/02dd98f7ea2a61c95107d303a50b832cdd0d8e80))
+
+
+### Bug Fixes
+
+* keep watching runs after a failed read, without rereading their output ([83f7973](https://github.com/PaulChristophel/agartha/commit/83f79732328805dfa3f9c3ad6dbb05eab518b301))
+* keep watching runs after a failed read, without rereading their output ([b116f17](https://github.com/PaulChristophel/agartha/commit/b116f178efdaa87a1419f5884fb278f9e7833e01))
+
+## [0.67.0](https://github.com/PaulChristophel/agartha/compare/v0.66.0...v0.67.0) (2026-12-31)
+
+
+### Features
+
+* add two-factor sign-in for local and LDAP accounts ([9e535dc](https://github.com/PaulChristophel/agartha/commit/9e535dce7bd952f5dbae8caae7c840fee009e847))
+* add two-factor sign-in for local and LDAP accounts ([ae368f9](https://github.com/PaulChristophel/agartha/commit/ae368f9cd08bcacc1d9ad816061073284a66f82e))
+* change credentials.key without losing second factors ([4779fe3](https://github.com/PaulChristophel/agartha/commit/4779fe3be7b49a7d0da9ea1c8e5376a414e2fce4))
+* change credentials.key without losing stored credentials ([6ce1bf7](https://github.com/PaulChristophel/agartha/commit/6ce1bf7d314f84f1094ee5ea1551c6234d390219))
+* change credentials.key without losing stored credentials ([885cb24](https://github.com/PaulChristophel/agartha/commit/885cb24dcdd6a9681b060ca9d0ea71e41f5cacd5))
+* delete old audit entries after cleanup.audit_days ([41fe175](https://github.com/PaulChristophel/agartha/commit/41fe1758bdfd31c88b2ff47a078292352aec59e6))
+* delete old audit entries after cleanup.audit_days ([ef93865](https://github.com/PaulChristophel/agartha/commit/ef93865f36a838ec568ddced8b7f0c8a6cc724a8))
+* limit the database connections of each server ([d46187b](https://github.com/PaulChristophel/agartha/commit/d46187bd1f98e6a789af062a9e00334031e12a59))
+* limit the database connections of each server ([a9bbdf3](https://github.com/PaulChristophel/agartha/commit/a9bbdf314d89b1a3722131b71898ca8de2d8200e))
+* scan for vulnerabilities, sign images and add upgrade notes ([abc7bab](https://github.com/PaulChristophel/agartha/commit/abc7babef1002e86dec9ce50810fc1013f6f32c4))
+* sign the released images and attach SBOMs ([ad43ca8](https://github.com/PaulChristophel/agartha/commit/ad43ca83ba2698ba9c0c56a32066c2a2d2b2855e))
+
+
+### Bug Fixes
+
+* apply salt.insecure to all connections to salt-api ([7f55726](https://github.com/PaulChristophel/agartha/commit/7f557263e83b80224ab31ba26cd25ba6b6ccfa3b))
+* keep passwords, tokens and command arguments out of the server log ([523fca6](https://github.com/PaulChristophel/agartha/commit/523fca6f131d27cba2f9fc8985b7d96f96ab8668))
+* keep secrets out of the server log and apply salt.insecure everywhere ([82ed15a](https://github.com/PaulChristophel/agartha/commit/82ed15a43a269aa3a8944c982a214eb2e1f818e4))
+* stop reading from the database when the client is gone ([43873e0](https://github.com/PaulChristophel/agartha/commit/43873e0e4348aaf27a9d0d3e04b9c59fcc32aaee))
+
+## [0.66.0](https://github.com/PaulChristophel/agartha/compare/v0.65.1...v0.66.0) (2026-12-31)
+
+
+### Features
+
+* add a setting that ignores harmless functions for reading ([215c2b1](https://github.com/PaulChristophel/agartha/commit/215c2b151468db8e03517abea524fc9cd34cfcc1))
+* add a setting that ignores harmless functions for reading ([0959d93](https://github.com/PaulChristophel/agartha/commit/0959d93c0be19069017d43bd6eec60be4b30bad4))
+* add a setting that restricts who can read pillar ([ad4f900](https://github.com/PaulChristophel/agartha/commit/ad4f90045cc409076d0c19ae03f6ad1616ac7e75))
+* add a setting that restricts who can read pillar ([2fccf95](https://github.com/PaulChristophel/agartha/commit/2fccf95f9f4dd384b515448de1fe86fec1201ea2))
+* let rollout steps need the approval of someone else ([bd39e14](https://github.com/PaulChristophel/agartha/commit/bd39e14b31599cb845e3679fbbdfa6f3e812f752))
+* let rollout steps need the approval of someone else ([1216244](https://github.com/PaulChristophel/agartha/commit/12162449abf5f8f0a0eec97c987f2000b109d5bc))
+* limit how many runs of a job and playbooks on a runner go on at once ([499b9c3](https://github.com/PaulChristophel/agartha/commit/499b9c3014646d6e7b7d956e53b44b500a6d83a6))
+* match the API of Salt's cache to Salt's cache permissions ([963d459](https://github.com/PaulChristophel/agartha/commit/963d4591daf8db891b8dd0e691698d333f16940f))
+* match the API of Salt's cache to Salt's cache permissions ([2a1db45](https://github.com/PaulChristophel/agartha/commit/2a1db457d79d8566f71ee0382a26d09ed0baf8ac))
+* notify about manual and API runs, and limit concurrent runs ([2d38b49](https://github.com/PaulChristophel/agartha/commit/2d38b49bcc3e7a986244bfcf67b600b77ab2fdab))
+* notify about runs started by hand or with an API token ([a8c7854](https://github.com/PaulChristophel/agartha/commit/a8c785449129e5fa9a50ba0b0a395e2fa469f991))
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([4ecfc0a](https://github.com/PaulChristophel/agartha/commit/4ecfc0a771bb482cb5e4a69d7c9c4ce3573362fa))
+
+## [0.65.1](https://github.com/PaulChristophel/agartha/compare/v0.65.0...v0.65.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* read teams through pg_pool in the Salt module ([660fbf6](https://github.com/PaulChristophel/agartha/commit/660fbf64ba615e47c3ee8cfa15571d8dc6e304c9))
+* read teams through pg_pool in the Salt module ([227bf8e](https://github.com/PaulChristophel/agartha/commit/227bf8e7fd8a75be181560e0b7dc4e43dea4869f))
+* support psycopg 3 and pg_pool in all Salt modules ([361a76f](https://github.com/PaulChristophel/agartha/commit/361a76f3f162c1d2489b9dc86bbd037d3fc36298))
+* support psycopg 3 and pg_pool in all Salt modules ([4166e6b](https://github.com/PaulChristophel/agartha/commit/4166e6bedaa52b72113d5ed470ebd28cae49a396))
+
+## [0.65.0](https://github.com/PaulChristophel/agartha/compare/v0.64.10...v0.65.0) (2026-12-31)
+
+
+### Features
+
+* add teams from Salt groups and show Salt permissions ([3b7b400](https://github.com/PaulChristophel/agartha/commit/3b7b400902edc9f13a92b4fa8e722af8021c4a8a))
+* let teams have permissions in Salt ([691ecd9](https://github.com/PaulChristophel/agartha/commit/691ecd93af10d37290e934ffe06dee594223962c))
+* let teams have permissions in Salt ([0edc112](https://github.com/PaulChristophel/agartha/commit/0edc1126be1a8299547edc7c55f541a45994ed34))
+
+
+### Bug Fixes
+
+* stop returning the sign-in token hash with user settings ([83fa5aa](https://github.com/PaulChristophel/agartha/commit/83fa5aa28d79f4dd5d770a4cdcde729bbb29748d))
+* stop returning the sign-in token hash with user settings ([70f78f6](https://github.com/PaulChristophel/agartha/commit/70f78f68470a409abee6572d41374fd96d01b19f))
+
+## [0.64.10](https://github.com/PaulChristophel/agartha/compare/v0.64.9...v0.64.10) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([0f6fa00](https://github.com/PaulChristophel/agartha/commit/0f6fa00b1f3395cba155690c9d272627ae3accfa))
+
+## [0.64.9](https://github.com/PaulChristophel/agartha/compare/v0.64.8...v0.64.9) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([dec038f](https://github.com/PaulChristophel/agartha/commit/dec038fe3802529961327e4273d8cee543f943e2))
+
+## [0.64.8](https://github.com/PaulChristophel/agartha/compare/v0.64.7...v0.64.8) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([1067fdd](https://github.com/PaulChristophel/agartha/commit/1067fdd9e29b36bbd389760d45205e4464dbcb31))
+
+## [0.64.7](https://github.com/PaulChristophel/agartha/compare/v0.64.6...v0.64.7) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([342aa90](https://github.com/PaulChristophel/agartha/commit/342aa903cac0552e02ea9e5d151b0b2faaaea179))
+
+## [0.64.6](https://github.com/PaulChristophel/agartha/compare/v0.64.5...v0.64.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([121b3f1](https://github.com/PaulChristophel/agartha/commit/121b3f15ed0bb2d154789cd0214fcec1c30805c2))
+
+## [0.64.5](https://github.com/PaulChristophel/agartha/compare/v0.64.4...v0.64.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([166a196](https://github.com/PaulChristophel/agartha/commit/166a196c1024fd9ac1840b97f3a08f47d872816e))
+
+## [0.64.4](https://github.com/PaulChristophel/agartha/compare/v0.64.3...v0.64.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([7bf2346](https://github.com/PaulChristophel/agartha/commit/7bf2346e2d8f09a92c14fb2fd50da1b1f03a3b5e))
+
+## [0.64.3](https://github.com/PaulChristophel/agartha/compare/v0.64.2...v0.64.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* use the Python of Salt where the one of the system is too old for Ansible ([d8d44e6](https://github.com/PaulChristophel/agartha/commit/d8d44e619f80a4ef3f8d0d8835146948a1cc1e05))
+* use the Python of Salt where the one of the system is too old for Ansible ([0a494da](https://github.com/PaulChristophel/agartha/commit/0a494da213aa976a2c61119e908bb1b8f574021b))
+
+## [0.64.2](https://github.com/PaulChristophel/agartha/compare/v0.64.1...v0.64.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* don't show jobs with several functions as failed ([4e6b0df](https://github.com/PaulChristophel/agartha/commit/4e6b0df4b8ffa3b689f60009db72803e0d7f675d))
+* don't show jobs with several functions as failed ([cd1d5ab](https://github.com/PaulChristophel/agartha/commit/cd1d5ab7105b39079d50b49d7f57a2c1fc94ad40))
+* show which minions a job retry covers, and ask first ([ab18501](https://github.com/PaulChristophel/agartha/commit/ab185011dc9f9dd5c4476e2f5458f91a03ecd635))
+* show which minions a job retry covers, and ask first ([03977b4](https://github.com/PaulChristophel/agartha/commit/03977b4eb940521658775008c7703dbaddf8b961))
+
+## [0.64.1](https://github.com/PaulChristophel/agartha/compare/v0.64.0...v0.64.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep trying when a database timeout stops the migration ([759b171](https://github.com/PaulChristophel/agartha/commit/759b17143b4edf5ee04799b567222443d726c295))
+* keep trying when a database timeout stops the migration ([4d98837](https://github.com/PaulChristophel/agartha/commit/4d9883749d051e80595e6895c5f0fea24fc7b1f5))
+
+## [0.64.0](https://github.com/PaulChristophel/agartha/compare/v0.63.0...v0.64.0) (2026-12-23)
+
+
+### Features
+
+* keep pillar from API tokens unless allowed ([a615b96](https://github.com/PaulChristophel/agartha/commit/a615b96f1ee60886790a7c185c2e393a5a668d06))
+* keep pillar from API tokens unless allowed ([bcd63ed](https://github.com/PaulChristophel/agartha/commit/bcd63ed9a7883e06ca0e525136e6c9a42fcba72d))
+* list all minions where a state fails ([17ffb25](https://github.com/PaulChristophel/agartha/commit/17ffb253a31064a049830e5974d4146813825a12))
+* list all minions where a state fails ([8416212](https://github.com/PaulChristophel/agartha/commit/8416212288b11016baec8b6a1fc784de96857f78))
+* run a single failed state again ([e207004](https://github.com/PaulChristophel/agartha/commit/e207004b5f825e4bc99468b1d98bb7f92d36d8b2))
+* run a single failed state again ([dbc8ac3](https://github.com/PaulChristophel/agartha/commit/dbc8ac3af0bd5818558162b9c2e4139632f76cfe))
+
+## [0.63.0](https://github.com/PaulChristophel/agartha/compare/v0.62.0...v0.63.0) (2026-12-23)
+
+
+### Features
+
+* alert when functions fail far more often than usual ([9281931](https://github.com/PaulChristophel/agartha/commit/928193186ccea9d10f509ffd05218a670068e0a5))
+* alert when functions fail far more often than usual ([a9f0328](https://github.com/PaulChristophel/agartha/commit/a9f03283bccd13c457facadb19601e650463c564))
+* API tokens that only read, or only run chosen jobs ([56eb42c](https://github.com/PaulChristophel/agartha/commit/56eb42cb513e79a611f860b173f34ef265a4d338))
+* API tokens that only read, or only run chosen jobs ([dcf7073](https://github.com/PaulChristophel/agartha/commit/dcf7073a70da57bf8a0f705bee3a200201d12d72))
+* delete many minions at once ([cd12239](https://github.com/PaulChristophel/agartha/commit/cd122392d89148e8794f16c4d5a6c333c57eb043))
+* delete many minions at once ([13a45c1](https://github.com/PaulChristophel/agartha/commit/13a45c15c1f5391f3c642c39f04ea86fab05e7b9))
+* follow events and runs live ([ed8a2e2](https://github.com/PaulChristophel/agartha/commit/ed8a2e22aaa66fa2e2daad259a9be22cbf67af0f))
+* follow events and runs live ([0eb4a5c](https://github.com/PaulChristophel/agartha/commit/0eb4a5c373662208f415822004ad44e40365f08c))
+* list open problems ([ccfe33d](https://github.com/PaulChristophel/agartha/commit/ccfe33d6652f132d606439c2998e4569db2039f9))
+* list open problems ([2742c2b](https://github.com/PaulChristophel/agartha/commit/2742c2b390ae75eeee7629770139855f7082cacf))
+* metrics for Prometheus ([ecf1454](https://github.com/PaulChristophel/agartha/commit/ecf1454e5dfee83196dd66d823dd7af7c1173b31))
+* metrics for Prometheus ([9096fee](https://github.com/PaulChristophel/agartha/commit/9096fee4456d7e444d82abf75a9775adad7432d9))
+* open the returns behind the Functions chart ([8f7011a](https://github.com/PaulChristophel/agartha/commit/8f7011a441899604f9c043da61dfee78a8e2ee3b))
+* open the returns behind the Functions chart ([aa1cbb2](https://github.com/PaulChristophel/agartha/commit/aa1cbb2ca6518109b86b138a8166b02d5eec16e3))
+* read a single saved job, schedule or team ([bc1ce37](https://github.com/PaulChristophel/agartha/commit/bc1ce37061a02d7de26a22fcbc34345157592ed0))
+* read a single saved job, schedule or team ([7d1d426](https://github.com/PaulChristophel/agartha/commit/7d1d4269492a049e068d9e9d3b8bfc829989f5c2))
+* repeat a request for a run without starting it twice ([0195892](https://github.com/PaulChristophel/agartha/commit/019589210d55749d9388e220ab3439565ddd446a))
+* repeat a request for a run without starting it twice ([86dc418](https://github.com/PaulChristophel/agartha/commit/86dc4188085edf093b667df6118576ba28dd944c))
+* show the most common failing states ([f3c9eef](https://github.com/PaulChristophel/agartha/commit/f3c9eef6b63d57c7d552868487fcc78f8626b036))
+* show the most common failing states ([91fc5bb](https://github.com/PaulChristophel/agartha/commit/91fc5bb71cf2e64d8dc0ec2778104358c9ca27b8))
+* wait for the end of a run in one request ([28ed514](https://github.com/PaulChristophel/agartha/commit/28ed5149e625a501a0f36e97ad4130f95afdb9f0))
+* wait for the end of a run in one request ([4fba3c7](https://github.com/PaulChristophel/agartha/commit/4fba3c7bdb9055f7f13f65b4808f517173b532b1))
+* watch events as they arrive ([82e8bc6](https://github.com/PaulChristophel/agartha/commit/82e8bc68adae38ef8f23928d3429c7ca5ddc71cf))
+* watch events as they arrive ([9095a20](https://github.com/PaulChristophel/agartha/commit/9095a209f8104f951839455a14c1a94ec91e7d2a))
+
+
+### Bug Fixes
+
+* keep long lists of minions out of the address of the Run page ([8d7d37f](https://github.com/PaulChristophel/agartha/commit/8d7d37f5ec1e3c95575d18e392df4c086f551550))
+* keep long lists of minions out of the address of the Run page ([fdb9529](https://github.com/PaulChristophel/agartha/commit/fdb95294f28a44a47811d1076b968b86df3e41fe))
+* show runs of salt.cmd with a failed command as failed ([ffadaf3](https://github.com/PaulChristophel/agartha/commit/ffadaf353f4d4699fafcafdd2f89ee3783383c70))
+* show runs of salt.cmd with a failed command as failed ([08dc1fe](https://github.com/PaulChristophel/agartha/commit/08dc1fef29889ab297e96156f9830467502f418f))
+
+## [0.62.0](https://github.com/PaulChristophel/agartha/compare/v0.61.1...v0.62.0) (2026-12-23)
+
+
+### Features
+
+* add a search box to every page ([7c3a8f8](https://github.com/PaulChristophel/agartha/commit/7c3a8f807a061d80a369fb13384bb60f4c49c1c7))
+* add a search box to every page ([b789d43](https://github.com/PaulChristophel/agartha/commit/b789d430d887f2923963eb9c83dda80aeabbccd8))
+* add quick time ranges to the lists ([1e41515](https://github.com/PaulChristophel/agartha/commit/1e41515c6ccbecd3e5df87a46b1f136c2df8aae4))
+* add quick time ranges to the lists ([2384d00](https://github.com/PaulChristophel/agartha/commit/2384d00aca4dbf9646fca771329cacf02163da32))
+* alert about problems with minions ([5a4e046](https://github.com/PaulChristophel/agartha/commit/5a4e0464b07356b241a0f8ee8de5839c5f6e1a30))
+* alert about problems with minions ([3e0e98b](https://github.com/PaulChristophel/agartha/commit/3e0e98bc17e9849bfc130041b2deffb390d1ce06))
+* ask before running on many minions ([3d3edba](https://github.com/PaulChristophel/agartha/commit/3d3edba1ae1a50ce8f3347e892221bb43ca81d23))
+* ask before running on many minions ([d1c665d](https://github.com/PaulChristophel/agartha/commit/d1c665d0078594c683e7800b9f2631915bdd4b0c))
+* calculate key fingerprints from the database ([fc2693d](https://github.com/PaulChristophel/agartha/commit/fc2693d8b655d4b86f2262087691154419465e2b))
+* compare two minions ([3ee6388](https://github.com/PaulChristophel/agartha/commit/3ee63881defe4a7d044378b957e59ba0cc38a9ce))
+* compare two minions ([bb24163](https://github.com/PaulChristophel/agartha/commit/bb24163957f1801a4a1a190dea495ddeb6f740c1))
+* delete old jobs and events if asked to ([d78273a](https://github.com/PaulChristophel/agartha/commit/d78273a3193641cc935c360db8149011a4adf479))
+* delete old jobs and events if asked to ([89fc109](https://github.com/PaulChristophel/agartha/commit/89fc109ff252bb5ecc24e9282191e0b85d5d1aad))
+* export jobs and returns to CSV ([8a49210](https://github.com/PaulChristophel/agartha/commit/8a49210a91f7c6e5f8df9e578e054ecece6a3d23))
+* export jobs and returns to CSV ([cb6a237](https://github.com/PaulChristophel/agartha/commit/cb6a2376d9074d6d347f46a19044c9107beb95e3))
+* filter jobs, returns and events by function and arguments ([987a705](https://github.com/PaulChristophel/agartha/commit/987a7059f2a8236f9f75a6abdbfc1e73e0d5f095))
+* filter jobs, returns and events by function and arguments ([aa68e5d](https://github.com/PaulChristophel/agartha/commit/aa68e5dc0a5b50c624fde8c8b8b70066aae607b6))
+* group the menu ([cdf7a81](https://github.com/PaulChristophel/agartha/commit/cdf7a81b0a2675dbdb45e060d0214bd180db13d8))
+* group the menu ([d7f2fee](https://github.com/PaulChristophel/agartha/commit/d7f2fee85ae6ab51676fc9dbbdd3f466c06261ae))
+* link the dashboard counts to the pages behind them ([a816e8d](https://github.com/PaulChristophel/agartha/commit/a816e8de1cd2bec87daa666fd66a9720e1cd1d53))
+* link the dashboard counts to the pages behind them ([b4be76c](https://github.com/PaulChristophel/agartha/commit/b4be76cbf53ae8349babc755c96b365ceaeca933))
+* make the minion details page easier to use ([d890461](https://github.com/PaulChristophel/agartha/commit/d890461599ead77598fd79f243f51eb7df19b063))
+* make the minion details page easier to use ([ec3a467](https://github.com/PaulChristophel/agartha/commit/ec3a4673b75531f12f5ed55bcd231235fe4e1ca2))
+* offer recent commands on the Run page ([5b0eb06](https://github.com/PaulChristophel/agartha/commit/5b0eb06fbcaa78f851d55d44d032de3b8bb24db8))
+* offer recent commands on the Run page ([d052ce0](https://github.com/PaulChristophel/agartha/commit/d052ce0873249736a103b2692297fb517e21e053))
+* refresh the lists by hand or every 10 seconds ([f0b667a](https://github.com/PaulChristophel/agartha/commit/f0b667a32801dedccb5bcd3e745a559a1c361e53))
+* refresh the lists by hand or every 10 seconds ([54a421b](https://github.com/PaulChristophel/agartha/commit/54a421bb60a3cd55f2191f5f9a0f6f91ae6a0f65))
+* save filters and share them with teams ([261d0d2](https://github.com/PaulChristophel/agartha/commit/261d0d270baeb7aaf78bdcc4aea7b44d9981a87d))
+* save filters and share them with teams ([f80d115](https://github.com/PaulChristophel/agartha/commit/f80d115f12560014dfad89e3524ab250def1b64a))
+* search, copy, download and shorten outputs ([eff761b](https://github.com/PaulChristophel/agartha/commit/eff761b815d20d7aaf395cfaa7b2aa29526da870))
+* search, copy, download and shorten outputs ([bd3b7ad](https://github.com/PaulChristophel/agartha/commit/bd3b7ad36414541e04aee2862ec0aaae629a6766))
+* select all minions that match the filters ([0bf902d](https://github.com/PaulChristophel/agartha/commit/0bf902da75608feddedf75db64055ba89d880618))
+* select all minions that match the filters ([fb22af4](https://github.com/PaulChristophel/agartha/commit/fb22af4d4db82281c588dc9e012494f10df3e7f5))
+* show arguments in the job and return lists ([01c7907](https://github.com/PaulChristophel/agartha/commit/01c790777df717d8fce0c4031b231f102afa3040))
+* show arguments in the job and return lists ([92c7dca](https://github.com/PaulChristophel/agartha/commit/92c7dca8675a21437a9dd0795e39ce01fc75a213))
+* show conformity over time ([01995f2](https://github.com/PaulChristophel/agartha/commit/01995f2d59c969f70e2351e519819a719eed5a2d))
+* show conformity over time ([eacaebe](https://github.com/PaulChristophel/agartha/commit/eacaebec238f9391de11aff0a0e34cfece9fbcca))
+* show how often functions run and fail over time ([be2aeb7](https://github.com/PaulChristophel/agartha/commit/be2aeb723055ed75494d715fde9bea09f88688a8))
+* show how often functions run and fail over time ([cde60ac](https://github.com/PaulChristophel/agartha/commit/cde60acbaaaa24763155734db1d82401b2035375))
+* show the fingerprints of keys and link to their minions ([f13f14c](https://github.com/PaulChristophel/agartha/commit/f13f14c4b79227fd968d69f2da529b375ca7791b))
+* show the fingerprints of keys and link to their minions ([52c8ce3](https://github.com/PaulChristophel/agartha/commit/52c8ce34917da0527cf8c581c80be6eb812695d0))
+* show the results of jobs in the job list ([1fbc5cd](https://github.com/PaulChristophel/agartha/commit/1fbc5cd191cc4524d17ca44583ef248af00d1a90))
+* show the results of jobs in the job list ([ffed1a0](https://github.com/PaulChristophel/agartha/commit/ffed1a0adcce70a4b85eed1fa79b2b564780512f))
+* test states first on the Run page ([82a1840](https://github.com/PaulChristophel/agartha/commit/82a18407bb507b75d7902eba3491148817ac78f7))
+* test states first on the Run page ([3b7fa73](https://github.com/PaulChristophel/agartha/commit/3b7fa73cebdb9ed5ac0dc2b225f3102a98073737))
+
+
+### Bug Fixes
+
+* complete all minions on the command line and keep small pages small ([1185d50](https://github.com/PaulChristophel/agartha/commit/1185d50b4c612f2ed053b9b6ded80e59a4a0bbe6))
+* complete all minions on the command line and keep small pages small ([2392a55](https://github.com/PaulChristophel/agartha/commit/2392a55a49ef146bf5842559e001692d3a45c40e))
+* filter returns by functions that ran in one command ([7f44816](https://github.com/PaulChristophel/agartha/commit/7f448166c1ccbd60bf4920aa7320dc3ffdefb479))
+* filter returns by functions that ran in one command ([1dffd39](https://github.com/PaulChristophel/agartha/commit/1dffd3967deaf5e79f56456a6249fa37708bedc6))
+* run commands with several functions again ([925ed1d](https://github.com/PaulChristophel/agartha/commit/925ed1da102b78ece8c87952495d3484f5f5e407))
+* run commands with several functions again ([8ffa375](https://github.com/PaulChristophel/agartha/commit/8ffa3751c360777141497ca8bb6331c3a9204ffd))
+* search all functions when suggesting them ([6a29d83](https://github.com/PaulChristophel/agartha/commit/6a29d833ba4cf0ec7523801d646f9c5c3ded1102))
+* search all functions when suggesting them ([9a82a50](https://github.com/PaulChristophel/agartha/commit/9a82a509c61f3e7a951badd7d0fd69a97d1ba801))
+* show only one minion's returns when its page links to them ([3db4d77](https://github.com/PaulChristophel/agartha/commit/3db4d77f7125a15af0390a5236473d6be18f8cac))
+* show only one minion's returns when its page links to them ([a9bba32](https://github.com/PaulChristophel/agartha/commit/a9bba32448b325513269740ba38cb8649ef66acb))
+* show the real result of runners and wheel functions ([986abd5](https://github.com/PaulChristophel/agartha/commit/986abd5a4c895f217e2f442e24a1864a094e35ff))
+* show the real result of runners and wheel functions ([9445370](https://github.com/PaulChristophel/agartha/commit/944537070058b41d97d86cc298fc251991de3bbc))
+
+## [0.61.1](https://github.com/PaulChristophel/agartha/compare/v0.61.0...v0.61.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** nightly dependency update ([9b95aac](https://github.com/PaulChristophel/agartha/commit/9b95aac3eb0fe33716444f25eb790e02c21b83ce))
+
 ## [0.61.0](https://github.com/PaulChristophel/agartha/compare/v0.60.0...v0.61.0) (2026-12-23)
 
 

@@ -1,4 +1,5 @@
-// Package notify tells people about the results of scheduled jobs by email and through webhooks.
+// Package notify tells people about the results of jobs, and about problems with minions, by email and through
+// webhooks.
 package notify
 
 import (
@@ -10,10 +11,12 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/PaulChristophel/agartha/server/config"
+	model "github.com/PaulChristophel/agartha/server/model/agartha"
 )
 
 // OwnEmail is the channel that reaches the email address in the user's account.
@@ -29,7 +32,7 @@ type Channel struct {
 
 // Message is what to tell.
 type Message struct {
-	// Event is for programs: succeeded, failed, missed, approval or test.
+	// Event is for programs: succeeded, failed, missed, approval, alert or test.
 	Event string
 	Title string
 	Lines []string
@@ -64,6 +67,26 @@ func (n *Notifier) Channels(email string) []Channel {
 		channels = append(channels, Channel{Name: channel.Name, Type: channel.Type})
 	}
 	return channels
+}
+
+// Offers tells whether a user with the email address can choose the channel.
+func (n *Notifier) Offers(email, name string) bool {
+	return slices.ContainsFunc(n.Channels(email), func(channel Channel) bool { return channel.Name == name })
+}
+
+// Check returns what is wrong with when to tell which channels, or an empty text. The email address
+// is that of the user who chooses. Channels that are known from before are left alone, because one
+// that the administrator removed since then must not block other changes.
+func (n *Notifier) Check(email, when string, channels, known []string) string {
+	switch {
+	case !slices.Contains([]string{model.NotifyNever, model.NotifyFailure, model.NotifyAlways}, when):
+		return "Notify must be never, failure or always."
+	case when != model.NotifyNever && len(channels) == 0:
+		return "Choose where to send notifications."
+	case slices.ContainsFunc(channels, func(name string) bool { return !slices.Contains(known, name) && !n.Offers(email, name) }):
+		return "The notification channel is not known."
+	}
+	return ""
 }
 
 // Send sends a message through the named channel. The email address is that of the user.

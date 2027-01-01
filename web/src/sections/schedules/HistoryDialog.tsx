@@ -24,6 +24,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import HostRecaps from 'src/components/HostRecaps.tsx';
 
 import RunState from './RunState.tsx';
+import CancelRun from './CancelRun.tsx';
 import { describeTrigger } from './timing.ts';
 
 interface HistoryDialogProps {
@@ -73,6 +74,7 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, history, note, onCl
                     {run.trigger && <div>After {describeTrigger(run.trigger)}</div>}
                     {run.waiting_since && <div>Waits for an approval</div>}
                     {run.message && <div>{run.message}</div>}
+                    <CancelRun run={run} />
                     {run.problems.map(({ minion, message }) => (
                       <div key={`${minion} ${message}`}>
                         {minion}: {message}

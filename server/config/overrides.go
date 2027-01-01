@@ -17,11 +17,21 @@ import (
 // effect at once, without a restart. A value in the configuration file or an environment variable
 // wins over what is stored, so that the operators of a deployment can fix a setting for good.
 // Settings that Agartha needs before it reaches the database, or that decide who can sign in or
-// read secrets, stay in the configuration.
+// read secrets, stay in the configuration. So does cleanup.audit_days, because someone could hide what
+// they did by shortening it.
 var editable = []string{
+	"alerts.channel",
+	"alerts.conformity",
+	"alerts.failures",
+	"alerts.new_keys",
+	"alerts.quiet_days",
 	"api_tokens.default_days",
 	"api_tokens.max_days",
 	"auth.max_failed_sign_ins",
+	"auth.require_two_factor",
+	"cleanup.events_days",
+	"cleanup.jobs_days",
+	"conformity.refresh_hours",
 	"notifications.channels",
 	"notifications.email.from",
 	"notifications.email.password",
@@ -104,7 +114,7 @@ func (c Config) validateEditable() error {
 	if c.Auth.MaxFailedSignIns < 0 {
 		errs = append(errs, errors.New("auth.max_failed_sign_ins must be 0, which turns the limit off, or more"))
 	}
-	errs = append(errs, c.Notifications.validate(), c.APITokens.validate(), c.Playbooks.validateMirrors())
+	errs = append(errs, c.Auth.validateTwoFactor(c.Credentials), c.Notifications.validate(), c.Alerts.validate(c.Notifications.Channels), c.Cleanup.validate(c.Alerts), c.APITokens.validate(), c.Conformity.validate(), c.Playbooks.validateMirrors())
 	return errors.Join(errs...)
 }
 

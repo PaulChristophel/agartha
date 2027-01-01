@@ -7,6 +7,7 @@ import WaitingCard from './WaitingCard.tsx';
 import DevicesCard from './DevicesCard.tsx';
 import ActivityCard from './ActivityCard.tsx';
 import FailuresCard from './FailuresCard.tsx';
+import ProblemsCard from './ProblemsCard.tsx';
 import StatusWidget from './StatusWidget.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
 import QuietMinionsCard from './QuietMinionsCard.tsx';
@@ -27,6 +28,7 @@ export interface DashboardCardInfo {
 /** The cards of the dashboard in their usual order. */
 export const CARDS: DashboardCardInfo[] = [
   { id: 'waiting', title: 'Waiting for you', size: WIDE, element: <WaitingCard /> },
+  { id: 'problems', title: 'Open problems', size: WIDE, element: <ProblemsCard /> },
   { id: 'failures', title: 'Recent failures', size: WIDE, element: <FailuresCard /> },
   { id: 'upcoming', title: 'Coming up', size: WIDE, element: <UpcomingCard /> },
   { id: 'quiet_minions', title: 'Quiet minions', size: WIDE, element: <QuietMinionsCard /> },

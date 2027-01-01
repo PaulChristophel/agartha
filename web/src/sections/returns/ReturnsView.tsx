@@ -3,11 +3,17 @@ import React, { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import useAutoRefresh from 'src/hooks/useAutoRefresh.ts';
 import useListFilters from 'src/hooks/useListFilters.ts';
-import useReturnPaginated from 'src/hooks/saltReturn/useReturnPaginated.ts';
+import useReturnPaginated, { fetchReturns } from 'src/hooks/saltReturn/useReturnPaginated.ts';
+
+import { plainText } from 'src/utils/csv.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 
 import ListNote from 'src/components/ListNote.tsx';
 import AccessNote from 'src/components/AccessNote.tsx';
+import ExportButton from 'src/components/ExportButton.tsx';
+import RefreshControls from 'src/components/RefreshControls.tsx';
 import PagedTable, { type Column } from 'src/components/PagedTable.tsx';
 
 import Row from './Row.tsx';
@@ -29,29 +35,48 @@ const parseSuccess = (success: string): boolean | undefined => {
 };
 
 const ReturnsView: React.FC = () => {
-  const filters = useListFilters(['jid', 'id']);
+  const filters = useListFilters(['jid', 'id', 'args']);
+  const auto = useAutoRefresh();
   const { get, set, page, limit, orderBy } = filters;
+  // Links from a minion ask for its whole ID, so that web1 doesn't show web10 too.
+  const minion = get('minion');
   const text = get('return_query');
   // The form drops unapplied changes whenever this object changes.
   const returnFilter = useMemo(() => parseReturnFilter(text || null), [text]);
 
-  const { returns, totalCount, isLoading, isUpdating, error } = useReturnPaginated(
-    {
-      id: get('id'),
-      jid: get('jid'),
-      fun: get('fun'),
-      success: parseSuccess(get('success')),
-      load_return: false,
-      load_full_ret: false,
-      since: get('since'),
-      until: get('until'),
-      order_by: orderBy,
-      return_query: serializeReturnFilter(returnFilter),
-    },
+  const query = {
+    id: get('id'),
+    minion,
+    jid: get('jid'),
+    fun: get('fun'),
+    args: get('args'),
+    success: parseSuccess(get('success')),
+    load_return: false,
+    load_full_ret: false,
+    load_arguments: true,
+    since: get('since'),
+    until: get('until'),
+    order_by: orderBy,
+    return_query: serializeReturnFilter(returnFilter),
+  };
+  const { returns, totalCount, isLoading, isUpdating, refreshing, error } = useReturnPaginated(
+    query,
     page,
     limit,
-    { keepPrevious: true }
+    { keepPrevious: true, interval: auto.interval }
   );
+
+  const exportReturns = async () => [
+    ['Job ID', 'Minion ID', 'Function', 'Arguments', 'Result', 'Received'],
+    ...(await fetchReturns(query)).map((row) => [
+      row.jid,
+      plainText(row.id),
+      plainText(functionLabel(row.fun)),
+      plainText(row.arguments),
+      row.success ? 'Succeeded' : 'Failed',
+      row.alter_time,
+    ]),
+  ];
 
   return (
     <Box>
@@ -59,13 +84,20 @@ const ReturnsView: React.FC = () => {
         Returns
       </Typography>
       <AccessNote of="jobs" />
+      <ExportButton of="returns" count={totalCount} load={exportReturns} />
       <ReturnsSearch
-        minionID={filters.typed.id}
-        setMinionID={(value) => filters.type('id', value)}
+        minionID={minion || filters.typed.id}
+        isWholeID={Boolean(minion)}
+        setMinionID={(value) =>
+          // Changing the ID searches for the start of one again.
+          minion ? filters.setAll({ minion: '', id: value }) : filters.type('id', value)
+        }
         jidString={filters.typed.jid}
         setJidString={(value) => filters.type('jid', value)}
         fun={get('fun')}
         setFun={(value) => set('fun', value)}
+        args={filters.typed.args}
+        setArgs={(value) => filters.type('args', value)}
         success={get('success')}
         setSuccess={(value) => set('success', value)}
         since={get('since')}
@@ -80,7 +112,10 @@ const ReturnsView: React.FC = () => {
         onlyLastWeek={!get('since') && !get('jid')}
         isFiltered={filters.isFiltered}
         onClear={filters.clear}
-      />
+        onSince={(since) => filters.setAll({ since, until: '' })}
+      >
+        <RefreshControls {...refreshing} isAuto={auto.isOn} onAuto={auto.setIsOn} />
+      </ListNote>
       <PagedTable
         label="Returns"
         columns={COLUMNS}

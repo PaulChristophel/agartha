@@ -137,6 +137,37 @@ describe('command line', () => {
     expect(parseCommandLine(formatCommandLine(original))).toEqual(original);
   });
 
+  it('runs several functions in one command', () => {
+    const line = "salt 'web*' state.sls,cmd.run gtad test=true , 'echo hi'";
+    const parsed = parseCommandLine(line);
+    expect(parsed.args).toEqual([['gtad', { __kwarg__: true, test: true }], ['echo hi']]);
+    expect(formatCommandLine(parsed)).toBe(line);
+    expect(buildPayload(parsed)).toEqual({
+      client: 'local',
+      tgt: 'web*',
+      tgt_type: 'glob',
+      fun: ['state.sls', 'cmd.run'],
+      arg: [['gtad', { __kwarg__: true, test: true }], ['echo hi']],
+    });
+  });
+
+  it('gives each of several functions a list, even without arguments', () => {
+    const parsed = parseCommandLine('salt web1 test.ping,test.version');
+    expect(formatCommandLine(parsed)).toBe('salt web1 test.ping,test.version');
+    expect(buildPayload(parsed)).toMatchObject({ arg: [[], []] });
+    expect(buildPayload({ ...command, fun: 'test.ping,test.version' })).toMatchObject({
+      fun: ['test.ping', 'test.version'],
+      arg: [[], []],
+    });
+  });
+
+  it('asks which function the arguments are for', () => {
+    expect(() => parseCommandLine('salt web1 state.sls,cmd.run gtad')).toThrow('between');
+    expect(() => buildPayload({ ...command, fun: 'state.sls,cmd.run', args: ['gtad'] })).toThrow(
+      'use the CLI'
+    );
+  });
+
   it('completes the last word', () => {
     const complete = (line: string) =>
       completeWord(line, ['web1', 'web2'], ['test.ping', 'test.version']).candidates;

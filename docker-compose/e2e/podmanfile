@@ -1,0 +1,26 @@
+# Salt and Ansible for the end-to-end test; see docker-compose/script/e2e-test.sh. The master, salt-api
+# and the minion use the same image, and Agartha runs in it too.
+ARG PYTHON_VERSION=3.14.6
+
+# This image has the compiler that some of Salt's dependencies need.
+FROM docker.io/library/python:${PYTHON_VERSION}-trixie AS build
+ARG SALT_VERSION=3008.7
+ARG ANSIBLE_CORE_VERSION=2.22.1
+# Salt reads the results of playbooks through a callback of this collection.
+ARG ANSIBLE_POSIX_VERSION=2.2.2
+# The same versions as for the Python tests in .github/workflows/quality.yaml.
+ARG PSYCOPG_VERSION=3.3.6
+ARG CRYPTOGRAPHY_VERSION=51.0.0
+RUN python -m venv /opt/salt \
+  && /opt/salt/bin/pip install --no-cache-dir "salt==${SALT_VERSION}" "psycopg[binary]==${PSYCOPG_VERSION}" "cryptography==${CRYPTOGRAPHY_VERSION}"
+RUN python -m venv /opt/ansible \
+  && /opt/ansible/bin/pip install --no-cache-dir "ansible-core==${ANSIBLE_CORE_VERSION}" \
+  && /opt/ansible/bin/ansible-galaxy collection install --collections-path /opt/ansible/collections "ansible.posix:==${ANSIBLE_POSIX_VERSION}"
+
+FROM docker.io/library/python:${PYTHON_VERSION}-slim-trixie
+COPY --from=build /opt/salt/ /opt/salt/
+COPY --from=build /opt/ansible/ /opt/ansible/
+RUN mkdir -p /usr/share/ansible && ln -s /opt/ansible/collections /usr/share/ansible/collections
+ENV PATH=/opt/salt/bin:/opt/ansible/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONUNBUFFERED=1
+COPY master minion /etc/salt/
+COPY --from=extras . /srv/extras/

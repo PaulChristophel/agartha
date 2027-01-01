@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   deleteKeys: vi.fn(),
   download: vi.fn(),
+  access: { all_pillar: true, pillar_targets: [] as string[], cache_flush: true },
 }));
 
 vi.mock('src/api/client.ts', () => ({
@@ -23,7 +24,9 @@ vi.mock('src/hooks/netapi/wheel/useDeleteKeyDict.ts', () => ({
 }));
 
 vi.mock('src/api/preferences.ts', () => ({ usePreferences: () => ({}) }));
+vi.mock('src/api/saltAccess.ts', () => ({ useSaltAccess: () => mocks.access }));
 vi.mock('src/components/AccessNote.tsx', () => ({ default: () => null }));
+vi.mock('src/components/savedFilters/SavedFilters.tsx', () => ({ default: () => null }));
 vi.mock('src/utils/downloadBlob.ts', () => ({ downloadBlob: mocks.download }));
 
 const minions = ['web1', 'web2'].map((name) => ({
@@ -41,9 +44,12 @@ const requests = () =>
     .map(([, options]) => options.params);
 
 const show = (path = '/minions') => {
-  const router = createMemoryRouter([{ path: '/minions', element: <MinionsView /> }], {
-    initialEntries: [path],
-  });
+  const router = createMemoryRouter(
+    [{ path: '/minions', element: <MinionsView /> }, { path: '/run' }],
+    {
+      initialEntries: [path],
+    }
+  );
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -57,6 +63,7 @@ const show = (path = '/minions') => {
 describe('MinionsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.access = { all_pillar: true, pillar_targets: [], cache_flush: true };
     answer = () =>
       Promise.resolve({
         data: { results: minions, paging: { num_pages: 2, count: 60 } },
@@ -69,6 +76,38 @@ describe('MinionsView', () => {
     mocks.post.mockResolvedValue({ data: {} });
     mocks.delete.mockResolvedValue({ data: {} });
     mocks.deleteKeys.mockResolvedValue(undefined);
+  });
+
+  const noPillarKeys = () =>
+    mocks.get.mockImplementation((url: string) =>
+      url === '/api/v1/salt_minion'
+        ? answer()
+        : Promise.resolve({
+            data: { results: url.endsWith('pillar_keys') ? [] : ['os'], paging: {} },
+          })
+    );
+
+  it('explains hidden pillar and does not look for its keys again', async () => {
+    noPillarKeys();
+    mocks.access = { all_pillar: false, pillar_targets: ['db*'], cache_flush: true };
+    answer = () =>
+      Promise.resolve({
+        data: {
+          results: [{ ...minions[0], pillar: { role: null }, pillar_hidden: true }],
+          paging: { num_pages: 1, count: 1 },
+        },
+      });
+    show('/minions?pillar_keys=role');
+    expect(await screen.findByRole('cell', { name: 'Hidden' })).toBeInTheDocument();
+    expect(screen.getByText(/only lets you read the pillar of db\*\./)).toBeInTheDocument();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('looks for pillar keys again if there are none and nothing is hidden', async () => {
+    noPillarKeys();
+    show();
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(screen.queryByText(/lets you read the pillar/)).not.toBeInTheDocument();
   });
 
   const renderAndSelect = async (path?: string) => {
@@ -92,6 +131,16 @@ describe('MinionsView', () => {
     await waitFor(() => expect(requests().at(-1)).toMatchObject({ page: 1 }));
     expect(mocks.deleteKeys).toHaveBeenCalledWith({ match: { minions: ['web1'] } });
     expect(mocks.delete).toHaveBeenCalledWith('/api/v1/salt_cache/uuid/id-web1');
+  });
+
+  it('does not offer to delete without the permission for the cache', async () => {
+    mocks.access.cache_flush = false;
+    await renderAndSelect();
+    expect(screen.getByRole('button', { name: 'refresh' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'delete' })).toBeDisabled();
+    expect(
+      screen.getByLabelText(/needs Salt’s permission to delete cached data/)
+    ).toBeInTheDocument();
   });
 
   it('keeps the cached data when the key was not deleted', async () => {
@@ -160,6 +209,60 @@ describe('MinionsView', () => {
     await screen.findByText('web1');
     await userEvent.type(screen.getByLabelText('SELECT Grain'), 'kernel{Enter}');
     await waitFor(() => expect(router.state.location.search).toBe('?grain_keys=os%2Ckernel'));
+  });
+
+  it('selects all minions that match, and runs on them', async () => {
+    const all = ['web1', 'web2', 'web3'].map((name) => ({ id: `id-${name}`, minion_id: name }));
+    const router = show('/minions?minion_id=web&grain_keys=os');
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    answer = () => Promise.resolve({ data: { results: all, paging: { num_pages: 1, count: 3 } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Select all 60 that match' }));
+    expect(await screen.findByText('3 minions selected, on all pages.')).toBeInTheDocument();
+    expect(requests().at(-1)).toMatchObject({ minion_id: 'web*', page: 1, per_page: 1000 });
+    expect(requests().at(-1).jsonpath_grains).toBeUndefined();
+
+    // A single one can still be left out.
+    await userEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(screen.getByText('2 minions selected, on all pages.')).toBeInTheDocument();
+
+    // Deleting them takes more than a click.
+    await userEvent.click(screen.getByRole('button', { name: 'delete' }));
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Type 2 to delete all of them'), '2');
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.deleteKeys).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: 'run' }));
+    expect(router.state.location.search).toBe('?tgt=web2%2Cweb3&tgt_type=list');
+  });
+
+  it('asks before it refreshes many minions', async () => {
+    show();
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    const all = Array.from({ length: 60 }, (_, i) => ({ id: `${i}`, minion_id: `m${i}` }));
+    answer = () => Promise.resolve({ data: { results: all, paging: { num_pages: 1, count: 60 } } });
+    await userEvent.click(screen.getByRole('button', { name: /^Select all/ }));
+    await screen.findByText('60 minions selected, on all pages.');
+    await userEvent.click(screen.getByRole('button', { name: 'refresh' }));
+    expect(mocks.post).not.toHaveBeenCalledWith('/api/v1/netapi/', expect.anything());
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(mocks.post.mock.calls.at(-1)?.[1][0].tgt).toHaveLength(60));
+  });
+
+  it('keeps the page selected when the others fail to load', async () => {
+    show();
+    await screen.findByText('web1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select this page' }));
+    answer = () => Promise.reject(new Error('Database error'));
+    await userEvent.click(screen.getByRole('button', { name: /^Select all/ }));
+    expect(
+      await screen.findByText('Couldn’t select all minions: Database error')
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 minions on this page selected.')).toBeInTheDocument();
   });
 
   it('forgets the selection when the list changes', async () => {

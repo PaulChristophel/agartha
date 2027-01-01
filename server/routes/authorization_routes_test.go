@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -77,7 +78,7 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			name:               "v1 Salt command execution",
 			method:             http.MethodPost,
 			path:               "/api/v1/salt_cache/",
-			allowedPermissions: `["test.ping"]`,
+			allowedPermissions: `[{"@runner":["cache.store"]}]`,
 			deniedPermissions:  `["@jobs"]`,
 			allowedStatus:      http.StatusBadRequest,
 		},
@@ -107,6 +108,14 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			deniedPermissions:  `[{"@wheel":["key.accept"]}]`,
 			allowedStatus:      http.StatusNotFound,
 			expectSaltKeys:     true,
+		},
+		{
+			name:               "key.finger",
+			method:             http.MethodPost,
+			path:               "/api/v1/salt_keys/minion_keys/fingerprints",
+			allowedPermissions: `[{"@wheel":["key.finger"]}]`,
+			deniedPermissions:  `[{"@wheel":["key.list_all"]}]`,
+			allowedStatus:      http.StatusBadRequest,
 		},
 		{
 			name:               "key.accept",
@@ -179,8 +188,8 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			name:               "Salt cache write",
 			method:             http.MethodPost,
 			path:               "/api/v1/salt_cache/",
-			allowedPermissions: `["test.ping"]`,
-			deniedPermissions:  `[{"web*":["test.*"]}]`,
+			allowedPermissions: `["@cache"]`,
+			deniedPermissions:  `["test.ping",{"@runner":["cache.flush"]}]`,
 			allowedStatus:      http.StatusBadRequest,
 		},
 		{
@@ -188,7 +197,7 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			method:             http.MethodPost,
 			path:               "/api/v1/salt_cache/",
 			body:               `{"bank":"tokens","psql_key":"forged","data":{}}`,
-			allowedPermissions: `["test.ping"]`,
+			allowedPermissions: `["@runner"]`,
 			deniedPermissions:  `[]`,
 			allowedStatus:      http.StatusForbidden,
 		},
@@ -196,8 +205,8 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			name:               "v2 Salt cache delete",
 			method:             http.MethodDelete,
 			path:               "/api/v2/salt_cache/cache-key/",
-			allowedPermissions: `["test.ping"]`,
-			deniedPermissions:  `["@jobs"]`,
+			allowedPermissions: `[{"@runner":["cache.flush"]}]`,
+			deniedPermissions:  `["test.ping",{"@runner":["cache.store"]}]`,
 			allowedStatus:      http.StatusBadRequest,
 		},
 	}
@@ -211,6 +220,95 @@ func TestSensitiveRoutesEnforceSaltAuthorization(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
 		})
 	}
+}
+
+// TestRestrictPillarOnRoutes checks the routes that can show any pillar, with the setting off and on.
+func TestRestrictPillarOnRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	_, err := logger.InitLogger(gin.TestMode)
+	require.NoError(t, err)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { require.NoError(t, config.InitConfig()) })
+
+	reads := []string{
+		"/api/v1/salt_cache/uuid/invalid",
+		"/api/v2/salt_cache/cache-key/",
+		"/api/v1/salt_event/invalid",
+	}
+	for permissions, allowed := range map[string]bool{
+		`["test.ping"]`:                       false,
+		`["test.ping",{"web*":["pillar.*"]}]`: false,
+		`["pillar.*"]`:                        true,
+		`["@runner"]`:                         true,
+	} {
+		for _, setting := range []string{"false", "true"} {
+			t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", setting)
+			require.NoError(t, config.InitConfig())
+			for _, path := range reads {
+				response := serveAuthorizedRoute(t, "", authorizationRouteCase{method: http.MethodGet, path: path}, permissions, false)
+				if allowed || setting == "false" {
+					require.Equal(t, http.StatusBadRequest, response.Code, "%s with %s, %s", path, permissions, setting)
+				} else {
+					require.Equal(t, http.StatusForbidden, response.Code, "%s with %s", path, permissions)
+					require.Contains(t, response.Body.String(), "pillar")
+				}
+			}
+			// Deleting shows nothing.
+			response := serveAuthorizedRoute(t, "", authorizationRouteCase{method: http.MethodDelete, path: "/api/v2/salt_cache/cache-key/"}, `[{"@runner":["cache.flush"]}]`, false)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+		}
+	}
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "false")
+}
+
+// TestRestrictCacheOnRoutes checks every route of Salt's cache, with the setting off and on.
+func TestRestrictCacheOnRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	_, err := logger.InitLogger(gin.TestMode)
+	require.NoError(t, err)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { require.NoError(t, config.InitConfig()) })
+
+	// Whoever may use a route gets past the permissions. Incomplete requests are refused there, before
+	// the database is asked. The others reach the database, which knows no such query here.
+	routes := []struct{ method, path, function string }{
+		{http.MethodGet, "/api/v1/salt_cache/uuid/x", "cache.fetch"},
+		{http.MethodGet, "/api/v2/salt_cache/x/", "cache.fetch"},
+		{http.MethodDelete, "/api/v1/salt_cache/uuid/x", "cache.flush"},
+		{http.MethodDelete, "/api/v1/salt_cache/bank/x", "cache.flush"},
+		{http.MethodDelete, "/api/v1/salt_cache/x/", "cache.flush"},
+		{http.MethodDelete, "/api/v2/salt_cache/x/", "cache.flush"},
+		{http.MethodPost, "/api/v1/salt_cache/", "cache.store"},
+	}
+	all := []string{"cache.fetch", "cache.flush", "cache.store"}
+	for _, test := range []struct {
+		setting, permissions string
+		opened               []string
+	}{
+		{"", `["test.ping"]`, []string{"cache.fetch"}},
+		{"", `["@cache"]`, all},
+		{"", `[{"@runner":["cache.fetch"]}]`, []string{"cache.fetch"}},
+		{"", `[{"@runner":["cache.flush"]}]`, []string{"cache.flush"}},
+		{"", `[{"@runner":["cache.store"]}]`, []string{"cache.store"}},
+		{"", `[{"web*":["test.*"]}]`, nil},
+		{"false", `["test.ping"]`, all},
+		{"false", `[{"@runner":["cache.flush"]}]`, nil},
+	} {
+		// The setting is on unless the configuration says otherwise.
+		if test.setting != "" {
+			t.Setenv("AGARTHA_SALT_RESTRICT_CACHE", test.setting)
+		}
+		require.NoError(t, config.InitConfig())
+		for _, route := range routes {
+			response := serveAuthorizedRoute(t, "", authorizationRouteCase{method: route.method, path: route.path}, test.permissions, false)
+			if slices.Contains(test.opened, route.function) {
+				require.NotEqual(t, http.StatusForbidden, response.Code, "%s %s with %s", route.method, route.path, test.permissions)
+			} else {
+				require.Equal(t, http.StatusForbidden, response.Code, "%s %s with %s", route.method, route.path, test.permissions)
+			}
+		}
+	}
+	t.Setenv("AGARTHA_SALT_RESTRICT_CACHE", "true")
 }
 
 func serveAuthorizedRoute(

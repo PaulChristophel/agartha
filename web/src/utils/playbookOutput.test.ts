@@ -1,7 +1,7 @@
 import { it, expect, describe } from 'vitest';
 
 import { parseAnsi, formatMinion } from './saltOutput.ts';
-import { masterRunOf, runnerRunOf, formatProgress } from './playbookOutput.ts';
+import { masterRunOf, runnerRunOf, formatPlaybook, formatProgress } from './playbookOutput.ts';
 
 const plain = (value: unknown) =>
   parseAnsi(formatMinion('web1', value, false))
@@ -123,4 +123,22 @@ it('recognizes what Agartha runs on a runner', () => {
   });
   expect(runnerRunOf(load('# Agartha connection test run ef56\nx'))?.adHoc).toBe(false);
   expect(runnerRunOf(load('echo hi'))).toBeNull();
+});
+
+it('says why gathering facts failed, and what helps if Python is too old', () => {
+  const show = (module: object) => {
+    const setup = { failed: true, msg: 'Modules failed.', failed_modules: { setup: module } };
+    const plays = [{ play: { name: 'x' }, tasks: [{ task: {}, hosts: { web1: setup } }] }];
+    return parseAnsi(formatPlaybook('web1', { plays, stats: {} }))
+      .map((part) => part.text)
+      .join('');
+  };
+  const old = show({
+    msg: 'No start of json char found',
+    module_stderr: 'SyntaxError: future feature annotations is not defined',
+  });
+  expect(old).toContain('setup:\n    No start of json char found\n    SyntaxError: future');
+  expect(old).toContain('set the variable ansible_python_interpreter');
+  expect(show({ msg: 'disk full' })).toContain('disk full');
+  expect(show({ msg: 'disk full' })).not.toContain('ansible_python_interpreter');
 });

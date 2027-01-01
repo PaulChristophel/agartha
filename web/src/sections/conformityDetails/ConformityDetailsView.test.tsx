@@ -80,6 +80,38 @@ describe('ConformityDetailsView', () => {
     expect(screen.getAllByText(/-ok$/, { selector: 'p' })).toHaveLength(1);
   });
 
+  it('offers to run a failed state again', async () => {
+    const from = { __id__: 'nginx', __sls__: 'web' };
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        id: 'web1',
+        jid: '1',
+        fun: 'state.apply',
+        success: false,
+        return: {
+          'pkg_|-nginx_|-nginx_|-installed': { result: false, changes: {}, ...from },
+          'service_|-ssh_|-ssh_|-running': { result: true, changes: {}, ...from },
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/conformity/web1']}>
+          <Routes>
+            <Route path="/conformity/:id" element={<ConformityDetailsView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await userEvent.click(await screen.findByText('ssh', { selector: 'p' }));
+    expect(screen.queryByRole('link', { name: 'Run this state' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText('nginx', { selector: 'p' }));
+    expect(screen.getByRole('link', { name: 'Run this state' })).toHaveAttribute(
+      'href',
+      '/run?tgt=web1&tgt_type=list&fun=state.sls_id&args=nginx%2Cweb'
+    );
+  });
+
   it('shows why a highstate failed to run', async () => {
     vi.mocked(apiClient.get).mockResolvedValue({
       data: {

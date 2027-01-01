@@ -11,6 +11,7 @@ import WaitingCard from './WaitingCard.tsx';
 import DevicesCard from './DevicesCard.tsx';
 import ActivityCard from './ActivityCard.tsx';
 import FailuresCard from './FailuresCard.tsx';
+import ProblemsCard from './ProblemsCard.tsx';
 import UpcomingCard from './UpcomingCard.tsx';
 import { runPage, waitingSteps } from './cards.ts';
 import QuietMinionsCard from './QuietMinionsCard.tsx';
@@ -91,6 +92,7 @@ describe('helpers', () => {
         {
           name: 'All',
           state: 'approval',
+          approvable: true,
           asked_at: asked,
           approval_timeout: 30,
           command: {} as never,
@@ -102,6 +104,7 @@ describe('helpers', () => {
         {
           name: 'Later',
           state: 'approval',
+          approvable: true,
           asked_at: asked,
           command: {} as never,
           playbook: null,
@@ -116,6 +119,8 @@ describe('helpers', () => {
       // Without a time limit, a step waits 7 days.
       { step: 3, name: 'Later', failsAt: new Date('2026-12-29T10:00:00Z') },
     ]);
+    const others = waiting.steps!.map((step) => ({ ...step, approvable: false }));
+    expect(waitingSteps({ ...waiting, steps: others })).toEqual([]);
   });
 
   it('links runs to their pages', () => {
@@ -135,6 +140,7 @@ describe('cards', () => {
             {
               name: 'All',
               state: 'approval',
+              approvable: true,
               asked_at: ago(1),
               approval_timeout: 30,
               command: {} as never,
@@ -359,4 +365,30 @@ describe('cards', () => {
     expect(container).toBeEmptyDOMElement();
     expect(mocks.get).not.toHaveBeenCalled();
   });
+});
+
+it('sums up what is wrong, without what the user may not see', async () => {
+  mocks.get.mockResolvedValue({
+    data: {
+      counts: { conformity: 5, quiet: 1, failures: 0 },
+      quiet_days: 3,
+      alerts: [
+        { kind: 'quiet', subject: 'db1', since: null },
+        ...['a', 'b', 'c', 'd', 'e'].map((subject) => ({
+          kind: 'conformity',
+          subject,
+          since: null,
+        })),
+      ],
+    },
+  });
+  show(<ProblemsCard />);
+  expect(await screen.findByText('5 minions don’t conform with the highstate')).toHaveAttribute(
+    'href',
+    '/conformity'
+  );
+  expect(screen.getByText('a, b, c, …')).toBeInTheDocument();
+  expect(screen.getByText('1 minion returned nothing for 3 days')).toBeInTheDocument();
+  expect(screen.queryByText(/function/)).toBeNull();
+  expect(screen.queryByText(/key/)).toBeNull();
 });

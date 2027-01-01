@@ -10,7 +10,7 @@ import {
   isStateFunction,
 } from 'src/utils/saltOutput.ts';
 
-import type { RunCommand } from './command.ts';
+import { type RunCommand, combinedFunctions } from './command.ts';
 
 const NO_MINIONS = red('No minions matched the target. No command was sent, no jid was assigned.');
 
@@ -86,9 +86,13 @@ export function failedMinions(command: RunCommand, returned: unknown[]): string[
     return [];
   }
   if (command.async && !command.batch) return [];
+  // Several functions return one result for each.
+  const combined = combinedFunctions(command).length > 0;
   return returned
     .flatMap((item) => Object.entries(item))
-    .filter(([, value]) => failedThere(value))
+    .filter(([, value]) =>
+      combined && isDict(value) ? Object.values(value).some(failedThere) : failedThere(value)
+    )
     .map(([id]) => id)
     .sort();
 }

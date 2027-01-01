@@ -1,6 +1,7 @@
 import { loadPillar } from 'src/utils/yaml.ts';
 
 import {
+  isKwargs,
   hasTarget,
   CLIENT_TYPES,
   BATCH_PATTERN,
@@ -8,6 +9,7 @@ import {
   supportsBatch,
   type ClientType,
   type RunCommand,
+  combinedFunctions,
 } from './command.ts';
 
 const TARGET_OPTIONS: Record<string, string> = {
@@ -100,6 +102,17 @@ function yamlify(word: string): unknown {
   }
 }
 
+function parseArguments(words: string[]): Pick<RunCommand, 'args' | 'kwargs'> {
+  const args: unknown[] = [];
+  const kwargs: Record<string, unknown> = {};
+  words.forEach((word) => {
+    const match = /^([A-Za-z_][\w.-]*)=(?!=)([\s\S]*)$/.exec(word);
+    if (match) kwargs[match[1]] = yamlify(match[2]);
+    else args.push(yamlify(word));
+  });
+  return { args, kwargs };
+}
+
 export function parseCommandLine(line: string): RunCommand {
   const [program, ...words] = tokenize(line);
   if (!Object.hasOwn(PROGRAMS, program)) {
@@ -171,10 +184,22 @@ export function parseCommandLine(line: string): RunCommand {
   command.fun = positional.shift() ?? '';
   if (!command.fun) throw new Error('A function is required.');
 
+  const functions = combinedFunctions(command);
+  if (functions.length === 0) return { ...command, ...parseArguments(positional) };
+
+  // As with the salt command, a comma on its own separates the arguments of the functions.
+  const groups: string[][] = [[]];
   positional.forEach((word) => {
-    const match = /^([A-Za-z_][\w.-]*)=(?!=)([\s\S]*)$/.exec(word);
-    if (match) command.kwargs[match[1]] = yamlify(match[2]);
-    else command.args.push(yamlify(word));
+    if (word === ',') groups.push([]);
+    else groups[groups.length - 1].push(word);
+  });
+  if (positional.length > 0 && groups.length !== functions.length) {
+    throw new Error('Put " , " between the arguments of each function, even if one has none.');
+  }
+  command.fun = functions.join(',');
+  command.args = functions.map((_name, index) => {
+    const { args, kwargs } = parseArguments(groups[index] ?? []);
+    return Object.keys(kwargs).length > 0 ? [...args, { __kwarg__: true, ...kwargs }] : args;
   });
   return command;
 }
@@ -183,6 +208,11 @@ const quoteWord = (word: string) =>
   /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 
 const stringify = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+
+const formatArguments = (args: unknown[], kwargs: Record<string, unknown>): string[] => [
+  ...args.map((arg) => quoteWord(stringify(arg))),
+  ...Object.entries(kwargs).map(([key, value]) => `${key}=${quoteWord(stringify(value))}`),
+];
 
 /** Shows a command as the equivalent command line. */
 export function formatCommandLine(command: RunCommand): string {
@@ -199,11 +229,20 @@ export function formatCommandLine(command: RunCommand): string {
     words.push(quoteWord(command.tgt));
   }
   words.push(quoteWord(command.fun));
-  command.args.forEach((arg) => words.push(quoteWord(stringify(arg))));
-  Object.entries(command.kwargs).forEach(([key, value]) =>
-    words.push(`${key}=${quoteWord(stringify(value))}`)
-  );
-  return words.join(' ');
+  if (combinedFunctions(command).length > 0 && command.args.every(Array.isArray)) {
+    const groups = command.args.map((args) =>
+      args.flatMap((arg: unknown) => {
+        if (!isKwargs(arg)) return formatArguments([arg], {});
+        const { __kwarg__: _marker, ...kwargs } = arg;
+        return formatArguments([], kwargs);
+      })
+    );
+    if (groups.some((group) => group.length > 0)) {
+      groups.forEach((group, index) => words.push(...(index > 0 ? [','] : []), ...group));
+    }
+    return words.join(' ');
+  }
+  return [...words, ...formatArguments(command.args, command.kwargs)].join(' ');
 }
 
 /** Returns the candidates for the last word of a line, and the part of it already typed. */

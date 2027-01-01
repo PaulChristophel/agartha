@@ -1,0 +1,42 @@
+# The Salt master and salt-api of the end-to-end test. The passwords are made for each run and come
+# from the environment; see docker-compose-e2e.yaml.
+id: salt-master
+auto_accept: true
+extension_modules: /srv/extras
+# The master and salt-api share these.
+cachedir: /var/lib/salt/cache
+pki_dir: /var/lib/salt/pki
+sock_dir: /var/lib/salt/run
+pidfile: /var/run/salt-master.pid
+api_pidfile: /var/run/salt-api.pid
+log_file: /dev/null
+log_level_logfile: quiet
+
+cache: pgjsonb
+cache.pgjsonb.host: db
+cache.pgjsonb.dbname: agartha
+cache.pgjsonb.user: agartha
+master_job_cache: pgupsert
+event_return: [pgupsert]
+returner.pgupsert.host: db
+returner.pgupsert.db: agartha
+returner.pgupsert.user: agartha
+ext_pillar:
+  - agartha: {}
+
+external_auth:
+  agartha:
+    e2e:
+      - .*
+      - '@runner'
+      - '@wheel'
+      - '@jobs'
+netapi_enable_clients:
+  - local
+  - local_async
+  - runner
+  - wheel
+rest_cherrypy:
+  host: 0.0.0.0
+  port: 8000
+  disable_ssl: true

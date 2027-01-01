@@ -14,6 +14,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import {
+  useSettings,
   type Setting,
   useResetSetting,
   useChangeSetting,
@@ -22,15 +23,42 @@ import {
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
-const NUMBERS = ['api_tokens.max_days', 'api_tokens.default_days', 'auth.max_failed_sign_ins'];
+const SWITCHES = ['alerts.conformity', 'alerts.failures', 'alerts.new_keys'];
+
+const NUMBERS = [
+  'alerts.quiet_days',
+  'api_tokens.max_days',
+  'api_tokens.default_days',
+  'auth.max_failed_sign_ins',
+  'cleanup.events_days',
+  'cleanup.jobs_days',
+  'conformity.refresh_hours',
+];
 
 const HELP: Record<string, string> = {
+  'alerts.channel':
+    'The notification channel that gets alerts about minions. Leave it empty for no alerts.',
+  'alerts.quiet_days':
+    'Alert about accepted minions that returned nothing for this many days, up to 90. 0 turns it off.',
+  'alerts.conformity': 'Alert about minions that no longer conform with their highstate.',
+  'alerts.failures':
+    'Tell the channel in alerts.channel about functions that fail at least 10 times in a day and far more often than in the two weeks before.',
+  'alerts.new_keys':
+    'Alert about keys that wait to be accepted. This needs Salt to keep its keys in the database.',
   'api_tokens.max_days':
     'The longest that an API token lasts, in days. Lowering it also ends older tokens. 0 allows tokens that never expire.',
   'api_tokens.default_days':
     'The lifetime that the page suggests for new tokens, in days. 0 suggests no end, if the maximum allows it.',
   'auth.max_failed_sign_ins':
     'How many wrong passwords are allowed before Agartha makes people wait. 0 turns the limit off.',
+  'auth.require_two_factor':
+    'Who needs a code from an authenticator app besides the password of a local or LDAP account. Whoever needs one and has none sets it up at the next sign-in. Everyone else can turn it on in their preferences. CAS and OpenID Connect aren’t affected.',
+  'cleanup.events_days':
+    'Delete events of the Salt master after this many days, from 7 to 3650. 0 deletes none.',
+  'cleanup.jobs_days':
+    'Delete jobs and their returns after this many days, from 7 to 3650. 0 deletes none. It must be more than alerts.quiet_days. The latest highstate of each minion always stays.',
+  'conformity.refresh_hours':
+    'How old the conformity data may get before Agartha collects it again, in hours, up to 168. 0 leaves it to the button on the Conformity page.',
   'notifications.url': 'Agartha’s own address, for links in notifications.',
   'notifications.email.server': 'The mail server, with its port, such as smtp.example.org:587.',
   'notifications.email.from': 'The address that notifications come from.',
@@ -43,7 +71,7 @@ const HELP: Record<string, string> = {
   'playbooks.pip_index':
     'Your own Python package index, such as https://mirror.example.com/pypi/simple. Installing Ansible on minions and runners then uses it instead of PyPI. Leave it empty to follow the configuration of pip on each machine.',
   'notifications.channels':
-    'Where people can send notifications of scheduled jobs. Addresses of webhooks stay secret: leave one empty to keep it.',
+    'Where people can send notifications of scheduled jobs, and where alerts can go. Addresses of webhooks stay secret: leave one empty to keep it.',
 };
 
 const CHANNEL_TYPES: ChannelInput['type'][] = ['teams', 'slack', 'webhook', 'email'];
@@ -152,6 +180,10 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
   );
   const isChannels = setting.key === 'notifications.channels';
   const isNumber = NUMBERS.includes(setting.key);
+  const { data: settings = [] } = useSettings();
+  const channelNames = settings
+    .find(({ key }) => key === 'notifications.channels')
+    ?.channels?.map(({ name }) => name);
   const busy = change.isPending || reset.isPending;
   const error = change.error ?? reset.error;
 
@@ -159,12 +191,48 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
     let value: unknown = text;
     if (isChannels) value = channels;
     else if (isNumber) value = Number(text);
+    else if (SWITCHES.includes(setting.key)) value = text === 'true';
     change.mutate({ key: setting.key, value }, { onSuccess: onClose });
   };
 
   let field: React.ReactNode;
   if (isChannels) {
     field = <ChannelsEditor channels={channels} known={known} onChange={setChannels} />;
+  } else if (SWITCHES.includes(setting.key)) {
+    field = (
+      <TextField select label="Value" value={text} onChange={(e) => setText(e.target.value)}>
+        <MenuItem value="true">On</MenuItem>
+        <MenuItem value="false">Off</MenuItem>
+      </TextField>
+    );
+  } else if (setting.key === 'alerts.channel') {
+    // A channel that is gone stays in the list, so that the field can show it.
+    const names = [...new Set([...(channelNames ?? []), ...(text ? [text] : [])])];
+    field = (
+      <TextField
+        select
+        label="Channel"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        helperText={names.length === 0 ? 'Add one to notifications.channels first.' : undefined}
+        slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+      >
+        <MenuItem value="">None (no alerts)</MenuItem>
+        {names.map((name) => (
+          <MenuItem key={name} value={name}>
+            {name}
+          </MenuItem>
+        ))}
+      </TextField>
+    );
+  } else if (setting.key === 'auth.require_two_factor') {
+    field = (
+      <TextField select label="Who" value={text} onChange={(e) => setText(e.target.value)}>
+        <MenuItem value="off">Nobody has to</MenuItem>
+        <MenuItem value="superusers">Superusers and staff</MenuItem>
+        <MenuItem value="all">Everyone except service accounts</MenuItem>
+      </TextField>
+    );
   } else if (setting.key === 'notifications.email.security') {
     field = (
       <TextField select label="Security" value={text} onChange={(e) => setText(e.target.value)}>
@@ -202,6 +270,17 @@ const SettingDialog: React.FC<{ setting: Setting; onClose: () => void }> = ({
             <Alert severity="warning">The stored value isn’t used: {setting.ignored}.</Alert>
           )}
           {field}
+          {setting.key === 'auth.require_two_factor' && text === 'all' && (
+            <Alert severity="warning">
+              Scripts and services that sign in with a password can’t any more, unless you marked
+              their accounts as service accounts under Users first.
+            </Alert>
+          )}
+          {setting.key.startsWith('cleanup.') && Number(text) > 0 && (
+            <Alert severity="warning">
+              Everything older is deleted within minutes, for everyone, and can’t be restored.
+            </Alert>
+          )}
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             Takes effect at once. If the configuration file or {setting.env} sets it later, that
             wins.

@@ -164,8 +164,13 @@ func TestInventoriesForAnsible(t *testing.T) {
 	}
 	local, err := localInventory("web1", []string{"chosen"}, ansible)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"all":{"hosts":{"localhost":{"ansible_connection":"local"}},"vars":{"port":80,"ansible_connection":"ssh"},"children":{
+	require.JSONEq(t, `{"all":{"hosts":{"localhost":{"ansible_connection":"local"}},"vars":{"port":80,"ansible_connection":"ssh"},"children":{"agartha_minion":{"hosts":{"localhost":{}},"vars":{"ansible_group_priority":0,"ansible_python_interpreter":`+asJSON(t, saltPython)+`}},
 		"web":{"hosts":{"localhost":{}},"vars":{"role":"web"}},"chosen":{"hosts":{"localhost":{}},"vars":{"a":1}}}}}`, local)
+
+	own := &model.InventoryAnsible{Variables: map[string]any{"ansible_python_interpreter": "/opt/python"}}
+	local, err = localInventory("web1", nil, own)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"all":{"hosts":{"localhost":{"ansible_connection":"local"}},"vars":{"ansible_python_interpreter":"/opt/python"},"children":{}}}`, local)
 
 	master, err := json.Marshal(masterInventory([]string{"db1", "web1"}, []string{"chosen"}, ansible))
 	require.NoError(t, err)

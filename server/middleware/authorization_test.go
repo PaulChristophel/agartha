@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
@@ -370,4 +371,92 @@ func TestSaltMasterCommandsFollowsSaltForAdministrators(t *testing.T) {
 		require.True(t, scope.Full())
 		require.NoError(t, mock.ExpectationsWereMet())
 	}
+}
+
+func TestRestrictPillar(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { require.NoError(t, config.InitConfig()) })
+	user, staff, superuser := model.AuthUser{ID: 7}, model.AuthUser{ID: 7, IsStaff: true}, model.AuthUser{ID: 7, IsSuperuser: true}
+	const limited = `["test.ping",{"web*":["pillar.*"]}]`
+	for name, test := range map[string]struct {
+		user        model.AuthUser
+		permissions string
+		// tokenWithoutPillar stands for an API token without the option to include pillar.
+		tokenWithoutPillar bool
+		// off and on tell whether the pillar of web1 and of db1 shows.
+		off, on [2]bool
+	}{
+		"function without a target":    {user, `["test.ping"]`, false, [2]bool{true, true}, [2]bool{false, false}},
+		"some minions":                 {user, limited, false, [2]bool{true, true}, [2]bool{true, false}},
+		"everything":                   {user, `[".*"]`, false, [2]bool{true, true}, [2]bool{true, true}},
+		"staff":                        {staff, "", false, [2]bool{true, true}, [2]bool{true, true}},
+		"superuser":                    {superuser, "", false, [2]bool{true, true}, [2]bool{true, true}},
+		"token without pillar":         {user, limited, true, [2]bool{true, true}, [2]bool{false, false}},
+		"superuser's token without it": {superuser, "", true, [2]bool{true, true}, [2]bool{false, false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for setting, want := range map[string][2]bool{"false": test.off, "true": test.on} {
+				t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", setting)
+				require.NoError(t, config.InitConfig())
+				database, mock := authorizationTestDatabase(t)
+				if test.permissions != "" {
+					expectPermissionJSON(mock, test.permissions)
+				}
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+				c.Set(authUserContextKey, test.user)
+				c.Set(noPillarKey, test.tokenWithoutPillar)
+				SaltPermissionRequired(database, ReadSaltData)(c)
+				scope := saltaccess.From(c)
+				require.True(t, scope.Full())
+				require.Equal(t, want, [2]bool{scope.SeesPillarOf("web1"), scope.SeesPillarOf("db1")}, setting)
+				require.NoError(t, mock.ExpectationsWereMet())
+			}
+		})
+	}
+	t.Setenv("AGARTHA_SALT_RESTRICT_PILLAR", "false")
+}
+
+func TestRestrictMinions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { require.NoError(t, config.InitConfig()) })
+	user, staff, superuser := model.AuthUser{ID: 7}, model.AuthUser{ID: 7, IsStaff: true}, model.AuthUser{ID: 7, IsSuperuser: true}
+	for name, test := range map[string]struct {
+		user        model.AuthUser
+		permissions string
+		// off and on tell whether the jobs of web1 and of db1 show. API tokens get what their owner does.
+		off, on [2]bool
+	}{
+		"bare harmless function": {user, `["test.ping"]`, [2]bool{true, true}, [2]bool{false, false}},
+		"harmless everywhere":    {user, `[{"*":["test.*"]},{"web*":["state.apply"]}]`, [2]bool{true, true}, [2]bool{true, false}},
+		"everything":             {user, `[".*"]`, [2]bool{true, true}, [2]bool{true, true}},
+		"staff":                  {staff, "", [2]bool{true, true}, [2]bool{true, true}},
+		"superuser":              {superuser, "", [2]bool{true, true}, [2]bool{true, true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for setting, want := range map[string][2]bool{"false": test.off, "true": test.on} {
+				t.Setenv("AGARTHA_SALT_RESTRICT_MINIONS", setting)
+				require.NoError(t, config.InitConfig())
+				for _, capability := range []SaltCapability{ReadSaltData, ExecuteSaltCommand} {
+					database, mock := authorizationTestDatabase(t)
+					if test.permissions != "" {
+						expectPermissionJSON(mock, test.permissions)
+					}
+					c, _ := gin.CreateTestContext(httptest.NewRecorder())
+					c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+					c.Set(authUserContextKey, test.user)
+					SaltPermissionRequired(database, capability)(c)
+					// Running commands is up to Salt.
+					require.False(t, c.IsAborted())
+					scope := saltaccess.From(c)
+					require.Equal(t, want, [2]bool{scope.SeesJobsOf("web1"), scope.SeesJobsOf("db1")}, setting)
+					require.Equal(t, want[1], scope.Full(), setting)
+					require.NoError(t, mock.ExpectationsWereMet())
+				}
+			}
+		})
+	}
+	t.Setenv("AGARTHA_SALT_RESTRICT_MINIONS", "false")
 }

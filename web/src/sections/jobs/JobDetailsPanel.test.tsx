@@ -140,3 +140,74 @@ it('finds a running playbook by its job, shows what it did and stops it', async 
   show();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load job details');
 });
+
+it('lists the minions that never answered', async () => {
+  const user = userEvent.setup();
+  api.get.mockResolvedValue({
+    data: {
+      jid: 'job-1',
+      load: { fun: 'test.ping', tgt: '*' },
+      returns: [
+        { id: 'alpha', fun: 'test.ping', success: true, alter_time: null },
+        { id: 'gamma', fun: 'test.ping', success: false, alter_time: null },
+      ],
+      targets: ['alpha', 'beta', 'gamma'],
+      targeted_count: 3,
+      pending_count: 1,
+      returned_count: 2,
+      successful_count: 1,
+      failed_count: 1,
+      started_at: null,
+      last_return_at: null,
+    },
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <JobDetailsPanel jid="job-1" />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('row', { name: /^beta No return/ })).toBeVisible();
+  expect(screen.getAllByRole('row').map((row) => row.textContent?.slice(0, 5))).toEqual([
+    'Minio',
+    'alpha',
+    'betaN',
+    'gamma',
+  ]);
+  await user.click(screen.getByRole('combobox', { name: 'Status' }));
+  await user.click(screen.getByRole('option', { name: 'No return' }));
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
+});
+
+it('explains returns with pillar that Salt hides', async () => {
+  const row = { id: 'web1', jid: '7', fun: 'pillar.items', success: true, alter_time: null };
+  api.get.mockResolvedValue({
+    data: {
+      jid: '7',
+      load: { fun: 'pillar.items' },
+      returns: [
+        { ...row, pillar_hidden: true },
+        { ...row, id: 'web2' },
+      ],
+      targeted_count: 2,
+      pending_count: 0,
+      returned_count: 2,
+      successful_count: 2,
+      failed_count: 0,
+      started_at: null,
+      last_return_at: null,
+    },
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <JobDetailsPanel jid="7" />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText(/contains pillar that Salt doesn’t let you read/)).toBeVisible();
+  // Only the other minion offers its output.
+  expect(screen.getAllByText('Full return')).toHaveLength(1);
+});

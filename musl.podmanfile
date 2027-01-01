@@ -6,7 +6,7 @@ ARG NODE_VERSION=26.15.1
 ARG GOLANGCI_LINT_VERSION=2.16.0
 
 FROM docker.io/library/node:${NODE_VERSION}-alpine3.25 AS node
-ARG PNPM_VERSION=12.30.1
+ARG PNPM_VERSION=12.31.0
 RUN npm install --global pnpm@${PNPM_VERSION}
 
 FROM docker.io/golangci/golangci-lint:v${GOLANGCI_LINT_VERSION}-alpine AS golangci-lint

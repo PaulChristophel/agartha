@@ -43,6 +43,21 @@ const LABELS: Partial<Record<RunStep['state'], string>> = {
   skipped: 'Didn’t run',
 };
 
+/** Tells a user who can’t approve a step who can. */
+function whoApproves({ approval_by_other }: RunStep, rollout: Run): string {
+  if (!approval_by_other) {
+    return `${rollout.started_by} can approve it, and so can teams that may edit the saved job.`;
+  }
+  const others = 'Someone else who may edit the saved job, or another superuser, can approve it.';
+  if (!rollout.manageable) {
+    return `${rollout.started_by} started the rollout, and this step needs someone else’s approval. ${others}`;
+  }
+  // Only who started it can manage the rollout but not approve the step.
+  return `You can’t approve this step, because ${
+    rollout.schedule_id ? 'your schedule' : 'you'
+  } started the rollout and the step needs someone else’s approval. ${others} You can still stop the rollout.`;
+}
+
 const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
   step,
   index,
@@ -81,7 +96,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
       </Box>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {run
-          ? `Started ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
+          ? `${run.state === 'queued' ? 'Queued since' : 'Started'} ${formatTime(run.created_at)}${run.finished_at ? `, ended ${formatTime(run.finished_at)}` : ''}`
           : asks
             ? `Waiting since ${formatTime(step.asked_at ?? undefined)}, fails without an approval at ${formatTime(
                 new Date(
@@ -94,7 +109,9 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
               : [
                   explained &&
                     `${step.state === 'skipped' ? 'Only' : 'Starts'} ${step.wait > 0 ? `${formatMinutes(step.wait)} ` : ''}${condition}`,
-                  step.approval && !approval && 'needs an approval',
+                  step.approval &&
+                    !approval &&
+                    `needs an approval${step.approval_by_other ? ' from someone other than whoever started the rollout' : ''}`,
                 ]
                   .filter(Boolean)
                   .join(', ')}
@@ -115,12 +132,12 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
             .join(', ')}
         </Typography>
       )}
-      {asks && !rollout.manageable && (
+      {asks && !step.approvable && (
         <Typography variant="body2" sx={{ mt: 1 }}>
-          {rollout.started_by} can approve it, and so can teams that may edit the saved job.
+          {whoApproves(step, rollout)}
         </Typography>
       )}
-      {asks && rollout.manageable && (
+      {asks && step.approvable && (
         <Button
           variant="contained"
           sx={{ mt: 1 }}
@@ -136,7 +153,10 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
         </Alert>
       )}
       {run && (run.message || run.problems.length > 0) && (
-        <Alert severity="error" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+        <Alert
+          severity={run.state === 'queued' ? 'info' : 'error'}
+          sx={{ mt: 1, overflowWrap: 'anywhere' }}
+        >
           {run.message}
           {run.problems.map(({ minion, message }) => (
             <div key={`${minion} ${message}`}>
@@ -199,7 +219,9 @@ const RolloutView: React.FC = () => {
         </Stack>
       </Box>
       {rollout.message && (
-        <Alert severity={rollout.state === 'succeeded' ? 'info' : 'error'}>{rollout.message}</Alert>
+        <Alert severity={['succeeded', 'queued'].includes(rollout.state) ? 'info' : 'error'}>
+          {rollout.message}
+        </Alert>
       )}
       {steps.length === 0 && <Alert severity="info">This run isn’t a rollout.</Alert>}
       <RolloutGraph steps={steps} />

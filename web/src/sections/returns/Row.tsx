@@ -16,9 +16,12 @@ import useSaltReturn from 'src/hooks/saltReturn/useSaltReturn.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
+import { functionLabel } from 'src/utils/saltFunctions.ts';
 import { formatMinion, isStateFunction } from 'src/utils/saltOutput.ts';
 
 import SaltOutput from 'src/components/SaltOutput.tsx';
+import FunctionCell from 'src/components/FunctionCell.tsx';
+import PillarHidden from 'src/components/PillarHidden.tsx';
 
 interface RowProps {
   row: {
@@ -26,6 +29,7 @@ interface RowProps {
     id?: string;
     jid?: string;
     fun?: string;
+    arguments?: string;
     success?: boolean;
     load_return?: boolean;
     load_full_ret?: boolean;
@@ -34,7 +38,7 @@ interface RowProps {
 
 const Row: React.FC<RowProps> = ({ row }) => {
   const [open, setOpen] = useState(false);
-  const { returnData, isLoading, error } = useSaltReturn(
+  const { returnData, pillarHidden, isLoading, error } = useSaltReturn(
     open ? row.jid || '' : '',
     open ? row.id || '' : '',
     true,
@@ -54,7 +58,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
         <TableCell component="th" scope="row">
           <Link to={`/minion/${row.id}/`}>{row.id}</Link>
         </TableCell>
-        <TableCell>{row.fun}</TableCell>
+        <FunctionCell fun={functionLabel(row.fun ?? '')} args={row.arguments} />
         <TableCell>
           <Chip
             variant="outlined"
@@ -70,8 +74,14 @@ const Row: React.FC<RowProps> = ({ row }) => {
             <Box sx={{ margin: 1 }}>
               {isLoading && <CircularProgress color="success" />}
               {error && <Alert severity="error">{errorMessage(error)}</Alert>}
-              {!isLoading && !error && (
+              {pillarHidden && (
+                <PillarHidden>
+                  This return contains pillar that Salt doesn’t let you read.
+                </PillarHidden>
+              )}
+              {!isLoading && !error && !pillarHidden && (
                 <SaltOutput
+                  name={`${row.id}-${row.jid}`}
                   maxHeight={350}
                   output={formatMinion(row.id || '', returnData, isStateFunction(row.fun))}
                   data={returnData}

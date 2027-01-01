@@ -4,6 +4,8 @@ import Box from '@mui/material/Box';
 import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
 
+import { FunctionFilter, ArgumentsFilter } from 'src/components/RanFields.tsx';
+
 import type { DataFilterState } from './dataFilter.ts';
 import DataFilterBuilder from './DataFilterBuilder.tsx';
 
@@ -12,6 +14,10 @@ interface EventsSearchProps {
   setMasterID: (value: string) => void;
   tag: string;
   setTag: (value: string) => void;
+  fun: string;
+  setFun: (value: string) => void;
+  args: string;
+  setArgs: (value: string) => void;
   since: string;
   setSince: (value: string) => void;
   until: string;
@@ -35,6 +41,10 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
   setMasterID,
   tag,
   setTag,
+  fun,
+  setFun,
+  args,
+  setArgs,
   since,
   setSince,
   until,
@@ -64,6 +74,8 @@ const EventsSearch: React.FC<EventsSearchProps> = ({
         sx={{ flex: '1 1 260px' }}
       />
     </Tooltip>
+    <FunctionFilter value={fun} onChange={setFun} />
+    <ArgumentsFilter value={args} onChange={setArgs} />
     <Tooltip
       {...hoverHelpProps}
       title="Filter by the whole ID of the master that received the event."

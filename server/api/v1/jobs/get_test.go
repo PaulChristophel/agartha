@@ -44,9 +44,9 @@ func TestJobDetail(t *testing.T) {
 				status = 404
 			default:
 				query.WillReturnRows(sqlmock.NewRows([]string{"jid", "load", "alter_time"}).AddRow("20260904120000000000", load, start))
-				columns := `\*`
+				columns := `"fun","jid","id",.+ AS success,"alter_time","return","full_ret"`
 				if scenario == "without output" {
-					columns = `"fun","jid","id","success","alter_time"`
+					columns = `"fun","jid","id",.+ AS success,"alter_time"`
 				}
 				returnsQuery := mock.ExpectQuery(`SELECT ` + columns + ` FROM "custom_returns" WHERE jid = \$1 ORDER BY id ASC`).WithArgs("20260904120000000000")
 				rows := sqlmock.NewRows([]string{"jid", "id", "fun", "return", "full_ret", "success", "alter_time"})
@@ -172,4 +172,28 @@ func TestTargetsFromEvent(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func TestJobDetailHidesPillar(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { mock.ExpectClose(); require.NoError(t, sqlDB.Close()) })
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
+	require.NoError(t, err)
+	mock.ExpectQuery(`FROM "jids"`).WillReturnRows(sqlmock.NewRows([]string{"jid", "load"}).
+		AddRow("7", `{"Minions":["web1"],"fun":"pillar.items","id":"web1","return":{"a":"secret"}}`))
+	mock.ExpectQuery(`FROM \(SELECT .+ FROM "salt_returns"\) AS stored\) AS salt_returns`).
+		WillReturnRows(sqlmock.NewRows([]string{"fun", "jid", "id", "success"}).AddRow("pillar.items", "7", "web1", "true"))
+	permissions := []any{"test.ping"}
+	router := gin.New()
+	router.Use(func(c *gin.Context) { saltaccess.Set(c, saltaccess.Parse(permissions).RestrictPillar(permissions)) })
+	AddRoutes(router.Group(""), database, config.SaltDBTables{JIDs: "jids", SaltReturns: "salt_returns", SaltEvents: "salt_events"})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest("GET", "/jobs/7", nil))
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.NotContains(t, response.Body.String(), "secret")
+	require.Contains(t, response.Body.String(), `"pillar_hidden":true`)
+	require.Contains(t, response.Body.String(), `"successful_count":1`)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -16,7 +17,9 @@ import { usePreferences } from 'src/api/preferences.ts';
 import NameList from 'src/components/NameList.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
-import KeysTable, { Order, KeyRow, KeyState } from './KeysTable.tsx';
+import FingerprintsDialog from './FingerprintsDialog.tsx';
+import { KEY_STATES, type KeyState } from './keyStates.ts';
+import KeysTable, { type Order, type KeyRow } from './KeysTable.tsx';
 
 interface SaltKeyMatch {
   minions?: string[];
@@ -97,10 +100,14 @@ export default function KeysView() {
   const [page, setPage] = React.useState(0);
   const [rowsPerPage, setRowsPerPage] = React.useState(usePreferences().rows_per_page || 50);
   const [filterText, setFilterText] = React.useState('');
+  // In the address, so that the dashboard can link to the keys in one state.
+  const [params, setParams] = useSearchParams();
+  const state = KEY_STATES.find((name) => name === params.get('state')) ?? '';
   // Holds the rows themselves, so that exactly the keys that were confirmed are changed.
   const [confirming, setConfirming] = React.useState<{ action: KeyAction; rows: KeyRow[] } | null>(
     null
   );
+  const [inspecting, setInspecting] = React.useState<KeyRow[] | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const { minions, minionsDenied, minionsPre, minionsRejected, isLoading, error } = useKeys();
@@ -115,8 +122,10 @@ export default function KeysView() {
       ...minionsDenied.map((name) => createRow(name, 'denied')),
       ...minionsPre.map((name) => createRow(name, 'pending')),
       ...minionsRejected.map((name) => createRow(name, 'rejected')),
-    ].filter((row) => row.name.toLowerCase().includes(normalizedFilter));
-  }, [filterText, minions, minionsDenied, minionsPre, minionsRejected]);
+    ].filter(
+      (row) => (!state || row.state === state) && row.name.toLowerCase().includes(normalizedFilter)
+    );
+  }, [filterText, state, minions, minionsDenied, minionsPre, minionsRejected]);
 
   // Keys that are gone, or changed state, since they were selected no longer count.
   const selectedRows = React.useMemo(() => {
@@ -194,7 +203,11 @@ export default function KeysView() {
         totalRows={rows.length}
         isLoading={isLoading}
         emptyMessage={
-          error ? 'The keys couldn’t be loaded.' : filterText ? 'No keys match.' : 'No keys yet.'
+          error
+            ? 'The keys couldn’t be loaded.'
+            : filterText || state
+              ? 'No keys match.'
+              : 'No keys yet.'
         }
         busy={busy}
         selected={selectedRows.map((row) => row.id)}
@@ -208,6 +221,19 @@ export default function KeysView() {
           setFilterText(event.target.value);
           setPage(0);
         }}
+        state={state}
+        onStateChange={(next) => {
+          setParams(
+            (current) => {
+              if (next) current.set('state', next);
+              else current.delete('state');
+              return current;
+            },
+            { replace: true }
+          );
+          setPage(0);
+        }}
+        onShowFingerprints={() => setInspecting(selectedRows)}
         onAcceptKeys={handleAccept}
         onDeleteKeys={() => setConfirming({ action: 'delete', rows: selectedRows })}
         onRejectKeys={() => setConfirming({ action: 'reject', rows: selectedRows })}
@@ -231,6 +257,7 @@ export default function KeysView() {
           setPage(0);
         }}
       />
+      {inspecting && <FingerprintsDialog rows={inspecting} onClose={() => setInspecting(null)} />}
       {confirming && (
         <ConfirmDialog
           title={`${actionLabels[confirming.action]} ${countKeys(confirming.rows.length)}?`}

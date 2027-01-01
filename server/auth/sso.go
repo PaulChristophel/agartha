@@ -39,6 +39,7 @@ const (
 	ssoUnavailable = "unavailable"
 	ssoInactive    = "inactive"
 	ssoLocal       = "local_account"
+	ssoTokensOnly  = "tokens_only"
 	ssoFailed      = "failed"
 )
 

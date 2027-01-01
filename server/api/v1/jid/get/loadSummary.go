@@ -1,17 +1,22 @@
 package jid
 
 import (
+	"context"
+
 	"github.com/PaulChristophel/agartha/server/db"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
+	"github.com/PaulChristophel/agartha/server/saltargs"
+	"github.com/PaulChristophel/agartha/server/saltfilter"
 )
 
 // listedTargets is how many targets a summary names.
 const listedTargets = 3
 
-// summaryColumns leaves out the arguments, which can be large. Jobs that ran on the master keep
-// what they ran under "return".
+// summaryColumns reads only what a summary needs. Jobs that ran on the master keep what they ran
+// under "return".
 const summaryColumns = `jid, jsonb_build_object(
 	'fun', COALESCE(load->'fun', load#>'{return,fun}'),
+	'arg', ` + saltfilter.JobArguments + `,
 	'user', COALESCE(load->'user', load#>'{return,user}'),
 	'tgt', load->'tgt',
 	'tgt_type', load->'tgt_type'
@@ -19,7 +24,7 @@ const summaryColumns = `jid, jsonb_build_object(
 
 // addLoads fills in the loads of jobs that were already selected. A separate query reads only these
 // loads, whereas the main query could read those of all jobs that it sorts.
-func addLoads(jobs []model.JID) error {
+func addLoads(ctx context.Context, jobs []model.JID) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -32,7 +37,7 @@ func addLoads(jobs []model.JID) error {
 		columns = summaryColumns
 	}
 	var loads []model.JID
-	if err := db.DB.Table(table).Select(columns).Where("jid IN ?", ids).Find(&loads).Error; err != nil {
+	if err := db.DB.WithContext(ctx).Table(table).Select(columns).Where("jid IN ?", ids).Find(&loads).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]model.JID, len(loads))
@@ -46,6 +51,7 @@ func addLoads(jobs []model.JID) error {
 }
 
 // summarizeLoad keeps only the function, user and target of a load, and shortens lists of targets.
+// The arguments become a line of text without secrets.
 func summarizeLoad(load any) any {
 	object, ok := load.(map[string]any)
 	if !ok {
@@ -59,6 +65,15 @@ func summarizeLoad(load any) any {
 		} else if nested[key] != nil {
 			summary[key] = nested[key]
 		}
+	}
+	var arguments any
+	for _, given := range []any{object["arg"], object["fun_args"], nested["fun_args"]} {
+		if arguments == nil {
+			arguments = given
+		}
+	}
+	if text := saltargs.Text(saltargs.Functions(summary["fun"]), arguments); text != "" {
+		summary["arguments"] = text
 	}
 	for _, key := range []string{"tgt", "tgt_type"} {
 		if object[key] != nil {

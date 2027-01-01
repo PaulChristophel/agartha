@@ -4,6 +4,7 @@ package saltapi
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/config"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 )
 
@@ -33,11 +35,22 @@ type Client struct {
 	http    *http.Client
 }
 
-// New creates a client for the salt-api at the address.
-func New(address string) *Client {
-	return NewWithTransport(address, &http.Transport{
+// NewTransport creates the transport for all connections to salt-api, which follows salt.insecure.
+// Nothing else may use it, because without verification anyone in between can read and change what
+// is sent.
+func NewTransport(salt config.SaltOptions) *http.Transport {
+	transport := &http.Transport{
 		DialContext: (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-	})
+	}
+	if salt.Insecure {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- the operator chose salt.insecure
+	}
+	return transport
+}
+
+// New creates a client for the salt-api in the configuration.
+func New(salt config.SaltOptions) *Client {
+	return NewWithTransport(salt.URL, NewTransport(salt))
 }
 
 // NewWithTransport creates a client that sends its requests through the transport.
@@ -150,6 +163,21 @@ func (c *Client) post(ctx context.Context, path, token string, body, result any)
 	return nil
 }
 
+// combined splits the functions of a command that runs several at once, which only minions can do.
+// Then the arguments are a list for each function.
+func combined(command model.JobCommand) []string {
+	if command.Client != "local" || !strings.Contains(command.Fun, ",") {
+		return nil
+	}
+	functions := []string{}
+	for name := range strings.SplitSeq(command.Fun, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			functions = append(functions, name)
+		}
+	}
+	return functions
+}
+
 // Payload writes a command the way salt-api reads it. The Run page does the same in command.ts.
 func Payload(command model.JobCommand) map[string]any {
 	targeted := command.Client == "local" || command.Client == "ssh"
@@ -185,6 +213,19 @@ func Payload(command model.JobCommand) map[string]any {
 		} else if batch != "" {
 			payload["timeout"] = batchTimeout
 		}
+	}
+	if functions := combined(command); len(functions) > 0 {
+		payload["fun"] = functions
+		// Minions don't answer unless each function has a list, even without arguments.
+		payload["arg"] = command.Args
+		if len(command.Args) == 0 {
+			lists := make([]any, len(functions))
+			for i := range lists {
+				lists[i] = []any{}
+			}
+			payload["arg"] = lists
+		}
+		return payload
 	}
 	args, kwargs := command.Args, command.Kwargs
 	if args == nil {

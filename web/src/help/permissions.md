@@ -6,13 +6,28 @@
 
 You see the minions that Salt lets you run something on, along with their jobs and results. If a minion isn't listed under [Minions](/minions), then:
 
-- Salt doesn't let you manage it, or
+- Salt doesn't let you manage it, or only lets you try it with functions such as `test.ping`, which may not be enough to see it, or
 - it has never connected to Salt, or
 - your permissions changed after you signed in. Sign out and in again, because Agartha reads them at sign-in.
 
 [Events](/events) are only for people who can see all minions and jobs.
 
+## Why is pillar hidden?
+
+Pillar often holds secrets, so Agartha can be set up to show it only where Salt lets you read it yourself. You then need Salt's permission for a function such as `pillar.items` or `pillar.get` on that minion. `test.ping` isn't enough.
+
+Without it:
+
+- the **Pillar** tab of the minion and comparisons say that the pillar is hidden,
+- [Minions](/minions) shows **Hidden** in pillar columns, and filters treat the pillar as missing,
+- the results of `pillar.items` and similar commands are hidden, though you still see whether they succeeded,
+- [Events](/events) and the tabs with other cached data of a minion are only there if you can read the pillar of all minions.
+
+If you need it, [ask for access](#ask-for-access), then sign out and in again.
+
 ## Why can't I run this?
+
+[Preferences](/preferences) lists what Salt lets you run, under **What I can run**.
 
 Salt allows single functions on single minions. You may be able to use `test.ping` everywhere, but `state.apply` only on your own web servers.
 
@@ -24,6 +39,7 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 | Use a project with a `requirements.yml` | Also `cmd.run_all` |
 | Run a playbook from a runner | `test.ping` and `cmd.run_all` on the runner |
 | Use credentials in a playbook | Also `state.single`, `saltutil.refresh_pillar` and `file.remove` |
+| Delete minions | `key.delete` as a wheel function and the runner `cache.flush` |
 | Run a playbook from the Salt master | The right to run any command, on the master and on all minions |
 
 ## Who can see what I save?
@@ -31,7 +47,7 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 - Only you see what you save, until you share it with everyone or with a [team](/teams). Superusers can also see the names of all credentials, but not what is in them.
 - A team can use it, or use and edit it. Only you can delete it, or a superuser once it is shared.
 - Credentials can be shared for use, but nobody can read them afterwards, not even you.
-- Sharing never gives anyone access to machines. Whoever runs your job needs Salt's permission for it.
+- Sharing never gives anyone access to machines. Whoever runs your job needs Salt's permission for it. Teams can have such permissions too: superusers choose them on the [Teams](/teams) page, and the admins of a team decide who is in it.
 
 ## Why did my schedule stop?
 

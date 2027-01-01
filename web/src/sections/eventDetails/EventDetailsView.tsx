@@ -35,7 +35,7 @@ export default function EventDetailsView() {
         ['Received', formatTime(alterTime)],
       ]}
     >
-      <SaltOutput output={formatPayload(eventData)} data={eventData} />
+      <SaltOutput name={`event-${id}`} output={formatPayload(eventData)} data={eventData} />
     </DetailsPage>
   );
 }

@@ -1,11 +1,13 @@
 import React from 'react';
 import type { TooltipProps } from 'recharts';
+import { Link as RouterLink } from 'react-router-dom';
 import { Pie, Cell, Legend, Tooltip, PieChart, ResponsiveContainer } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
 
 import { Theme, SxProps } from '@mui/material/styles';
 import {
   Card,
+  Link,
   Table,
   Paper,
   TableRow,
@@ -30,6 +32,7 @@ const COLORS = ['#0088FE', '#FF8042', '#D32F2F', '#9E9E9E'];
 const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => {
   const { data: summary, isPending, error } = useConformitySummary();
   const data = STATUS_NAMES.map((status) => ({
+    status,
     name: STATUSES[status].label,
     value: summary?.[status] ?? 0,
   }));
@@ -71,9 +74,13 @@ const ConformityWidget: React.FC<ConformityWidgetProps> = ({ sx, ...other }) => 
                 </TableCell>
               </TableRow>
             ) : (
-              data.map(({ name, value }) => (
+              data.map(({ status, name, value }) => (
                 <TableRow key={name}>
-                  <TableCell align="left">{name}</TableCell>
+                  <TableCell align="left">
+                    <Link component={RouterLink} to={`/conformity?status=${status}`}>
+                      {name}
+                    </Link>
+                  </TableCell>
                   <TableCell align="right">
                     {isPending ? <CircularProgress size={20} /> : value}
                   </TableCell>

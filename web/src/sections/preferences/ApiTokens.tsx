@@ -7,6 +7,7 @@ import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Switch from '@mui/material/Switch';
+import Checkbox from '@mui/material/Checkbox';
 import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -15,11 +16,21 @@ import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
+import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { TOKENS_URL, useApiTokens, type ApiToken } from 'src/hooks/tokens/useApiTokens.ts';
+import { useAdminUsers } from 'src/hooks/admin/useAdmin.ts';
+import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
+import {
+  TOKENS_URL,
+  useApiTokens,
+  type ApiToken,
+  TOKEN_ACTIONS,
+  useServiceJobs,
+  type TokenAction,
+} from 'src/hooks/tokens/useApiTokens.ts';
 
 import formatTime from 'src/utils/formatTime.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
@@ -59,8 +70,52 @@ function lifetimes({ max_days: max, default_days: suggested }: Limits): [number,
   return offered;
 }
 
+type Use = 'run' | 'jobs' | 'read' | 'actions';
+
+const ACTIONS = Object.keys(TOKEN_ACTIONS) as TokenAction[];
+
+const USES: [Use, string][] = [
+  ['run', 'Run and follow jobs'],
+  ['jobs', 'Run and follow chosen jobs'],
+  ['read', 'Only read'],
+  ['actions', 'Only do chosen actions'],
+];
+
+/** What a new token lets anyone do who has it. */
+const powerOf = ({ access, pillar, saved_job_ids: jobs, owner }: ApiToken) => {
+  if (access === 'actions') return `do the chosen actions as ${owner}`;
+  if (access === 'run' && jobs.length > 0)
+    return `run the chosen saved jobs with the Salt permissions of ${owner}`;
+  return access === 'read'
+    ? `read what you can, such as grains, ${pillar ? 'pillar and ' : ''}returns and jobs`
+    : 'run your saved jobs with your Salt permissions';
+};
+
+/** An example of each action. */
+const EXAMPLES: Record<TokenAction, [string, string]> = {
+  'key.list': ['GET', 'salt_keys/minion_keys'],
+  'key.accept': ['POST', 'salt_keys/minion_keys/accept'],
+  'key.reject': ['POST', 'salt_keys/minion_keys/reject'],
+  'key.delete': ['POST', 'salt_keys/minion_keys/delete'],
+  'cache.read': ['GET', 'salt_cache/grains/web1'],
+  'cache.delete': ['DELETE', 'salt_cache/grains/web1'],
+};
+
+const exampleOf = (action: TokenAction, origin: string) => {
+  const [method, path] = EXAMPLES[action];
+  const start = `curl -X ${method} ${origin}/api/v1/${path} -H "Authorization: Bearer $AGARTHA_TOKEN"`;
+  return method === 'POST'
+    ? `${start} \\
+  -H "Content-Type: application/json" -d '{"match": {"minions": ["web1"]}}'`
+    : start;
+};
+
 /** Shows a new token once, with how to use it. */
-const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onClose }) => {
+const NewToken: React.FC<{ token: ApiToken & { token: string }; onClose: () => void }> = ({
+  token: created,
+  onClose,
+}) => {
+  const { token, access, actions, saved_job_ids: jobs } = created;
   const [copied, setCopied] = useState(false);
   const { origin } = window.location;
   return (
@@ -69,8 +124,8 @@ const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onC
       <DialogContent>
         <Stack spacing={2}>
           <Alert severity="warning">
-            Copy it now: it can’t be shown again. Anyone with it can run your saved jobs with your
-            Salt permissions, so keep it like a password.
+            Copy it now: it can’t be shown again. Anyone with it can {powerOf(created)}, so keep it
+            like a password.
           </Alert>
           <TextField
             label="Token"
@@ -84,15 +139,24 @@ const NewToken: React.FC<{ token: string; onClose: () => void }> = ({ token, onC
           >
             {copied ? 'Copied' : 'Copy'}
           </Button>
-          <Typography variant="body2">For example, to run saved job 12 and follow it:</Typography>
+          <Typography variant="body2">
+            {access === 'actions' && 'For example:'}
+            {access === 'read' && 'For example, to list minions:'}
+            {access === 'run' && `For example, to run saved job ${jobs[0] ?? 12} and follow it:`}
+          </Typography>
           <Typography
             component="pre"
             sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', m: 0 }}
           >
-            {`curl -X POST ${origin}/api/v1/runs \\
+            {access === 'actions' &&
+              actions.map((action) => exampleOf(action, origin)).join('\n\n')}
+            {access === 'read' &&
+              `curl ${origin}/api/v1/salt_minion -H "Authorization: Bearer $AGARTHA_TOKEN"`}
+            {access === 'run' &&
+              `curl -X POST ${origin}/api/v1/runs \\
   -H "Authorization: Bearer $AGARTHA_TOKEN" \\
   -H "Content-Type: application/json" \\
-  -d '{"saved_job_id": 12, "answers": {}}'
+  -d '{"saved_job_id": ${jobs[0] ?? 12}, "answers": {}}'
 
 curl ${origin}/api/v1/runs/<id> -H "Authorization: Bearer $AGARTHA_TOKEN"`}
           </Typography>
@@ -126,7 +190,29 @@ const ApiTokens: React.FC = () => {
   const customValue = Number(customDays);
   const customValid =
     Number.isInteger(customValue) && customValue >= 1 && customValue <= (limits.max_days || 3650);
-  const [created, setCreated] = useState<string | null>(null);
+  const [use, setUse] = useState<Use>('run');
+  const [jobs, setJobs] = useState<number[]>([]);
+  const [pillar, setPillar] = useState(false);
+  const [actions, setActions] = useState<TokenAction[]>([]);
+  // 0 is the user's own account.
+  const [owner, setOwner] = useState(0);
+  const forOthers = superuser && (use === 'actions' || use === 'jobs');
+  const { data: users = [] } = useAdminUsers(forOthers);
+  const services = users.filter((user) => user.two_factor_exempt && user.is_active);
+  const { data: savedJobs = [] } = useSavedJobs();
+  const serviceJobs = useServiceJobs(forOthers && use === 'jobs' ? owner : 0);
+  const offeredJobs = owner === 0 ? savedJobs : (serviceJobs.data ?? []);
+  const jobName = (id: number) =>
+    [...offeredJobs, ...savedJobs].find((job) => job.id === id)?.name ?? `Job ${id}`;
+  const describeUse = (token: ApiToken) => {
+    if (token.access === 'actions')
+      return token.actions.map((action) => TOKEN_ACTIONS[action].label).join('; ');
+    if (token.access === 'read') return token.pillar ? 'Only read, with pillar' : 'Only read';
+    return token.saved_job_ids.length > 0
+      ? `Run ${token.saved_job_ids.map(jobName).join(', ')}`
+      : 'Run and follow jobs';
+  };
+  const [created, setCreated] = useState<(ApiToken & { token: string }) | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const all = superuser && everyone;
   const { data: tokens = [], error } = useApiTokens(all);
@@ -137,11 +223,19 @@ const ApiTokens: React.FC = () => {
         await apiClient.post<ApiToken & { token: string }>(URL, {
           name: name.trim(),
           days: custom ? customValue : days,
+          access: use === 'jobs' ? 'run' : use,
+          saved_job_ids: use === 'jobs' ? jobs : [],
+          pillar: use === 'read' && pillar,
+          ...(use === 'actions' && { actions }),
+          ...(forOthers && { user_id: owner }),
         })
       ).data,
     onSuccess: (token) => {
-      setCreated(token.token);
+      setCreated(token);
       setName('');
+      setJobs([]);
+      setPillar(false);
+      setActions([]);
       void refresh();
     },
   });
@@ -157,9 +251,10 @@ const ApiTokens: React.FC = () => {
     <Stack spacing={2}>
       <Typography variant="h6">API tokens</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Scripts, such as deployment pipelines, can use a token to list saved jobs and schedules, run
-        them and follow the results, with your Salt permissions at that time. Tokens can do nothing
-        else.
+        Scripts, such as deployment pipelines, can use a token to run saved jobs and schedules and
+        follow the results, or only to read minions, returns, conformity and jobs. Returns can hold
+        secrets too. For services, a token can also be limited to actions such as deleting minion
+        keys. Tokens have the Salt permissions of their owner at that time, and can do nothing else.
       </Typography>
       <Stack
         direction="row"
@@ -207,10 +302,110 @@ const ApiTokens: React.FC = () => {
             sx={{ width: 110 }}
           />
         )}
+        <TextField
+          select
+          size="small"
+          label="Can"
+          value={use}
+          onChange={(event) => setUse(event.target.value as Use)}
+        >
+          {USES.map(([value, label]) => (
+            <MenuItem key={value} value={value}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+        {forOthers && services.length > 0 && (
+          <TextField
+            select
+            size="small"
+            label="For"
+            value={owner}
+            onChange={(event) => {
+              setOwner(Number(event.target.value));
+              // Another account can use other jobs.
+              setJobs([]);
+            }}
+          >
+            <MenuItem value={0}>Myself</MenuItem>
+            {services.map((user) => (
+              <MenuItem key={user.id} value={user.id}>
+                {user.username}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        {use === 'jobs' && (
+          <Autocomplete
+            multiple
+            size="small"
+            sx={{ minWidth: 260 }}
+            value={jobs}
+            options={offeredJobs.map((job) => job.id)}
+            getOptionLabel={jobName}
+            onChange={(_, value) => setJobs(value)}
+            renderOption={({ key: _, ...props }, id) => (
+              <li {...props} key={id}>
+                {jobName(id)}
+              </li>
+            )}
+            noOptionsText={owner === 0 ? 'No saved jobs' : 'This account can’t use any saved jobs'}
+            renderInput={(input) => (
+              <TextField
+                {...input}
+                label="Saved jobs"
+                error={serviceJobs.isError}
+                helperText={serviceJobs.isError ? errorMessage(serviceJobs.error) : undefined}
+              />
+            )}
+          />
+        )}
+        {use === 'read' && (
+          <FormControlLabel
+            control={
+              <Checkbox checked={pillar} onChange={(event) => setPillar(event.target.checked)} />
+            }
+            label="Include pillar, which often holds secrets"
+          />
+        )}
+        {use === 'actions' && (
+          <Stack sx={{ width: 1 }}>
+            {ACTIONS.map((action) => (
+              <FormControlLabel
+                key={action}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={actions.includes(action)}
+                    onChange={(event) =>
+                      setActions(
+                        ACTIONS.filter((other) =>
+                          other === action ? event.target.checked : actions.includes(other)
+                        )
+                      )
+                    }
+                  />
+                }
+                label={`${TOKEN_ACTIONS[action].label} (needs ${TOKEN_ACTIONS[action].permission})`}
+              />
+            ))}
+            {actions.includes('cache.read') && (
+              <Alert severity="warning">
+                Salt’s cache holds the pillar of all minions, which often has secrets.
+              </Alert>
+            )}
+          </Stack>
+        )}
         <Button
           type="submit"
           variant="outlined"
-          disabled={!name.trim() || (custom && !customValid) || create.isPending}
+          disabled={
+            !name.trim() ||
+            (custom && !customValid) ||
+            (use === 'jobs' && jobs.length === 0) ||
+            (use === 'actions' && actions.length === 0) ||
+            create.isPending
+          }
         >
           Create token
         </Button>
@@ -233,6 +428,7 @@ const ApiTokens: React.FC = () => {
               <TableCell>Name</TableCell>
               <TableCell>Starts with</TableCell>
               {all && <TableCell>Owner</TableCell>}
+              <TableCell>Can</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>Last used</TableCell>
               <TableCell>Expires</TableCell>
               <TableCell />
@@ -246,6 +442,7 @@ const ApiTokens: React.FC = () => {
                   {token.prefix}…
                 </TableCell>
                 {all && <TableCell>{token.owner}</TableCell>}
+                <TableCell>{describeUse(token)}</TableCell>
                 <TableCell>
                   {token.last_used_at ? formatTime(token.last_used_at) : 'Never'}
                 </TableCell>

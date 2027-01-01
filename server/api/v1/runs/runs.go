@@ -2,6 +2,9 @@
 package runs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -29,14 +32,22 @@ import (
 const (
 	maxBodySize = 1 << 20
 	maxListed   = 50
+	// maxWait is how many seconds a request may wait for the end of a run. Proxies often give up
+	// after 60.
+	maxWait = 60
 )
+
+// lookAgain is how often a request that waits looks whether the run ended.
+var lookAgain = time.Second
 
 // Run is a job that Agartha started.
 type Run struct {
 	ID         uint   `json:"id"`
 	Name       string `json:"name"`
 	ScheduleID *uint  `json:"schedule_id"`
-	State      string `json:"state" enums:"starting,running,succeeded,failed,missed"`
+	// State is queued while the run waits for another run of its job, or for its runner. The message
+	// tells for which.
+	State string `json:"state" enums:"queued,starting,running,succeeded,failed,missed"`
 	// JID is empty until Salt started the job.
 	JID      string `json:"jid"`
 	OnMaster bool   `json:"on_master"`
@@ -61,7 +72,8 @@ type Run struct {
 	Trigger map[string]string `json:"trigger"`
 	// StartedBy is the user whose rights the run has.
 	StartedBy string `json:"started_by"`
-	// Manageable tells whether the caller may approve the steps of a rollout and stop it.
+	// Manageable tells whether the caller may stop a rollout and approve its steps, except for those
+	// that aren't approvable.
 	Manageable bool       `json:"manageable"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
@@ -71,12 +83,15 @@ type Run struct {
 type Step struct {
 	model.RunStep
 	// State is that of its run, if it started. Otherwise it is waiting, approval or skipped.
-	State string `json:"state" example:"waiting" enums:"starting,running,succeeded,failed,waiting,approval,skipped"`
+	State string `json:"state" example:"waiting" enums:"queued,starting,running,succeeded,failed,waiting,approval,skipped"`
 	// Due is when the step starts or asks for an approval, if its conditions are met.
 	Due *time.Time `json:"due"`
 	// AskedAt is since when the step waits for an approval.
 	AskedAt *time.Time `json:"asked_at"`
-	Run     *Run       `json:"run"`
+	// Approvable tells whether the caller may approve the step once it waits for that. Whoever started
+	// the rollout may not if the step needs someone else.
+	Approvable bool `json:"approvable"`
+	Run        *Run `json:"run"`
 }
 
 // Input is what to run: a saved job with the answers to its survey, or a playbook with its options.
@@ -87,6 +102,7 @@ type Input struct {
 	Playbook   *model.PlaybookJob `json:"playbook"`
 
 	command model.JobCommand
+	request *runs.Request
 }
 
 // Approval names the step that may start.
@@ -113,7 +129,8 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 	rg.POST("/runs/test", h.test)
 	rg.POST("/runs/adhoc", h.adHoc)
 	rg.GET("/runs/:id", h.detail)
-	rg.POST("/runs/:id/stop", h.stopRollout)
+	rg.GET("/runs/:id/stream", h.stream)
+	rg.POST("/runs/:id/stop", h.stopRun)
 	rg.POST("/runs/:id/approve", h.approve)
 	rg.POST("/runs/master/:run/stop", h.stop)
 	rg.POST("/runs/runner/:runner/:run/stop", h.stopOnRunner)
@@ -128,6 +145,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, service *runs.Service) {
 //	@Param			schedule_id		query		int		false	"Only the runs of this schedule"
 //	@Param			saved_job_id	query		int		false	"Only the runs of this saved job"
 //	@Param			waiting			query		bool	false	"Only rollouts that wait for an approval that the caller can give, with the state of their steps"
+//	@Param			queued			query		bool	false	"Only queued runs that the caller can cancel"
 //	@Param			jid				query		string	false	"Only the run of this Salt job"
 //	@Param			before			query		int		false	"Only runs with a lower ID. The ID of the last run in a list gets the next older ones"
 //	@Success		200				{array}		Run
@@ -142,7 +160,10 @@ func (h handler) list(c *gin.Context) {
 	if !ok {
 		return
 	}
-	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC").Limit(maxListed)
+	query := h.database.WithContext(c.Request.Context()).Preload("User").Order("id DESC")
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 {
+		query = middleware.RunsOf(query, jobs)
+	}
 	schedule := c.Query("schedule_id")
 	if schedule != "" {
 		id, err := strconv.ParseUint(schedule, 10, 63)
@@ -179,10 +200,16 @@ func (h handler) list(c *gin.Context) {
 	waiting := c.Query("waiting") == "true"
 	if waiting {
 		query = query.Where("state = ? AND waiting_since IS NOT NULL", model.RunRunning)
+	} else {
+		query = query.Limit(maxListed)
+	}
+	queued := c.Query("queued") == "true"
+	if queued {
+		query = query.Where("state = ?", model.RunQueued)
 	}
 	switch {
-	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting):
-	case waiting:
+	case user.IsSuperuser && (schedule != "" || jid != "" || job != "" || waiting || queued):
+	case waiting || queued:
 		query = query.Where(h.reachable(user, model.RoleEdit))
 	case job != "":
 		query = query.Where(h.reachable(user, model.RoleUse, model.RoleEdit))
@@ -205,6 +232,11 @@ func (h handler) list(c *gin.Context) {
 			fail(c, "list", err)
 			return
 		}
+		// Only the steps tell who can approve them, so the limit comes after that.
+		listed = slices.DeleteFunc(listed, func(run Run) bool {
+			return !slices.ContainsFunc(run.Steps, func(step Step) bool { return step.State == runs.StepApproval && step.Approvable })
+		})
+		listed = listed[:min(len(listed), maxListed)]
 	}
 	c.JSON(http.StatusOK, listed)
 }
@@ -264,12 +296,22 @@ func (h handler) show(c *gin.Context, user model.AuthUser, stored []model.JobRun
 	shown := make([]Run, len(stored))
 	for i, run := range stored {
 		shown[i] = ToRun(run)
-		shown[i].Manageable = user.IsSuperuser || run.UserID == user.ID || (run.SavedJobID != nil && slices.Contains(held, *run.SavedJobID))
+		if user.IsSuperuser || run.UserID == user.ID || (run.SavedJobID != nil && slices.Contains(held, *run.SavedJobID)) {
+			shown[i].manage(run, user)
+		}
 		if run.UserID != user.ID {
 			shown[i].hideMinions(saltaccess.From(c))
 		}
 	}
 	return shown, nil
+}
+
+// manage lets the user stop the run and approve those of its steps that don't need someone else.
+func (r *Run) manage(run model.JobRun, user model.AuthUser) {
+	r.Manageable = true
+	for i := range r.Steps {
+		r.Steps[i].Approvable = run.Steps[i].Approval && runs.MayApprove(run, i, user.ID)
+	}
 }
 
 // hideMinions leaves out the minions whose jobs the user can't read.
@@ -289,11 +331,13 @@ func (r *Run) hideMinions(scope saltaccess.Scope) {
 // detail retrieves a run.
 //
 //	@Summary		Get a run.
-//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead. Besides whoever started it, the owner of its saved job and the teams that the job is shared with can see it.
+//	@Description	Returns the state of a job that Agartha started. It has a job ID as soon as Salt started the job. A rollout has the runs of its steps instead. Besides whoever started it, the owner of its saved job and the teams that the job is shared with can see it. With wait, it answers once the run ended or the time is up, whichever comes first; finished_at is null if the run goes on.
 //	@Tags			Runs
 //	@Produce		json
-//	@Param			id	path		int	true	"Run ID"
-//	@Success		200	{object}	Run
+//	@Param			id		path		int	true	"Run ID"
+//	@Param			wait	query		int	false	"Seconds to wait for the end of the run, up to 60"
+//	@Success		200		{object}	Run
+//	@Failure		400		{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
@@ -301,60 +345,120 @@ func (r *Run) hideMinions(scope saltaccess.Scope) {
 //	@Router			/api/v1/runs/{id} [get]
 //	@Security		Bearer
 func (h handler) detail(c *gin.Context) {
+	wait := 0
+	if value := c.Query("wait"); value != "" {
+		var err error
+		if wait, err = strconv.Atoi(value); err != nil || wait < 0 || wait > maxWait {
+			httputil.NewError(c, http.StatusBadRequest, "The time to wait is between 0 and 60 seconds.")
+			return
+		}
+	}
 	user, run, ok := h.find(c, model.RoleUse, model.RoleEdit)
 	if !ok {
 		return
 	}
-	found, err := h.show(c, user, []model.JobRun{run})
+	if wait > 0 && run.FinishedAt == nil {
+		h.waitForEnd(c, run.ID, time.Duration(wait)*time.Second)
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		// Even without an end, more may be known about the run now.
+		if user, run, ok = h.find(c, model.RoleUse, model.RoleEdit); !ok {
+			return
+		}
+	}
+	shown, err := h.whole(c, user, run)
 	if err != nil {
 		fail(c, "load", err)
 		return
 	}
-	shown := found[0]
-	if len(run.Steps) > 0 {
-		var steps []model.JobRun
-		if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
-			fail(c, "load", err)
-			return
-		}
-		for _, step := range steps {
-			if step.Step < len(shown.Steps) {
-				started := ToRun(step)
-				if step.UserID != user.ID {
-					started.hideMinions(saltaccess.From(c))
-				}
-				shown.Steps[step.Step].Run = &started
-			}
-		}
-		for i, standing := range runs.Standings(run, steps) {
-			shown.Steps[i].State, shown.Steps[i].Due, shown.Steps[i].AskedAt = standing.State, standing.Due, standing.AskedAt
-		}
-	}
 	c.JSON(http.StatusOK, shown)
 }
 
-// stopRollout ends a rollout before its next step.
+// whole returns a run as the user sees it, with the runs of its steps.
+func (h handler) whole(c *gin.Context, user model.AuthUser, run model.JobRun) (Run, error) {
+	found, err := h.show(c, user, []model.JobRun{run})
+	if err != nil {
+		return Run{}, err
+	}
+	shown := found[0]
+	if len(run.Steps) == 0 {
+		return shown, nil
+	}
+	var steps []model.JobRun
+	if err := h.database.WithContext(c.Request.Context()).Where("parent_id = ?", run.ID).Order("step").Find(&steps).Error; err != nil {
+		return Run{}, err
+	}
+	for _, step := range steps {
+		if step.Step < len(shown.Steps) {
+			started := ToRun(step)
+			if step.UserID != user.ID {
+				started.hideMinions(saltaccess.From(c))
+			}
+			shown.Steps[step.Step].Run = &started
+		}
+	}
+	for i, standing := range runs.Standings(run, steps) {
+		shown.Steps[i].State, shown.Steps[i].Due, shown.Steps[i].AskedAt = standing.State, standing.Due, standing.AskedAt
+	}
+	return shown, nil
+}
+
+// waitForEnd returns once the run ended, the time is up, the client went away or Agartha stops.
+func (h handler) waitForEnd(c *gin.Context, id uint, wait time.Duration) {
+	httputil.KeepOpen(c, wait+30*time.Second)
+	ctx := c.Request.Context()
+	timeUp := time.NewTimer(wait)
+	defer timeUp.Stop()
+	again := time.NewTicker(lookAgain)
+	defer again.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.service.Stopping():
+			return
+		case <-timeUp.C:
+			return
+		case <-again.C:
+		}
+		var going int64
+		err := h.database.WithContext(ctx).Model(&model.JobRun{}).Where("id = ? AND finished_at IS NULL", id).Count(&going).Error
+		// The database can be briefly unavailable. The run is loaded again at the end anyway.
+		if ctx.Err() != nil || (err == nil && going == 0) {
+			return
+		}
+	}
+}
+
+// stopRun ends a rollout before its next step, and a queued run before it starts.
 //
-//	@Summary		Stop a rollout.
-//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. Whoever may approve its steps can do that.
+//	@Summary		Stop a rollout, or cancel a queued run.
+//	@Description	Keeps the remaining steps of a rollout from starting. A step that already runs goes on. A run that is queued ends without starting. Whoever started the run can do that, the owner of the saved job, teams with the edit role for it, and superusers, even if a step needs the approval of someone else.
 //	@Tags			Runs
 //	@Produce		json
 //	@Param			id	path		int	true	"Run ID"
 //	@Success		200	{object}	Stopped
+//	@Failure		400	{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs/{id}/stop [post]
 //	@Security		Bearer
-func (h handler) stopRollout(c *gin.Context) {
+func (h handler) stopRun(c *gin.Context) {
 	user, run, ok := h.find(c, model.RoleEdit)
 	if !ok {
 		return
 	}
 	audit.From(c).Describe("%s", run.Name)
+	if run.State == model.RunQueued && h.service.Cancel(run, user.Username) {
+		c.JSON(http.StatusOK, Stopped{Stopping: true})
+		return
+	}
 	if len(run.Steps) == 0 {
-		httputil.NewError(c, http.StatusBadRequest, "Only rollouts can be stopped here.")
+		// A queued run can have started just now.
+		httputil.NewError(c, http.StatusBadRequest, "Only rollouts and queued runs can be stopped here.")
 		return
 	}
 	c.JSON(http.StatusOK, Stopped{Stopping: h.service.StopRollout(run, user.Username)})
@@ -363,7 +467,7 @@ func (h handler) stopRollout(c *gin.Context) {
 // approve lets a rollout go on.
 //
 //	@Summary		Approve a step of a rollout.
-//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers. The step runs with the rights of whoever started the rollout.
+//	@Description	Lets a rollout start the step that waits for an approval. Whoever started the rollout can do that, the owner of the saved job, teams with the edit role for it, and superusers. If the step has approval_by_other, whoever started the rollout gets 403, whatever else they are. The owner of the schedule counts as that for scheduled rollouts and webhooks, and the owner of the token for API tokens. The step runs with the rights of whoever started the rollout.
 //	@Tags			Runs
 //	@Accept			json
 //	@Param			id			path	int			true	"Run ID"
@@ -388,10 +492,12 @@ func (h handler) approve(c *gin.Context) {
 		return
 	}
 	audit.From(c).Describe("%s, step %d", run.Name, input.Step+1)
-	err := h.service.Approve(c.Request.Context(), run.ID, input.Step, user.Username)
+	err := h.service.Approve(c.Request.Context(), run.ID, input.Step, user)
 	switch {
 	case errors.Is(err, runs.ErrNotWaiting):
 		httputil.NewError(c, http.StatusConflict, sentence(err))
+	case errors.Is(err, runs.ErrOwnRollout):
+		httputil.NewError(c, http.StatusForbidden, sentence(err))
 	case err != nil:
 		fail(c, "approve", err)
 	default:
@@ -431,16 +537,20 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 // create runs a saved job or a playbook.
 //
 //	@Summary		Run a saved job or a playbook.
-//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed.
+//	@Description	Runs a saved job with the answers to its survey, or a playbook with its options. Playbooks are copied to the minions and start there, or run from the Salt master or from the runner of an inventory that lists devices. It answers before the job starts, with a run to follow. If another run of a saved job hasn't finished, the new one is queued or refused, as the job says. Runs from a runner are queued while it works on as many playbooks as the device list allows. A queued run starts later with the rights that the caller has then. Runs from the master need the permission to run any command on the master and on all minions. With an API token, Agartha signs in to Salt as the token's owner, and refuses saved jobs that someone other than their owner changed. With an Idempotency-Key, sending the same request again returns the run that it started before instead of starting another, for as long as the run is kept.
 //	@Tags			Runs
 //	@Accept			json
 //	@Produce		json
-//	@Param			run	body		Input	true	"What to run"
+//	@Param			run				body		Input	true	"What to run"
+//	@Param			Idempotency-Key	header		string	false	"A unique value of up to 255 characters, such as a UUID, to send again when repeating the request"
+//	@Success		200	{object}	Run	"The run that this request started before"
 //	@Success		202	{object}	Run
 //	@Failure		400	{object}	httputil.HTTPError400
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
+//	@Failure		409	{object}	httputil.HTTPError	"Another run of the saved job hasn't finished, and the job doesn't wait, or a change freeze refuses runs with API tokens. The Idempotency-Key can be used again"
+//	@Failure		422	{object}	httputil.HTTPError	"The key was used for a different request"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs [post]
 //	@Security		Bearer
@@ -463,6 +573,27 @@ func (h handler) create(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, "The run is not valid JSON or is larger than 1 MB.")
 		return
 	}
+	if jobs := middleware.TokenJobs(c); len(jobs) > 0 && !slices.Contains(jobs, input.SavedJobID) {
+		httputil.NewError(c, http.StatusForbidden, "This API token can only start and follow its saved jobs.")
+		return
+	}
+	if key := c.GetHeader("Idempotency-Key"); key != "" {
+		if len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r > '~' }) {
+			httputil.NewError(c, http.StatusBadRequest, "The Idempotency-Key has at most 255 characters, all of them plain ASCII.")
+			return
+		}
+		// The order of the fields doesn't matter this way.
+		plain, err := json.Marshal(input)
+		if err != nil {
+			fail(c, "start", err)
+			return
+		}
+		sum := sha256.Sum256(plain)
+		input.request = &runs.Request{Key: key, Hash: hex.EncodeToString(sum[:])}
+		if h.repeated(c, user, *input.request) {
+			return
+		}
+	}
 	if input.SavedJobID != 0 {
 		var job model.JobTemplate
 		err := h.database.WithContext(c.Request.Context()).Where(teams.Visible(model.SharedJob, user.ID)).First(&job, input.SavedJobID).Error
@@ -479,7 +610,7 @@ func (h handler) create(c *gin.Context) {
 			return
 		}
 		if len(job.Steps) > 0 {
-			h.startRollout(c, user, job, input.Answers, start)
+			h.startRollout(c, user, job, input, start)
 			return
 		}
 		command, playbook, problem := survey.Apply(job, input.Answers)
@@ -527,7 +658,7 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	record := audit.From(c)
-	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook}
+	job := runs.Job{Name: input.Name, Command: command, Playbook: input.Playbook, Request: input.request}
 	if input.SavedJobID != 0 {
 		job.SavedJobID = &input.SavedJobID
 	}
@@ -546,20 +677,57 @@ func (h handler) create(c *gin.Context) {
 	record.Save()
 	run, err := h.service.Start(c.Request.Context(), user, job, token, master, record.ID())
 	if err != nil {
-		fail(c, "start", err)
+		h.refuse(c, user, input.request, err)
 		return
 	}
 	run.User = user
 	shown := ToRun(run)
-	shown.Manageable = true
+	shown.manage(run, user)
 	c.JSON(http.StatusAccepted, shown)
 }
 
-func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, answers map[string]any, start runs.Start) {
+// repeated answers a request that started a run before, and returns whether it did.
+func (h handler) repeated(c *gin.Context, user model.AuthUser, request runs.Request) bool {
+	var run model.JobRun
+	err := h.database.WithContext(c.Request.Context()).Preload("User").
+		Where("user_id = ? AND request_key = ?", user.ID, request.Key).First(&run).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return false
+	case err != nil:
+		fail(c, "start", err)
+	case run.RequestHash != request.Hash:
+		httputil.NewError(c, http.StatusUnprocessableEntity, "This Idempotency-Key was used for a different request.")
+	default:
+		audit.From(c).Describe("%s, repeated request for run %d", run.Name, run.ID)
+		shown := ToRun(run)
+		shown.manage(run, user)
+		c.JSON(http.StatusOK, shown)
+	}
+	return true
+}
+
+// refuse answers a request whose run didn't start. The same request can have been faster, and be the
+// very run that keeps the job busy.
+func (h handler) refuse(c *gin.Context, user model.AuthUser, request *runs.Request, err error) {
+	busy := errors.Is(err, runs.ErrBusy)
+	frozen, isFrozen := errors.AsType[*runs.FrozenError](err)
+	switch {
+	case request != nil && (busy || isFrozen || errors.Is(err, runs.ErrRepeated)) && h.repeated(c, user, *request):
+	case busy:
+		httputil.NewError(c, http.StatusConflict, "Another run of this job hasn't finished.")
+	case isFrozen:
+		httputil.NewError(c, http.StatusConflict, frozen.Error())
+	default:
+		fail(c, "start", err)
+	}
+}
+
+func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.JobTemplate, input Input, start runs.Start) {
 	record := audit.From(c)
 	record.SetAction("rollout.run")
 	record.Describe("%s, %d steps", job.Name, len(job.Steps))
-	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, answers, start)
+	steps, problem, err := runs.PrepareRollout(c.Request.Context(), h.database, user, job, input.Answers, start)
 	if err != nil {
 		fail(c, "start", err)
 		return
@@ -573,14 +741,14 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 		httputil.NewError(c, http.StatusForbidden, sentence(runs.ErrMasterDenied))
 		return
 	}
-	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps)
+	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps, input.request, start)
 	if err != nil {
-		fail(c, "start", err)
+		h.refuse(c, user, input.request, err)
 		return
 	}
 	run.User = user
 	shown := ToRun(run)
-	shown.Manageable = true
+	shown.manage(run, user)
 	c.JSON(http.StatusAccepted, shown)
 }
 
@@ -812,7 +980,7 @@ func ToRun(run model.JobRun) Run {
 	}
 	shown.Steps = make([]Step, len(run.Steps))
 	for i, step := range run.Steps {
-		step.Playbook, step.Accepts = step.Playbook.Short(), nil
+		step.Command, step.Playbook, step.Accepts = step.Command.Shown(), step.Playbook.Short(), nil
 		shown.Steps[i] = Step{RunStep: step}
 	}
 	return shown

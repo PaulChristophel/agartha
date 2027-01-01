@@ -1,5 +1,6 @@
-import { useParams, useNavigate } from 'react-router-dom';
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Fab from '@mui/material/Fab';
@@ -8,11 +9,13 @@ import Grid from '@mui/material/Grid';
 import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import RedoIcon from '@mui/icons-material/Redo';
 import Typography from '@mui/material/Typography';
 import StartIcon from '@mui/icons-material/Start';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import PreviewIcon from '@mui/icons-material/Preview';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import useAnsibleFacts from 'src/hooks/saltMinion/useAnsibleFacts.ts';
@@ -21,29 +24,47 @@ import useCachePaginated from 'src/hooks/saltCache/useCachePaginated.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
-import { apiClient as axios } from 'src/api/client.ts';
+import { queryKeys } from 'src/api/queryKeys.ts';
+import { useSaltAccess } from 'src/api/saltAccess.ts';
+import { isApiError, apiClient as axios } from 'src/api/client.ts';
 
+import PillarHidden from 'src/components/PillarHidden.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 
 import CodeView from './CodeView.tsx';
+import RecentJobs from './RecentJobs.tsx';
 import DataViewer from './DataViewer.tsx';
 import CommonDetails from './CommonDetails.tsx';
 import NetworkDetails from './NetworkDetails.tsx';
 import HardwareDetails from './HardwareDetails.tsx';
 import AnsibleFactsView from './AnsibleFactsView.tsx';
+import HighstatePreview from './HighstatePreview.tsx';
+import { comparePath } from '../compareMinions/comparePath.ts';
 import ConformityDetailsView from './ConformityDetailsView.tsx';
-import { type Outcome, highstateOutcome } from './highstateOutcome.ts';
+import {
+  type Outcome,
+  type Preview,
+  previewOutcome,
+  highstateOutcome,
+} from './highstateOutcome.ts';
 
 /** The most cached items that become tabs. */
 const MAX_CACHES = 100;
 
-const MinionDetailsView: React.FC = () => {
+interface MinionTab {
+  label: string;
+  /** Names the tab in the address. */
+  key: string;
+  id?: string;
+}
+
+const MinionDetails: React.FC<{ minionID: string }> = ({ minionID }) => {
   const navigate = useNavigate();
-  const { id: minionID } = useParams<{ id: string }>();
-  const [tabValue, setTabValue] = useState(0);
-  const [tabs, setTabs] = useState<{ label: string; key: string; id?: string }[]>([]);
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [highstateRunning, setHighstateRunning] = useState<boolean>(false);
+  const [running, setRunning] = useState<'highstate' | 'preview' | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [confirmingHighstate, setConfirmingHighstate] = useState<boolean>(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
@@ -53,29 +74,34 @@ const MinionDetailsView: React.FC = () => {
   const newCache = useCachePaginated({ key: minionID }, 1, MAX_CACHES);
   const pillarEnvs = useCachePaginated({ bank: 'pillar', key: `${minionID}:*` }, 1, MAX_CACHES);
   const cacheError = migrated.error ?? oldBank.error ?? newCache.error ?? pillarEnvs.error;
+  const access = useSaltAccess();
+  // The cache holds pillar too, so the server only opens it to users who can read all pillar.
+  const cacheHidden =
+    access?.all_pillar === false && isApiError(cacheError) && cacheError.status === 403;
   const {
     grains,
     pillar,
+    pillarHidden,
     isLoading: isLoadingMinionData,
     error: minionError,
-  } = useSaltMinionID(minionID || '');
+  } = useSaltMinionID(minionID);
 
   // The facts tab shows only when a playbook gathered facts on the minion.
-  const { data: ansibleFacts, isLoading: isLoadingAnsibleFacts } = useAnsibleFacts(minionID || '');
+  const { data: ansibleFacts, isLoading: isLoadingAnsibleFacts } = useAnsibleFacts(minionID);
   const hasAnsibleFacts = Boolean(ansibleFacts);
 
   const minionData = useMemo(() => ({ grains, pillar }), [grains, pillar]);
 
-  useEffect(() => {
-    const otherTabsByKey = new Map<string, { label: string; key: string; id: string }>();
+  const tabs = useMemo<MinionTab[]>(() => {
+    const otherTabsByKey = new Map<string, MinionTab>();
     const builtInKeys = new Set(['data', 'grains', 'pillar', 'conformity']);
     const isBuiltInCache = (cache: { bank: string; psql_key: string }) =>
       builtInKeys.has(cache.psql_key) ||
-      Boolean(minionID && builtInKeys.has(cache.bank) && cache.psql_key === minionID);
+      (builtInKeys.has(cache.bank) && cache.psql_key === minionID);
     const tabLabel = (cache: { bank: string; psql_key: string }) => {
       const pillarEnvPrefix = `${minionID}:`;
 
-      if (cache.bank === 'pillar' && minionID && cache.psql_key.startsWith(pillarEnvPrefix)) {
+      if (cache.bank === 'pillar' && cache.psql_key.startsWith(pillarEnvPrefix)) {
         return `Pillar:${cache.psql_key.slice(pillarEnvPrefix.length)}`;
       }
 
@@ -107,7 +133,8 @@ const MinionDetailsView: React.FC = () => {
       const label = isMigrated ? cache.bank : tabLabel(cache);
       otherTabsByKey.set(label, {
         label,
-        key: label,
+        // The prefix keeps caches apart from the built-in tabs.
+        key: `cache:${label}`,
         id: cache.id,
       });
     }
@@ -119,15 +146,13 @@ const MinionDetailsView: React.FC = () => {
 
     // Create the final tabs array with Grains, Pillar and any Ansible facts first, other keys next,
     // and HighState last
-    const newTabs = [
+    return [
       { label: 'Grains', key: 'grains' },
       { label: 'Pillar', key: 'pillar' },
       ...(hasAnsibleFacts ? [{ label: 'Ansible facts', key: 'ansible-facts' }] : []),
       ...otherTabs,
-      { label: 'HighState', key: 'conformity' },
+      { label: 'HighState', key: 'highstate' },
     ];
-
-    setTabs(newTabs);
   }, [
     minionID,
     migrated.caches,
@@ -148,27 +173,39 @@ const MinionDetailsView: React.FC = () => {
     return <CircularProgress color="success" />; // Render loading state if grainData is not available
   }
 
-  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
-  };
+  const openTab = tabs.find(({ key }) => key === params.get('tab')) ?? tabs[0];
 
-  const renderTabContent = (tab: { key: string; id?: string }) => {
+  const handleTabChange = (_event: React.SyntheticEvent, key: string) =>
+    setParams((old) => {
+      const next = new URLSearchParams(old);
+      if (key === tabs[0].key) next.delete('tab');
+      else next.set('tab', key);
+      // It belongs to the states of the HighState tab.
+      next.delete('filter');
+      return next;
+    });
+
+  const renderTabContent = (tab: MinionTab) => {
     const { key } = tab;
+    if (key === 'pillar' && pillarHidden) {
+      return <PillarHidden>Salt doesn’t let you read the pillar of this minion.</PillarHidden>;
+    }
     if (key === 'grains' || key === 'pillar') {
       return <DataViewer data={minionData[key]} />;
     }
     if (key === 'ansible-facts' && ansibleFacts) {
       return <AnsibleFactsView facts={ansibleFacts} />;
     }
-    if (key === 'conformity') {
-      return <ConformityDetailsView />; // Render ConformityDetailsView for the new tab
+    if (key === 'highstate') {
+      return <ConformityDetailsView />;
     }
     return <CodeView cacheID={tab.id || ''} />;
   };
 
-  const handleHighstate = async () => {
-    setConfirmingHighstate(false);
-    setHighstateRunning(true);
+  const reloadJobs = () => queryClient.invalidateQueries({ queryKey: queryKeys.saltReturns.all() });
+
+  const applyStates = async (kind: 'highstate' | 'preview') => {
+    setRunning(kind);
     setOutcome(null);
 
     try {
@@ -177,12 +214,25 @@ const MinionDetailsView: React.FC = () => {
         fun: 'state.apply',
         tgt: minionID,
         tgt_type: 'glob',
+        // Conformity only counts highstates without arguments, so previews don’t change it.
+        ...(kind === 'preview' && { kwarg: { test: true } }),
       });
-      setOutcome(highstateOutcome(data, minionID || ''));
+      if (kind === 'preview') {
+        const result = previewOutcome(data, minionID);
+        if (result.states.length > 0) setPreview(result);
+        else setOutcome(result);
+      } else {
+        setOutcome(highstateOutcome(data, minionID));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.highStates.all() });
+      }
+      void reloadJobs();
     } catch (err) {
-      setOutcome({ severity: 'error', text: `Couldn’t run the highstate: ${errorMessage(err)}` });
+      setOutcome({
+        severity: 'error',
+        text: `Couldn’t ${kind === 'preview' ? 'preview' : 'run'} the highstate: ${errorMessage(err)}`,
+      });
     } finally {
-      setHighstateRunning(false);
+      setRunning(null);
     }
   };
 
@@ -205,6 +255,7 @@ const MinionDetailsView: React.FC = () => {
           tgt_type: 'glob',
         },
       ]);
+      void reloadJobs();
     } catch (err) {
       setOutcome({ severity: 'error', text: `Couldn’t refresh the minion: ${errorMessage(err)}` });
     } finally {
@@ -217,9 +268,12 @@ const MinionDetailsView: React.FC = () => {
       <Typography variant="h4" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
         {minionID}
       </Typography>
-      {highstateRunning && (
+      <Button component={Link} to={comparePath(minionID)} size="small" sx={{ mb: 2 }}>
+        Compare with another minion
+      </Button>
+      {running && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          The highstate is running.
+          {running === 'preview' ? 'The preview is running.' : 'The highstate is running.'}
         </Alert>
       )}
       {outcome && (
@@ -227,7 +281,13 @@ const MinionDetailsView: React.FC = () => {
           {outcome.text}
         </Alert>
       )}
-      {cacheError && (
+      {cacheHidden && (
+        <PillarHidden>
+          Tabs with other cached data are missing, because only users who can read the pillar of all
+          minions can see them.
+        </PillarHidden>
+      )}
+      {cacheError && !cacheHidden && (
         <Alert severity="error" sx={{ mb: 2 }}>
           Some tabs may be missing, because the cached data didn’t load: {errorMessage(cacheError)}
         </Alert>
@@ -242,7 +302,7 @@ const MinionDetailsView: React.FC = () => {
           <>
             {minionError && <Alert severity="warning">{errorMessage(minionError)}</Alert>}
             <Paper sx={{ padding: 2, marginBottom: 2 }}>
-              <CommonDetails minion={minionID || ''} grainData={grains} />
+              <CommonDetails minion={minionID} grainData={grains} />
             </Paper>
             <Paper sx={{ padding: 2, marginBottom: 2 }}>
               <NetworkDetails grainData={grains} />
@@ -259,20 +319,25 @@ const MinionDetailsView: React.FC = () => {
           }}
         >
           <Paper sx={{ padding: 2, marginBottom: 2 }}>
-            <Tabs value={tabValue} onChange={handleTabChange}>
+            <RecentJobs minion={minionID} />
+          </Paper>
+          <Paper sx={{ padding: 2, marginBottom: 2 }}>
+            <Tabs
+              aria-label="Minion data"
+              variant="scrollable"
+              scrollButtons="auto"
+              allowScrollButtonsMobile
+              value={openTab.key}
+              onChange={handleTabChange}
+            >
               {tabs.map((tab) => (
-                <Tab label={tab.label} key={tab.key} />
+                <Tab label={tab.label} value={tab.key} key={tab.key} />
               ))}
             </Tabs>
           </Paper>
-          {tabs.map(
-            (tab, index) =>
-              tabValue === index && (
-                <Paper sx={{ padding: 2 }} key={tab.key}>
-                  {renderTabContent(tab)}
-                </Paper>
-              )
-          )}
+          <Paper sx={{ padding: 2 }} key={openTab.key}>
+            {renderTabContent(openTab)}
+          </Paper>
           <Grid>
             <Fab
               aria-label="Refresh minion details"
@@ -280,7 +345,7 @@ const MinionDetailsView: React.FC = () => {
               color="success"
               sx={{ marginLeft: 1 }}
               onClick={handleRefresh}
-              disabled={refreshing || highstateRunning}
+              disabled={refreshing || running !== null}
             >
               <Tooltip title="Refresh minion details" arrow>
                 <RefreshIcon />
@@ -292,10 +357,22 @@ const MinionDetailsView: React.FC = () => {
               color="secondary"
               sx={{ marginLeft: 1 }}
               onClick={() => setConfirmingHighstate(true)}
-              disabled={refreshing || highstateRunning}
+              disabled={refreshing || running !== null}
             >
               <Tooltip title="Run highstate on minion" arrow>
                 <RedoIcon />
+              </Tooltip>
+            </Fab>
+            <Fab
+              aria-label="Preview highstate on minion"
+              style={{ float: 'right' }}
+              color="info"
+              sx={{ marginLeft: 1 }}
+              onClick={() => void applyStates('preview')}
+              disabled={refreshing || running !== null}
+            >
+              <Tooltip title="Preview highstate on minion" arrow>
+                <PreviewIcon />
               </Tooltip>
             </Fab>
             <Fab
@@ -303,7 +380,7 @@ const MinionDetailsView: React.FC = () => {
               style={{ float: 'right' }}
               color="primary"
               sx={{ marginLeft: 1 }}
-              onClick={() => navigate(`/run?tgt=${minionID}`)}
+              onClick={() => navigate(`/run?tgt=${encodeURIComponent(minionID)}`)}
             >
               <Tooltip title="Run command on minion" arrow>
                 <StartIcon />
@@ -312,12 +389,26 @@ const MinionDetailsView: React.FC = () => {
           </Grid>
         </Grid>
       </Grid>
+      {preview && (
+        <HighstatePreview
+          minion={minionID}
+          preview={preview}
+          onClose={() => setPreview(null)}
+          onRun={() => {
+            setPreview(null);
+            setConfirmingHighstate(true);
+          }}
+        />
+      )}
       {confirmingHighstate && (
         <ConfirmDialog
           title={`Run a highstate on ${minionID}?`}
           action="Run"
           onClose={() => setConfirmingHighstate(false)}
-          onConfirm={() => void handleHighstate()}
+          onConfirm={() => {
+            setConfirmingHighstate(false);
+            void applyStates('highstate');
+          }}
         >
           <Typography>
             Salt applies all states assigned to this minion, which can change it right away.
@@ -326,6 +417,12 @@ const MinionDetailsView: React.FC = () => {
       )}
     </Box>
   );
+};
+
+/** Starts afresh for each minion, so that nothing said about one shows up on another. */
+const MinionDetailsView: React.FC = () => {
+  const { id = '' } = useParams();
+  return <MinionDetails key={id} minionID={id} />;
 };
 
 export default MinionDetailsView;

@@ -12,6 +12,7 @@ import (
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/model/custom"
+	salt "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltapi"
 	"gorm.io/gorm"
 )
@@ -30,6 +31,8 @@ type result struct {
 // records are the results of jobs that Salt stored.
 type records interface {
 	results(ctx context.Context, jid string) ([]result, error)
+	// outcomes are the results without what was returned, which can be large.
+	outcomes(ctx context.Context, jid string) ([]result, error)
 	count(ctx context.Context, jid string) (int64, error)
 }
 
@@ -41,9 +44,16 @@ type saltReturns struct {
 // results reads what is recorded for a job so far. The column success holds text or a boolean,
 // depending on how the tables were created.
 func (s saltReturns) results(ctx context.Context, jid string) ([]result, error) {
+	return s.read(ctx, jid, `id, `+salt.Succeeded+` AS success, "return"`)
+}
+
+func (s saltReturns) outcomes(ctx context.Context, jid string) ([]result, error) {
+	return s.read(ctx, jid, `id, `+salt.Succeeded+` AS success`)
+}
+
+func (s saltReturns) read(ctx context.Context, jid, columns string) ([]result, error) {
 	var found []result
-	err := s.database.WithContext(ctx).Table(s.table).
-		Select(`id, lower(success::text) = 'true' AS success, "return"`).
+	err := s.database.WithContext(ctx).Table(s.table).Select(columns).
 		Where("jid = ?", jid).Order("id").Find(&found).Error
 	if err != nil {
 		return nil, fmt.Errorf("read the results of job %s: %w", jid, err)

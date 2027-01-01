@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,14 +16,19 @@ import (
 	"github.com/PaulChristophel/agartha/server/logger"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
+	"github.com/PaulChristophel/agartha/server/saltfilter"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
+// functionInList matches the functions of a comma-separated list. Salt stores the functions of a
+// command that ran several at once as a single value, such as {state.sls,cmd.run}, which stays whole.
+var functionInList = regexp.MustCompile(`(?:\{[^}]*\}|[^,])+`)
+
 // GetSaltReturns func get all SaltReturns
 //
 //	@Summary		Get all SaltReturns (paginated)
-//	@Description	Get all SaltReturns
+//	@Description	Get all SaltReturns. With salt.restrict_pillar, the returns of functions that show pillar are null and have pillar_hidden, if the user can't read that pillar.
 //	@Tags			SaltReturn
 //	@Accept			json
 //	@Produce		json
@@ -35,16 +41,18 @@ import (
 //	@Param			id					query	string	false	"Filter items by minion id (Supports wildcards * and ? for single char matches.)"
 //	@Param			jid					query	string	false	"Filter items by jid (Supports wildcards * and ? for single char matches.)"
 //	@Param			fun					query	string	false	"Filter items by function (Supports wildcards * and ? for single char matches.)"
+//	@Param			args				query	string	false	"Filter items by words that the arguments contain, in any order and case. Keyword arguments read as name=value, such as test=True."
 //	@Param			success				query	bool	false	"Filter items by success status (true/false)."
 //	@Param			load_return			query	bool	false	"Load the return field. This defaults to false for performance reasons"
 //	@Param			load_full_ret		query	bool	false	"Load the full_ret field. This defaults to false for performance reasons"
+//	@Param			load_arguments		query	bool	false	"Add the arguments as one line of text, shortened and without what looks like a secret. Needs JSONB database tables."
 //	@Param			return_match		query	string	false	"Match operation for the JSONB return field."	Enums(key_exists,string_equals,key_field_equals)
 //	@Param			return_filter		query	string	false	"Object key used by key_exists or root string used by string_equals."
 //	@Param			return_key			query	string	false	"Top-level object key used by key_field_equals."
 //	@Param			return_field		query	string	false	"Field immediately below return_key used by key_field_equals."
 //	@Param			return_value		query	string	false	"Value used by key_field_equals."
 //	@Param			return_value_type	query	string	false	"Type of return_value used by key_field_equals."	Enums(string,bool,int,float,null)
-//	@Param			return_query		query	string	false	"JSON return query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; a nested path; and eq, ne, gt, gte, lt, lte, contains, icontains, regex, exists, or not_exists."
+//	@Param			return_query		query	string	false	"JSON return query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; a nested path; and eq, ne, gt, gte, lt, lte, contains, icontains, regex, includes, exists, or not_exists. For a list, contains, icontains and regex look at its items, and includes finds a whole item."
 //	@Param			since				query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until				query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			per_page			query	int		false	"restrict to X results"
@@ -52,7 +60,8 @@ import (
 //	@Param			order_by			query	string	false	"Order by column(s). Comma separated list of columns to order by (e.g. id,fun desc)"
 //	@Security		Bearer
 func GetSaltReturns(c *gin.Context) {
-	db := db.DB.Table(table).Scopes(saltaccess.From(c).Returns("id"))
+	scope := saltaccess.From(c)
+	db := scope.JobReturns(db.DB.WithContext(c.Request.Context()), table)
 	log := logger.GetLogger()
 	var saltReturns []model.SaltReturn
 
@@ -119,7 +128,7 @@ func GetSaltReturns(c *gin.Context) {
 	}
 
 	// Define selection fields
-	selection := []string{"fun", "jid", "id", "success", "alter_time"}
+	selection := []string{"fun", "jid", "id", model.SuccessColumn, "alter_time"}
 	if boolLoadReturn {
 		selection = append(selection, "return")
 	}
@@ -156,6 +165,13 @@ func GetSaltReturns(c *gin.Context) {
 		return
 	}
 
+	filterQuery, err = saltfilter.Arguments(filterQuery, saltfilter.ReturnArguments, c.Query("args"), useJSONB)
+	if err != nil {
+		log.Debug("Invalid filter for what ran", zap.Error(err))
+		httputil.NewError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	if id != "" {
 		if strings.Contains(id, "*") {
 			filterQuery = filterQuery.Where("id LIKE ?", strings.ReplaceAll(id, "*", "%"))
@@ -175,7 +191,7 @@ func GetSaltReturns(c *gin.Context) {
 		}
 	}
 	if fun != "" {
-		funs := strings.Split(fun, ",")
+		funs := functionInList.FindAllString(fun, -1)
 		orConditions := make([]string, 0, len(funs))
 		args := make([]any, 0, len(funs))
 
@@ -201,7 +217,11 @@ func GetSaltReturns(c *gin.Context) {
 		return
 	}
 	if success != "" {
-		filterQuery = filterQuery.Where("success = ?", success)
+		if strings.EqualFold(success, "true") {
+			filterQuery = filterQuery.Where(model.Succeeded)
+		} else {
+			filterQuery = filterQuery.Where(model.Failed)
+		}
 	}
 
 	if since != "" {
@@ -263,6 +283,15 @@ func GetSaltReturns(c *gin.Context) {
 		return
 	}
 
+	if wanted, _ := strconv.ParseBool(c.Query("load_arguments")); wanted && useJSONB {
+		if err := addArguments(c.Request.Context(), saltReturns); err != nil {
+			log.Error("Failed to load the arguments of salt returns", zap.Error(err))
+			httputil.NewError(c, http.StatusInternalServerError, "failed to query salt returns")
+			return
+		}
+	}
+
+	scope.MarkHidden(saltReturns)
 	log.Debug("Query executed successfully", zap.Int("results_count", len(saltReturns)))
 
 	// Construct pagination URLs

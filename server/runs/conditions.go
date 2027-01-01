@@ -40,6 +40,23 @@ func approved(run model.JobRun, step int) bool {
 	return slices.ContainsFunc(run.Approvals, func(approval model.Approval) bool { return approval.Step == step })
 }
 
+// MayApprove tells whether a step lets a user approve it who may approve the steps of the rollout
+// otherwise. The user of a run is whoever started it: also the owner of a schedule or an API token.
+func MayApprove(run model.JobRun, step int, user uint) bool {
+	return !run.Steps[step].ApprovalByOther || run.UserID != user
+}
+
+// asksOthers tells whether the steps that asked last all need someone other than who started the rollout.
+func asksOthers(run model.JobRun) bool {
+	if len(run.Asked) == 0 {
+		return false
+	}
+	last := run.Asked[len(run.Asked)-1].At
+	return !slices.ContainsFunc(run.Asked, func(asked model.Asked) bool {
+		return asked.At.Equal(last) && MayApprove(run, asked.Step, run.UserID)
+	})
+}
+
 // approvalWait is how long a step waits for an approval.
 func approvalWait(step model.RunStep) time.Duration {
 	if step.ApprovalTimeout > 0 {
@@ -97,7 +114,7 @@ func Standings(run model.JobRun, started []model.JobRun) []Standing {
 			}
 			continue
 		}
-		if run.State != model.RunRunning && run.State != model.RunStarting {
+		if !slices.Contains(unfinished, run.State) {
 			standings[i] = Standing{State: StepSkipped}
 			continue
 		}
@@ -152,11 +169,13 @@ type decision struct {
 
 // decide looks at the steps of a rollout that started so far.
 func decide(run model.JobRun, started []model.JobRun, now time.Time) decision {
+	// The time limits don't count for the others either while a step is queued.
+	run.Deadline = run.Deadline.Add(queuedFor(started, now))
 	standings := Standings(run, started)
 	what, running, waiting, over := decision{}, false, false, ""
 	for i, standing := range standings {
 		switch {
-		case standing.State == model.RunStarting || standing.State == model.RunRunning:
+		case slices.Contains(unfinished, standing.State):
 			running = true
 		case standing.State == StepApproval && now.Sub(*standing.AskedAt) >= approvalWait(run.Steps[i]):
 			what.expire = append(what.expire, i)

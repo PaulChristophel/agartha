@@ -17,21 +17,24 @@ var (
 )
 
 func AddRoutes(rg *gin.RouterGroup) {
-	grp := rg.Group("/salt_cache", saltaccess.RequireFull)
+	grp := rg.Group("/salt_cache")
+	read := grp.Group("", saltaccess.RequireCacheFetch)
 
 	post.SetRefreshing(&isRefreshing)
 	get.SetRefreshing(&isRefreshing)
 
-	grp.DELETE("/uuid/:uuid", delete.DeleteSaltCacheUUID)
-	grp.DELETE("/bank/:bank", delete.DeleteSaltCacheBank)
-	grp.DELETE("/:bank/*key", delete.DeleteSaltCacheBankKey)
-	grp.GET("", get.GetSaltCache)
-	grp.GET("/fun_keys", get.ListSaltCacheDataKeys)
-	grp.GET("/fun_keys/refresh", get.RefreshKeys)
-	grp.GET("/uuid/:uuid", get.GetSaltCacheUUID)
-	grp.GET("/:bank/*key", get.GetSaltCacheBankKey)
-	grp.POST("/", post.CreateSaltCache)
-	grp.POST("/fun_keys/refresh", post.RefreshKeys)
+	flush := grp.Group("", saltaccess.RequireCacheFlush)
+	flush.DELETE("/uuid/:uuid", delete.DeleteSaltCacheUUID)
+	flush.DELETE("/bank/:bank", delete.DeleteSaltCacheBank)
+	flush.DELETE("/:bank/*key", delete.DeleteSaltCacheBankKey)
+	read.GET("", get.GetSaltCache)
+	read.GET("/fun_keys", get.ListSaltCacheDataKeys)
+	read.GET("/fun_keys/refresh", get.RefreshKeys)
+	read.GET("/uuid/:uuid", get.GetSaltCacheUUID)
+	read.GET("/:bank/*key", get.GetSaltCacheBankKey)
+	grp.POST("/", saltaccess.RequireCacheStore, post.CreateSaltCache)
+	// This only updates the list of keys that Agartha keeps.
+	grp.POST("/fun_keys/refresh", saltaccess.RequireCacheRefresh, post.RefreshKeys)
 }
 
 func SetOptions(saltTables config.SaltDBTables) {

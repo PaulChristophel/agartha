@@ -22,19 +22,23 @@ var (
 	pillarKeyList = keyList{view: "mat_salt_minions_pillar_keys", column: "pillar", key: "'''' || entry.key || ''''", separator: "."}
 )
 
-// visible starts a query on the list. Users who can't read all minions get the keys of theirs,
-// since the names of the others can give something away.
+// visible starts a query on the list. Users who can't read all minions, or not the pillar of all, get
+// the keys of those they can read, since the names of the others can give something away.
 func (l keyList) visible(c *gin.Context) *gorm.DB {
 	scope := saltaccess.From(c)
-	if scope.AllMinions {
-		return db.DB.Table(l.view)
+	ofPillar := l == pillarKeyList
+	if scope.AllMinions && (!ofPillar || scope.AllPillar) {
+		return db.DB.WithContext(c.Request.Context()).Table(l.view)
 	}
-	minions := db.DB.Table("vw_salt_minions").
+	minions := db.DB.WithContext(c.Request.Context()).Table("vw_salt_minions").
 		Select(l.column + " AS document").
 		Where("jsonb_typeof(" + l.column + ") = 'object'").
 		Where(`POSITION('\u0000' IN ` + l.column + `::text) = 0`).
 		Scopes(scope.Minions("minion_id"))
-	keys := db.DB.Raw(fmt.Sprintf(`WITH RECURSIVE json_tree AS (
+	if ofPillar {
+		minions = minions.Scopes(scope.PillarOf("minion_id"))
+	}
+	keys := db.DB.WithContext(c.Request.Context()).Raw(fmt.Sprintf(`WITH RECURSIVE json_tree AS (
 	SELECT entry.value, %[1]s AS path
 	FROM (?) AS minions, LATERAL jsonb_each(minions.document) AS entry
 	UNION ALL
@@ -46,5 +50,5 @@ SELECT DISTINCT path
 FROM json_tree
 WHERE jsonb_typeof(value) IN ('string', 'number', 'boolean', 'array')
 ORDER BY path`, l.key, l.separator), minions)
-	return db.DB.Table("(?) AS keys", keys)
+	return db.DB.WithContext(c.Request.Context()).Table("(?) AS keys", keys)
 }

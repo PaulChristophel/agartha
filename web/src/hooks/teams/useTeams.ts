@@ -1,7 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { apiClient } from 'src/api/client.ts';
+import { isDict } from 'src/utils/ansi.ts';
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 import { queryKeys } from 'src/api/queryKeys.ts';
+import { apiClient, isApiError } from 'src/api/client.ts';
 
 export type TeamRole = 'use' | 'edit';
 
@@ -40,6 +43,8 @@ export interface TeamInput {
 
 export interface Team extends TeamInput {
   id: number;
+  /** Groups in Salt's external_auth whose permissions the members get. */
+  salt_groups: string[];
   members: TeamMember[];
   /** Whether the user is in the team. */
   member: boolean;
@@ -75,6 +80,70 @@ export const useKnownUsers = () =>
       (await apiClient.get<KnownUser[]>(`${URL}/users`, { signal })).data,
   });
 
+/** Starts the names of the groups in Salt whose members Agartha chooses. */
+const AGARTHA_PREFIX = 'agartha/';
+
+/** Tells whether teams can get the permissions of a group in Salt, which is no LDAP group then. */
+export const isAgarthaGroup = (name: string) => name.startsWith(AGARTHA_PREFIX);
+
+export interface SaltGroup {
+  name: string;
+  /** What the group may run, as written in Salt's configuration. */
+  rules: unknown;
+}
+
+/** The groups in Salt's external_auth, which marks them with a % at the end of the name. */
+export const useSaltGroups = () =>
+  useQuery({
+    queryKey: queryKeys.teams.saltGroups(),
+    queryFn: async ({ signal }): Promise<SaltGroup[]> => {
+      try {
+        const { data } = await apiClient.post<{ return: unknown[] }>(
+          '/api/v1/netapi/',
+          // Salt only reads the arguments of runners if both keys are there.
+          [{ client: 'runner', fun: 'config.get', arg: ['external_auth:agartha'], kwarg: {} }],
+          { signal }
+        );
+        const [rules] = data.return;
+        // Without this section, the answer is empty. Any other text is a problem.
+        if (rules === '') return [];
+        if (!isDict(rules)) throw new Error('Salt didn’t return its external_auth.');
+        return Object.entries(rules)
+          .filter(([name]) => name.endsWith('%'))
+          .map(([name, value]) => ({ name: name.replace(/%+$/, ''), rules: value }))
+          .filter(({ name }) => name)
+          .sort((a, b) => a.name.localeCompare(b.name));
+      } catch (error) {
+        if (isApiError(error) && error.status === 401) {
+          throw new Error('Your Salt permissions don’t let you use the runner config.get.', {
+            cause: error,
+          });
+        }
+        throw error;
+      }
+    },
+    retry: false,
+  });
+
+/** Creates a team for each LDAP group. One that fails doesn't keep the others from being created. */
+export const useAddTeams = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (groups: string[]) => {
+      const problems: string[] = [];
+      for (const group of groups) {
+        try {
+          await apiClient.post(URL, { name: group, description: '', groups: [group] });
+        } catch (error) {
+          problems.push(`${group}: ${errorMessage(error)}`);
+        }
+      }
+      if (problems.length > 0) throw new Error(problems.join('\n'));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['teams'] }),
+  });
+};
+
 function useTeamChange<T>(change: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -88,6 +157,12 @@ function useTeamChange<T>(change: (input: T) => Promise<unknown>) {
 export const useSaveTeam = () =>
   useTeamChange(({ id, input }: { id?: number; input: TeamInput }) =>
     id === undefined ? apiClient.post(URL, input) : apiClient.put(`${URL}/${id}`, input)
+  );
+
+/** Chooses what the members of a team may run in Salt. */
+export const useSetSaltGroups = () =>
+  useTeamChange(({ team, groups }: { team: number; groups: string[] }) =>
+    apiClient.put(`${URL}/${team}/salt_groups`, { salt_groups: groups })
   );
 
 export const useDeleteTeam = () => useTeamChange((id: number) => apiClient.delete(`${URL}/${id}`));

@@ -6,6 +6,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
+	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -163,7 +164,7 @@ func TestImportFromTowerLeavesOutWhatHasProblems(t *testing.T) {
 	}
 
 	converted := convertTower(readExport(t, export), "runner1", here)
-	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, false)
+	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, false)
 	importer.tower, importer.playbooks = converted, converted.playbooks
 	require.NoError(t, importer.run(converted.file))
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -181,12 +182,38 @@ func TestImportFromTowerKeepsTheRunnerAndTheKeys(t *testing.T) {
 	database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{SkipDefaultTransaction: true})
 	require.NoError(t, err)
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
-	mock.ExpectQuery(`SELECT \* FROM "inventories" WHERE user_id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "tgt", "tgt_type", "devices"}).
-		AddRow(5, "Lobby", "own-runner", "devices", `{"devices":[{"name":"pi1","address":"192.0.2.1","host_keys":["`+key+`"]}]}`))
+	mock.ExpectQuery(`SELECT \* FROM "inventories" WHERE user_id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "tgt", "tgt_type", "max_runs", "devices"}).
+		AddRow(5, "Lobby", "own-runner", "devices", 2, `{"devices":[{"name":"pi1","address":"192.0.2.1","host_keys":["`+key+`"]}]}`))
 
 	converted := convertTower(readExport(t, `{"inventory": [{"name": "Lobby", "related": {"hosts": [{"name": "pi1", "variables": "ansible_host: 192.0.2.1"}]}}]}`), "runner1", nil)
-	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, true)
+	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, true)
 	importer.tower = converted
 	require.NoError(t, importer.run(converted.file))
 	require.Equal(t, []Item{{Kind: "inventory", Name: "Lobby", Action: unchanged}}, importer.items)
+}
+
+// Importing again must not turn off what someone set up here, as the import doesn't take it over from Tower.
+func TestImportFromTowerKeepsNotificationsAndOverlap(t *testing.T) {
+	anything := sqlmock.AnyArg()
+	for description, action := range map[string]string{"Old": unchanged, "New": updated} {
+		connection, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = connection.Close() }()
+		database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{SkipDefaultTransaction: true})
+		require.NoError(t, err)
+		mock.ExpectQuery(`SELECT \* FROM "job_templates" WHERE user_id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "description", "job", "notify", "channels", "overlap"}).
+			AddRow(5, "Ping", "Old", `{"client":"local","fun":"test.ping","tgt":"*","tgtType":"glob"}`, "failure", `["ops"]`, "refuse"))
+		if action == updated {
+			mock.ExpectExec(`UPDATE "job_templates" SET .*"notify"=.*"channels"=.*"overlap"=`).
+				WithArgs("New", anything, anything, anything, anything, "failure", `["ops"]`, "refuse", nil, anything, 5).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+		}
+
+		importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, true)
+		importer.tower = &tower{}
+		_, done, err := importer.storeJob(Job{Name: "Ping", Description: description, Command: &Command{Fun: "test.ping", Tgt: "*"}})
+		require.NoError(t, err)
+		require.Equal(t, action, done)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }

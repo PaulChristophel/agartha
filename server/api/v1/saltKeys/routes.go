@@ -19,6 +19,7 @@ func AddRoutes(rg *gin.RouterGroup, database *gorm.DB) {
 	grp.GET("/minion_keys", middleware.SaltWheelPermissionRequired(database, "key.list_all"), get.GetMinionKeys)
 	grp.GET("/:bank/*key", rawKeyAdmin, get.GetSaltKeysBankKey)
 	grp.POST("", rawKeyAdmin, post.CreateSaltKey)
+	grp.POST("/minion_keys/fingerprints", middleware.SaltWheelPermissionRequired(database, "key.finger"), get.GetFingerprints)
 	grp.POST("/minion_keys/accept", middleware.SaltWheelPermissionRequired(database, "key.accept"), post.AcceptMinionKeys)
 	grp.POST("/minion_keys/reject", middleware.SaltWheelPermissionRequired(database, "key.reject"), post.RejectMinionKeys)
 	grp.POST("/minion_keys/delete", middleware.SaltWheelPermissionRequired(database, "key.delete"), post.DeleteMinionKeys)

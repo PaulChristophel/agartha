@@ -15,6 +15,12 @@ export interface AdminUser {
   date_joined: string;
   /** Teams that the user was added to by hand. */
   teams: number;
+  /** Whether the user has a second factor. */
+  two_factor: boolean;
+  /** A service account, which never needs a second factor. */
+  two_factor_exempt: boolean;
+  /** A service account that can’t sign in and only uses its API tokens. */
+  tokens_only: boolean;
 }
 
 /** A notification channel as superusers see it: the address of a webhook stays secret. */
@@ -68,8 +74,9 @@ export interface AdminStatus {
 
 const URL = '/api/v1/admin';
 
-export const useAdminUsers = () =>
+export const useAdminUsers = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['admin', 'users'],
     queryFn: async ({ signal }) =>
       (await apiClient.get<AdminUser[]>(`${URL}/users`, { signal })).data,
@@ -80,6 +87,24 @@ export const useSettings = () =>
     queryKey: ['admin', 'settings'],
     queryFn: async ({ signal }) =>
       (await apiClient.get<Setting[]>(`${URL}/settings`, { signal })).data,
+  });
+
+/** A table of Salt that grows all the time. */
+export interface StoredTable {
+  name: string;
+  bytes: number;
+  /** An estimate, or null if the database has none yet. */
+  rows: number | null;
+  oldest: string | null;
+  /** After how many days Agartha deletes rows, or 0 if it doesn’t. */
+  keep_days: number;
+}
+
+export const useStorage = () =>
+  useQuery({
+    queryKey: ['admin', 'storage'],
+    queryFn: async ({ signal }) =>
+      (await apiClient.get<StoredTable[]>(`${URL}/storage`, { signal })).data,
   });
 
 export const useAdminStatus = () =>
@@ -94,6 +119,7 @@ const useSettingSaved = () => {
   const queryClient = useQueryClient();
   return (settings: Setting[]) => {
     queryClient.setQueryData(['admin', 'settings'], settings);
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'storage'] });
     void queryClient.invalidateQueries({ queryKey: queryKeys.tokens.limits() });
     void queryClient.invalidateQueries({ queryKey: queryKeys.schedules.channels() });
   };
@@ -120,12 +146,29 @@ export const useResetSetting = () => {
   });
 };
 
-/** Makes a user a superuser or not, or lets them sign in or not. */
+/** Removes the second factor of a user who lost it, and ends their sessions. */
+export const useResetTwoFactor = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiClient.delete(`${URL}/users/${id}/two_factor`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
+  });
+};
+
+/** Makes a user a superuser or not, lets them sign in or not, or marks a service account. */
 export const useChangeUser = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...change }: { id: number; is_superuser?: boolean; is_active?: boolean }) =>
-      apiClient.put<AdminUser>(`${URL}/users/${id}`, change),
+    mutationFn: ({
+      id,
+      ...change
+    }: {
+      id: number;
+      is_superuser?: boolean;
+      is_active?: boolean;
+      two_factor_exempt?: boolean;
+      tokens_only?: boolean;
+    }) => apiClient.put<AdminUser>(`${URL}/users/${id}`, change),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   });
 };

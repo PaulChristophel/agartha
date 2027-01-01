@@ -4,6 +4,7 @@ export const queryKeys = {
   auth: {
     methods: () => ['auth', 'methods'] as const,
     session: () => ['auth', 'session'] as const,
+    twoFactor: () => ['auth', 'two-factor'] as const,
     user: (userId: string) => ['auth', 'user', userId] as const,
   },
   versions: {
@@ -13,6 +14,7 @@ export const queryKeys = {
   saltKeys: {
     all: () => ['salt-keys'] as const,
     detail: (id: string) => ['salt-keys', id] as const,
+    fingerprints: (names: string[]) => ['salt-key-fingerprints', names] as const,
   },
   saltMinions: {
     all: () => ['salt-minions'] as const,
@@ -37,6 +39,7 @@ export const queryKeys = {
     detail: (id: string) => ['jids', id] as const,
   },
   jobs: {
+    counts: (jids: string[], at: number) => ['job-counts', jids, at] as const,
     detail: (id: string) => ['job-details', id] as const,
     running: (id: string) => ['job-details', id, 'running'] as const,
     masterRun: (id: string) => ['job-details', id, 'master-run'] as const,
@@ -47,11 +50,20 @@ export const queryKeys = {
   teams: {
     list: (all: boolean) => ['teams', all] as const,
     users: () => ['teams', 'users'] as const,
+    saltGroups: () => ['teams', 'saltGroups'] as const,
   },
   inventories: {
     all: () => ['inventories'] as const,
     detail: (id: string) => ['inventories', id] as const,
     statuses: (id: string) => ['inventories', id, 'statuses'] as const,
+  },
+  savedFilters: {
+    all: () => ['saved-filters'] as const,
+    ofPage: (page: string) => ['saved-filters', page] as const,
+  },
+  freezes: {
+    all: () => ['freezes'] as const,
+    jobs: () => ['freeze-jobs'] as const,
   },
   savedJobs: {
     all: () => ['saved-jobs'] as const,
@@ -61,11 +73,13 @@ export const queryKeys = {
     detail: (id: string) => ['runs', 'detail', id] as const,
     ofJob: (job: number) => ['runs', 'job', job] as const,
     waiting: () => ['runs', 'waiting'] as const,
+    queued: () => ['runs', 'queued'] as const,
     mine: () => ['runs', 'mine'] as const,
   },
   dashboard: {
     quietMinions: (days: number, minions: string[]) =>
       ['dashboard', 'quiet-minions', days, minions] as const,
+    alerts: () => ['dashboard', 'alerts'] as const,
     devices: () => ['dashboard', 'devices'] as const,
     syncProblems: () => ['dashboard', 'sync-problems'] as const,
   },
@@ -85,12 +99,14 @@ export const queryKeys = {
     all: () => ['api-tokens'] as const,
     list: (everyone: boolean) => ['api-tokens', everyone] as const,
     limits: () => ['api-token-limits'] as const,
+    jobs: (account: number) => ['api-token-jobs', account] as const,
   },
   auditLog: {
     list: (params: object) => ['audit-log', params] as const,
   },
   saltAccess: {
     all: () => ['salt-access'] as const,
+    permissions: (user?: number) => ['salt-access', 'permissions', user] as const,
   },
   preferences: {
     all: () => ['preferences'] as const,
@@ -108,6 +124,8 @@ export const queryKeys = {
   },
   saltReturns: {
     all: () => ['salt-returns'] as const,
+    history: (days: number, functions: string[]) =>
+      ['salt-returns', 'history', days, functions] as const,
     list: (params: object) => ['salt-returns', 'list', params] as const,
     detail: (jid: string, id: string, loadReturn: boolean, loadFullRet: boolean) =>
       ['salt-returns', jid, id, loadReturn, loadFullRet] as const,
@@ -123,6 +141,10 @@ export const queryKeys = {
     list: (params: object) => ['conformity', 'list', params] as const,
     // Below lists, so that a refresh reloads it too.
     summary: () => ['conformity', 'list', 'summary'] as const,
+    history: () => ['conformity', 'list', 'history'] as const,
+    failingStates: () => ['conformity', 'list', 'failing-states'] as const,
+    failingStateMinions: (state: object) =>
+      ['conformity', 'list', 'failing-states', state] as const,
     refresh: () => ['conformity', 'refresh', 'status'] as const,
   },
 } satisfies Record<string, Record<string, (...args: never[]) => QueryKey>>;

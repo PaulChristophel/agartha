@@ -28,10 +28,13 @@ import { bgGradient } from 'src/theme/css';
 import { isApiError } from 'src/api/client.ts';
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { sessionStore } from 'src/api/session.ts';
-import { login, getSession, getAuthMethods } from 'src/api/auth.ts';
 import { Version, GetStartedURL, ForgotPasswordURL } from 'src/config.ts';
+import { login, getSession, getAuthMethods, type LoginRequest } from 'src/api/auth.ts';
+import { missingFactor, setupTwoFactor, type TwoFactorSetup } from 'src/api/twoFactor.ts';
 
 import Logo from 'src/components/logo';
+import CodeField from 'src/components/twoFactor/CodeField.tsx';
+import SetupTwoFactor from 'src/components/twoFactor/SetupTwoFactor.tsx';
 
 import { takePage } from './returnPath.ts';
 
@@ -39,6 +42,7 @@ const SSO_ERRORS: Record<string, string> = {
   expired: 'This sign-in took too long or was started elsewhere. Try again.',
   denied: 'The sign-in service refused to sign you in.',
   unavailable: 'The sign-in service can’t be reached. Try again later.',
+  tokens_only: 'This account can only use API tokens.',
   inactive: 'Your Agartha account is not active.',
   local_account: 'Your username belongs to a local account. Sign in with its password instead.',
 };
@@ -50,6 +54,11 @@ const LoginView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [selectedAuthMethod, setSelectedAuthMethod] = useState('');
   const [loginError, setLoginError] = useState('');
+  // What was typed, once the password turned out right but something is missing.
+  const [proven, setProven] = useState<LoginRequest | null>(null);
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
   const { postSaltAuth } = useFetchAndStoreSaltAuth();
   const { data: methods } = useQuery({
     queryKey: queryKeys.auth.methods(),
@@ -98,27 +107,52 @@ const LoginView: React.FC = () => {
     });
   });
 
+  const startOver = () => {
+    setProven(null);
+    setSetup(null);
+    setCode('');
+  };
+
+  const signIn = async (credentials: LoginRequest) => {
+    setLoginError('');
+    setBusy(true);
+    try {
+      await login(credentials);
+      await openSession();
+    } catch (err) {
+      const missing = missingFactor(err);
+      if (missing === 'setup') {
+        try {
+          setSetup(await setupTwoFactor(credentials));
+          setProven(credentials);
+        } catch (setupError) {
+          setLoginError(errorMessage(setupError));
+        }
+        return;
+      }
+      if (missing === 'code') {
+        // Asking for the code the first time is no error.
+        if (credentials.code) setLoginError(errorMessage(err));
+        setProven({ ...credentials, code: undefined });
+        setCode('');
+        return;
+      }
+      console.error('Login error:', err);
+      setLoginError(
+        isApiError(err) && (err.status === 429 || credentials.code)
+          ? errorMessage(err)
+          : 'Unable to sign in. Check your credentials and try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async (event: React.SyntheticEvent) => {
     event.preventDefault();
     const username = (document.querySelector('input[name="username"]') as HTMLInputElement).value;
     const password = (document.querySelector('input[name="password"]') as HTMLInputElement).value;
-
-    try {
-      setLoginError('');
-      await login({
-        username,
-        password,
-        method: effectiveAuthMethod,
-      });
-      await openSession();
-    } catch (err) {
-      console.error('Login error:', err);
-      setLoginError(
-        isApiError(err) && err.status === 429
-          ? errorMessage(err)
-          : 'Unable to sign in. Check your credentials and try again.'
-      );
-    }
+    await signIn({ username, password, method: effectiveAuthMethod });
   };
 
   const message =
@@ -188,6 +222,58 @@ const LoginView: React.FC = () => {
     </form>
   );
 
+  const renderSecondFactor = proven && (
+    <Stack spacing={2} sx={{ mt: 3 }}>
+      {setup ? (
+        <>
+          <Typography variant="body2">
+            Your account needs a second factor besides the password.
+          </Typography>
+          <SetupTwoFactor
+            setup={setup}
+            credentials={proven}
+            onDone={() => {
+              openSession().catch((err) => {
+                console.error('Login error:', err);
+                startOver();
+                setLoginError('Two-factor sign-in is on, but signing in failed. Try again.');
+              });
+            }}
+          />
+        </>
+      ) : (
+        <Stack
+          spacing={2}
+          component="form"
+          onSubmit={(event: React.SyntheticEvent) => {
+            event.preventDefault();
+            void signIn({ ...proven, code });
+          }}
+        >
+          <CodeField recovery value={code} onChange={setCode} />
+          <Button
+            fullWidth
+            size="large"
+            type="submit"
+            variant="contained"
+            color="inherit"
+            disabled={!code.trim() || busy}
+          >
+            Sign in
+          </Button>
+          <Button
+            onClick={() => {
+              startOver();
+              setLoginError('');
+            }}
+          >
+            Back
+          </Button>
+        </Stack>
+      )}
+    </Stack>
+  );
+
   return (
     <Box
       sx={{
@@ -195,7 +281,7 @@ const LoginView: React.FC = () => {
           color: alpha(theme.palette.background.default, 0.9),
           imgUrl: '/assets/background/overlay_4.jpg',
         }),
-        height: 1,
+        minHeight: '100vh',
       }}
     >
       <Logo
@@ -210,7 +296,7 @@ const LoginView: React.FC = () => {
         sx={{
           alignItems: 'center',
           justifyContent: 'center',
-          height: 1,
+          minHeight: '100vh',
         }}
       >
         <Card
@@ -231,39 +317,43 @@ const LoginView: React.FC = () => {
             <img src="/assets/logo.svg" alt="Agartha logo" style={{ width: 96, height: 96 }} />
           </Stack>
 
-          <Typography variant="body2" sx={{ mt: 2, mb: 5 }}>
-            Don’t have a login?
-            <Link variant="subtitle2" sx={{ ml: 0.5 }} href={GetStartedURL}>
-              Get started
-            </Link>
-          </Typography>
-
-          {services.length > 0 && (
-            <Stack spacing={2}>
-              {services.map(({ method, name }) => (
-                <Button
-                  key={method}
-                  fullWidth
-                  size="large"
-                  variant="outlined"
-                  color="inherit"
-                  href={`/auth/${method}/login`}
-                >
-                  Sign in with {name}
-                </Button>
-              ))}
-            </Stack>
-          )}
-
-          {(services.length === 0 || authMethods.length > 0) && (
+          {renderSecondFactor || (
             <>
-              <Divider sx={{ my: 3 }}>
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  OR
-                </Typography>
-              </Divider>
+              <Typography variant="body2" sx={{ mt: 2, mb: 5 }}>
+                Don’t have a login?
+                <Link variant="subtitle2" sx={{ ml: 0.5 }} href={GetStartedURL}>
+                  Get started
+                </Link>
+              </Typography>
 
-              {renderForm}
+              {services.length > 0 && (
+                <Stack spacing={2}>
+                  {services.map(({ method, name }) => (
+                    <Button
+                      key={method}
+                      fullWidth
+                      size="large"
+                      variant="outlined"
+                      color="inherit"
+                      href={`/auth/${method}/login`}
+                    >
+                      Sign in with {name}
+                    </Button>
+                  ))}
+                </Stack>
+              )}
+
+              {(services.length === 0 || authMethods.length > 0) && (
+                <>
+                  <Divider sx={{ my: 3 }}>
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      OR
+                    </Typography>
+                  </Divider>
+
+                  {renderForm}
+                </>
+              )}
             </>
           )}
 

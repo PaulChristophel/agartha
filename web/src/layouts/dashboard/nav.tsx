@@ -3,10 +3,9 @@ import { useEffect } from 'react';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Drawer from '@mui/material/Drawer';
-import Divider from '@mui/material/Divider'; // Import Divider component
 // import Avatar from '@mui/material/Avatar';
 import { alpha } from '@mui/material/styles';
-// import Typography from '@mui/material/Typography';
+import Typography from '@mui/material/Typography';
 import ListItemButton from '@mui/material/ListItemButton';
 
 import { usePathname } from 'src/routes/hooks';
@@ -14,14 +13,12 @@ import { RouterLink } from 'src/routes/components';
 
 import { useResponsive } from 'src/hooks/use-responsive';
 
-import { useSession } from 'src/api/session.ts';
-import { isFullAccess, useSaltAccess } from 'src/api/saltAccess.ts';
-
 import Logo from 'src/components/logo';
 import Scrollbar from 'src/components/scrollbar';
 
 import { NAV } from './config-layout';
-import navConfig, { type NavLink } from './config-navigation';
+import useNavConfig from './useNavConfig';
+import type { NavLink } from './config-navigation';
 
 // ----------------------------------------------------------------------
 
@@ -32,8 +29,7 @@ interface NavProps {
 
 export default function Nav({ openNav, onCloseNav }: NavProps) {
   const pathname = usePathname();
-  const superuser = useSession().authUser?.is_superuser ?? false;
-  const fullAccess = isFullAccess(useSaltAccess());
+  const groups = useNavConfig();
 
   const upLg = useResponsive('up', 'lg');
 
@@ -70,16 +66,30 @@ export default function Nav({ openNav, onCloseNav }: NavProps) {
   // );
 
   const renderMenu = (
-    <Stack component="nav" spacing={0.5} sx={{ px: 2, my: 3 }}>
-      {navConfig.map((item, index) =>
-        item.type === 'divider' ? (
-          <Divider key={index} sx={{ my: 1.5 }} /> // Add Divider component
-        ) : (
-          (!item.superuser || superuser) &&
-          (!item.fullAccess || fullAccess) && <NavItem key={item.title} item={item} />
-        )
-      )}
-    </Stack>
+    <Box component="nav" sx={{ px: 2, my: 2 }}>
+      {groups.map(({ title, links }, index) => (
+        <Stack
+          key={title ?? index}
+          role="group"
+          aria-label={title}
+          spacing={0.25}
+          sx={{ '& + &': { mt: 2 } }}
+        >
+          {title && (
+            <Typography
+              variant="overline"
+              aria-hidden
+              sx={{ px: 2, lineHeight: 2, color: 'text.disabled' }}
+            >
+              {title}
+            </Typography>
+          )}
+          {links.map((link) => (
+            <NavItem key={link.title} item={link} />
+          ))}
+        </Stack>
+      ))}
+    </Box>
   );
 
   const renderContent = (
@@ -150,7 +160,7 @@ function NavItem({ item }: { item: NavLink }) {
       component={RouterLink}
       href={item.path}
       sx={{
-        minHeight: 44,
+        minHeight: 38,
         borderRadius: 0.75,
         typography: 'body2',
         color: 'text.secondary',

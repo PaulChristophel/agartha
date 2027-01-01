@@ -15,6 +15,18 @@ type JobCommand struct {
 	Kwargs  map[string]any `json:"kwargs" swaggertype:"object"`
 }
 
+// Shown returns the command as the API shows it: without arguments, their lists are empty rather than
+// null. Jobs that someone saved through the API may lack them.
+func (c JobCommand) Shown() JobCommand {
+	if c.Args == nil {
+		c.Args = []any{}
+	}
+	if c.Kwargs == nil {
+		c.Kwargs = map[string]any{}
+	}
+	return c
+}
+
 // The places where Ansible can run.
 const (
 	OnMinions = "minions"
@@ -101,12 +113,24 @@ type RolloutStep struct {
 	Wait int `json:"wait" example:"30"`
 	// Approval holds the rollout until someone lets the step start.
 	Approval bool `json:"approval"`
+	// ApprovalByOther keeps whoever started the rollout from approving the step. The owner of the
+	// schedule counts as that for scheduled runs, and the owner of the token for API tokens.
+	ApprovalByOther bool `json:"approval_by_other,omitempty"`
 	// ApprovalTimeout is how many minutes the step waits for an approval before it counts as failed.
 	// Steps that follow its failure then start. 0 means 7 days.
 	ApprovalTimeout int `json:"approval_timeout,omitempty" example:"240"`
 	// TimeLimit is how many minutes the step may take before it counts as failed.
 	TimeLimit int `json:"time_limit" example:"60"`
 }
+
+// What a saved job does if another run of it hasn't finished.
+const (
+	OverlapAllow = "allow"
+	// OverlapRefuse doesn't start the new run.
+	OverlapRefuse = "refuse"
+	// OverlapQueue lets the new run wait.
+	OverlapQueue = "queue"
+)
 
 // JobTemplate is a saved job. Only its owner can see it unless it is shared with everyone or a team.
 type JobTemplate struct {
@@ -120,9 +144,15 @@ type JobTemplate struct {
 	Steps []RolloutStep `gorm:"type:jsonb;serializer:json"`
 	// Survey asks for values when the job runs.
 	Survey []SurveyQuestion `gorm:"type:jsonb;serializer:json"`
-	UserID uint             `gorm:"not null;index"`
-	User   AuthUser         `gorm:"foreignKey:UserID;references:ID"`
-	Shared bool             `gorm:"index"`
+	// Notify is one of never, failure and always. It is for runs that someone starts by hand or with
+	// an API token. Schedules have settings of their own.
+	Notify   string   `gorm:"type:varchar(16);not null;default:'never'"`
+	Channels []string `gorm:"type:jsonb;serializer:json"`
+	// Overlap is one of allow, refuse and queue. Steps of a rollout wait in both of the last cases.
+	Overlap string   `gorm:"type:varchar(16);not null;default:'allow'"`
+	UserID  uint     `gorm:"not null;index"`
+	User    AuthUser `gorm:"foreignKey:UserID;references:ID"`
+	Shared  bool     `gorm:"index"`
 	// EditedByID is set if someone other than the owner changed what the job runs, until the owner
 	// saves it. Such a job never runs unattended with the rights of the owner.
 	EditedByID *uint     `gorm:"column:edited_by_id"`

@@ -87,7 +87,8 @@ describe('a job on a runner', () => {
     ];
     api.post.mockResolvedValue({ data: { id: 1, jid: '2027', state: 'running', problems: [] } });
     show();
-    await user.click(await screen.findByRole('button', { name: 'Retry on 1 failed host' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry on 1 failed…' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(api.post).toHaveBeenCalledWith('/api/v1/runs', {
       name: 'Lobby',
       playbook: { ...playbook, limit: 'pi2' },

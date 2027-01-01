@@ -29,7 +29,7 @@ const expand = async (row: React.ReactNode) => {
   );
   await userEvent.setup().click(screen.getByRole('button', { name: 'expand row' }));
   const format = await screen.findByRole('group', { name: 'Output format' });
-  return within(format.parentElement as HTMLElement);
+  return within(format.parentElement!.parentElement!);
 };
 
 describe('expandable rows', () => {

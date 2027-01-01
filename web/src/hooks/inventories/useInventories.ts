@@ -57,6 +57,8 @@ export interface InventoryInput extends Sharing {
   ansible?: InventoryAnsible;
   /** Offers the devices of a device list to salt-ssh. Only superusers may change it. */
   saltSsh?: boolean;
+  /** How many playbooks the runner of a device list may work on at once. 0 is no limit. */
+  max_runs?: number;
   /** Chooses the devices from other device lists. They come back in devices, found for the user. */
   smart?: SmartFilter | null;
 }
