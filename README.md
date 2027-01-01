@@ -84,7 +84,7 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. Then it uses the web pages in a browser: it signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
 
 - It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, Node.js, pnpm, curl and OpenSSL. It takes about a minute, and some minutes more the first time, when it builds the image with Salt and Ansible and downloads the browser.
 - The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the image `localhost/agartha-e2e-salt` stays, to make the next run faster.
