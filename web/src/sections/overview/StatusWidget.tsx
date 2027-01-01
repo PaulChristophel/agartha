@@ -120,7 +120,7 @@ const StatusWidget: React.FC<StatusWidgetProps> = ({ sx, ...other }) => {
               <TableRow>
                 <TableCell colSpan={2} align="center">
                   <Typography color="error">
-                    Failed to get the Salt version: {versions.error.message}
+                    Failed to get the Salt version: {errorMessage(versions.error)}
                   </Typography>
                 </TableCell>
               </TableRow>

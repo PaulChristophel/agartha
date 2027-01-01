@@ -2,12 +2,14 @@ package netapi
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/validate"
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
+	apierror "github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/middleware"
 	"github.com/PaulChristophel/agartha/server/saltapi"
@@ -110,7 +113,12 @@ func proxy(c *gin.Context, salt config.SaltOptions, repl string, modifyResponse 
 
 	// Do NOT use NewSingleHostReverseProxy (it sets Director, which triggers SA1019 and conflicts with Rewrite in Go 1.26).
 	proxy := &httputil.ReverseProxy{}
-	proxy.ModifyResponse = modifyResponse
+	proxy.ModifyResponse = func(response *http.Response) error {
+		if err := explainRefusal(response); err != nil || modifyResponse == nil {
+			return err
+		}
+		return modifyResponse(response)
+	}
 
 	proxy.Transport = saltapi.NewTransport(salt)
 
@@ -153,6 +161,37 @@ func proxy(c *gin.Context, salt config.SaltOptions, repl string, modifyResponse 
 
 	// Forward the request to the proxy
 	proxy.ServeHTTP(c.Writer, c.Request)
+}
+
+// explainRefusal replaces the error page of a command that Salt didn't accept with the reason, in the
+// form of Agartha's own errors.
+func explainRefusal(response *http.Response) error {
+	if response.StatusCode != http.StatusBadRequest || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+		return nil
+	}
+	page := io.Reader(response.Body)
+	// salt-api compresses its error pages for browsers.
+	if response.Header.Get("Content-Encoding") == "gzip" {
+		page = http.NoBody
+		if unpacked, err := gzip.NewReader(response.Body); err == nil {
+			page = unpacked
+		}
+	}
+	reason := saltapi.Refusal(page)
+	_ = response.Body.Close()
+	if reason == "" {
+		reason = "Salt didn't accept this."
+	}
+	body, err := json.Marshal(apierror.HTTPError{Code: response.StatusCode, Message: reason})
+	if err != nil {
+		return fmt.Errorf("encode why Salt didn't accept a command: %w", err)
+	}
+	response.Body = io.NopCloser(bytes.NewReader(body))
+	response.ContentLength = int64(len(body))
+	response.Header.Del("Content-Encoding")
+	response.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	response.Header.Set("Content-Type", "application/json; charset=utf-8")
+	return nil
 }
 
 func recordCommands(c *gin.Context) {
