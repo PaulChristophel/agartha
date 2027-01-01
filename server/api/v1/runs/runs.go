@@ -549,7 +549,7 @@ func (h handler) find(c *gin.Context, roles ...string) (model.AuthUser, model.Jo
 //	@Failure		401	{object}	httputil.HTTPError401
 //	@Failure		403	{object}	httputil.HTTPError403
 //	@Failure		404	{object}	httputil.HTTPError404
-//	@Failure		409	{object}	httputil.HTTPError	"Another run of the saved job hasn't finished, and the job doesn't wait. The Idempotency-Key can be used again"
+//	@Failure		409	{object}	httputil.HTTPError	"Another run of the saved job hasn't finished, and the job doesn't wait, or a change freeze refuses runs with API tokens. The Idempotency-Key can be used again"
 //	@Failure		422	{object}	httputil.HTTPError	"The key was used for a different request"
 //	@Failure		500	{object}	httputil.HTTPError500
 //	@Router			/api/v1/runs [post]
@@ -711,10 +711,13 @@ func (h handler) repeated(c *gin.Context, user model.AuthUser, request runs.Requ
 // very run that keeps the job busy.
 func (h handler) refuse(c *gin.Context, user model.AuthUser, request *runs.Request, err error) {
 	busy := errors.Is(err, runs.ErrBusy)
+	frozen, isFrozen := errors.AsType[*runs.FrozenError](err)
 	switch {
-	case request != nil && (busy || errors.Is(err, runs.ErrRepeated)) && h.repeated(c, user, *request):
+	case request != nil && (busy || isFrozen || errors.Is(err, runs.ErrRepeated)) && h.repeated(c, user, *request):
 	case busy:
 		httputil.NewError(c, http.StatusConflict, "Another run of this job hasn't finished.")
+	case isFrozen:
+		httputil.NewError(c, http.StatusConflict, frozen.Error())
 	default:
 		fail(c, "start", err)
 	}
@@ -738,7 +741,7 @@ func (h handler) startRollout(c *gin.Context, user model.AuthUser, job model.Job
 		httputil.NewError(c, http.StatusForbidden, sentence(runs.ErrMasterDenied))
 		return
 	}
-	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps, input.request)
+	run, err := h.service.StartRollout(c.Request.Context(), user, job, steps, input.request, start)
 	if err != nil {
 		h.refuse(c, user, input.request, err)
 		return

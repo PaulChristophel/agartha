@@ -34,6 +34,7 @@ import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
 import RunState from './RunState.tsx';
 import HistoryDialog from './HistoryDialog.tsx';
 import ScheduleDialog from './ScheduleDialog.tsx';
+import FreezeNotice from '../freezes/FreezeNotice.tsx';
 import { describeTiming, describeWebhook } from './timing.ts';
 
 const ScheduleHistory: React.FC<{ schedule: Schedule; onClose: () => void }> = ({
@@ -75,6 +76,7 @@ const SchedulesView: React.FC = () => {
         on the Run page aren’t listed here.{' '}
         <HelpLink to="scheduling">How scheduling works</HelpLink>
       </Typography>
+      <FreezeNotice />
       <TextField
         size="small"
         label="Search"

@@ -4,8 +4,8 @@ import "time"
 
 // The states of a run.
 const (
-	// RunQueued means that the run waits for another run of its job, or for its runner. No server
-	// works on it.
+	// RunQueued means that the run waits for another run of its job, for its runner, or for the end
+	// of a change freeze. No server works on it.
 	RunQueued = "queued"
 	// RunStarting means that the job isn't at Salt yet. Copying a playbook and installing what it
 	// needs comes first.
@@ -50,6 +50,9 @@ type JobRun struct {
 	// someone started it by hand or with an API token. Those of the schedule do for its runs, and a
 	// schedule that is gone tells nobody.
 	NotifiesJob bool `gorm:"not null;default:false"`
+	// ByHand tells that someone started the run in the browser. Change freezes let it through then. For
+	// a step, its rollout counts.
+	ByHand bool `gorm:"not null;default:false"`
 	// StepJobID is the saved job of a step of a rollout. Its runs may not overlap either, but unlike
 	// SavedJobID, it lets nobody see the run.
 	StepJobID *uint
@@ -59,6 +62,11 @@ type JobRun struct {
 	DeviceListID *uint
 	// QueuedSince is set while the run is queued.
 	QueuedSince *time.Time `gorm:"type:timestamp with time zone"`
+	// Frozen tells that a change freeze holds the queued run back, or refused it.
+	Frozen bool `gorm:"not null;default:false"`
+	// ThawedAt is when a change freeze last let go of the queued run. How long it may wait counts from
+	// then.
+	ThawedAt *time.Time `gorm:"type:timestamp with time zone"`
 	// AuditID is the audit entry that a queued run completes once it starts.
 	AuditID uint64 `gorm:"not null;default:0"`
 	// Steps are set for a rollout. Each of them becomes a run of its own, which has the rollout as

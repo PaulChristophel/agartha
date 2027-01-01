@@ -57,6 +57,7 @@ import type { Answers } from '../survey/survey.ts';
 import CancelRun from '../schedules/CancelRun.tsx';
 import SharingChips from '../teams/SharingChips.tsx';
 import RunOutcome from '../playbooks/RunOutcome.tsx';
+import FreezeNotice from '../freezes/FreezeNotice.tsx';
 import RolloutDialog from '../rollouts/RolloutDialog.tsx';
 import HistoryDialog from '../schedules/HistoryDialog.tsx';
 import ScheduleDialog from '../schedules/ScheduleDialog.tsx';
@@ -162,6 +163,7 @@ const SavedJobsView: React.FC = () => {
           </Button>
         </Stack>
       </Stack>
+      <FreezeNotice />
       {waiting.length > 0 && (
         <Alert severity="warning">
           {waiting.map((run) => (

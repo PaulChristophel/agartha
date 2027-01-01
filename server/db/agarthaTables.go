@@ -43,6 +43,7 @@ func agarthaTables() []any {
 		&agartha.UserSettings{},
 		&agartha.JobSchedule{},
 		&agartha.JobRun{},
+		&agartha.ChangeFreeze{},
 		&agartha.APIToken{}, &agartha.CredentialType{}, &agartha.Credential{}, &agartha.CredentialDelivery{},
 		&agartha.Team{}, &agartha.TeamMember{}, &agartha.TeamGroup{}, &agartha.TeamSaltGroup{}, &agartha.DirectoryGroup{}, &agartha.TeamShare{},
 		&agartha.AuditEntry{}, &agartha.Setting{}, &agartha.ConformityDay{}, &agartha.FunctionDay{}, &agartha.Alert{}, &agartha.SavedFilter{},

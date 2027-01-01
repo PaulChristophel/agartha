@@ -13,8 +13,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// A saved job can keep its runs from overlapping, and a device list can limit how many playbooks its
-// runner works on at once. Runs that have to wait for that are stored as queued.
+// A saved job can keep its runs from overlapping, a device list can limit how many playbooks its runner
+// works on at once, and a change freeze can hold runs back. Runs that have to wait for that are stored
+// as queued.
 //
 // All servers decide under one lock in the database, so that two of them never give away the same
 // slot. A run gets everything that it needs at once and holds nothing while it waits, and a rollout
@@ -68,10 +69,15 @@ func book(run *model.JobRun, playbook *model.PlaybookJob) {
 type rules struct {
 	overlap map[uint]string
 	maxRuns map[uint]int
+	freezes []activeFreeze
 }
 
 func loadRules(tx *gorm.DB, runs ...model.JobRun) (rules, error) {
 	found := rules{overlap: map[uint]string{}, maxRuns: map[uint]int{}}
+	var err error
+	if found.freezes, err = loadFreezes(tx, time.Now()); err != nil {
+		return found, err
+	}
 	var jobs, lists []uint
 	for _, run := range runs {
 		if job := jobOf(run); job != nil {
@@ -114,11 +120,38 @@ func (r rules) limit(run model.JobRun) int {
 	return r.maxRuns[*run.DeviceListID]
 }
 
-func (r rules) concern(run model.JobRun) bool { return r.alone(run) || r.limit(run) > 0 }
+// concern tells whether something may keep a run from starting. The rollout is that of a step.
+func (r rules) concern(run model.JobRun, rollout *model.JobRun) bool {
+	return r.alone(run) || r.limit(run) > 0 || r.frozenBy(run, rollout) != nil
+}
+
+// heldBack finds the freezes that the queued runs wait for. Steps find their rollouts among the runs.
+func (r rules) heldBack(runs []model.JobRun) []*activeFreeze {
+	held := make([]*activeFreeze, len(runs))
+	if len(r.freezes) == 0 {
+		return held
+	}
+	rollouts := map[uint]*model.JobRun{}
+	for i := range runs {
+		rollouts[runs[i].ID] = &runs[i]
+	}
+	for i, run := range runs {
+		if run.State != model.RunQueued {
+			continue
+		}
+		var rollout *model.JobRun
+		if run.ParentID != nil {
+			rollout = rollouts[*run.ParentID]
+		}
+		held[i] = r.frozenBy(run, rollout)
+	}
+	return held
+}
 
 // admit tells for each unfinished run why it has to wait, or nothing if it can start or did already.
 // The runs come in the order in which they were created, and get their turn in that order. A run
-// that waits for one thing doesn't hold up others that need something else.
+// that waits for one thing doesn't hold up others that need something else, and one that waits for the
+// end of a freeze holds up nobody.
 func admit(runs []model.JobRun, rules rules) []string {
 	busy, onRunner, full := map[uint]bool{}, map[string]int{}, map[string]bool{}
 	take := func(run model.JobRun) {
@@ -135,8 +168,13 @@ func admit(runs []model.JobRun, rules rules) []string {
 		}
 	}
 	reasons := make([]string, len(runs))
+	held := rules.heldBack(runs)
 	for i, run := range runs {
 		if run.State != model.RunQueued {
+			continue
+		}
+		if held[i] != nil {
+			reasons[i] = held[i].waiting()
 			continue
 		}
 		limit := rules.limit(run)
@@ -164,17 +202,21 @@ func lockQueue(tx *gorm.DB) ([]model.JobRun, error) {
 		return nil, fmt.Errorf("lock the queue: %w", err)
 	}
 	var runs []model.JobRun
-	err := tx.Select("id", "state", "message", "saved_job_id", "step_job_id", "parent_id", "runner", "device_list_id", "queued_since").
+	err := tx.Select("id", "state", "message", "saved_job_id", "step_job_id", "parent_id", "runner", "device_list_id", "queued_since", "by_hand", "created_at", "frozen", "thawed_at").
 		Where("state IN ?", unfinished).Order("id").Find(&runs).Error
 	return runs, err
 }
 
 // place decides whether a new run can start. If it has to wait, it becomes queued. It returns ErrBusy
-// if the job doesn't want to wait. The caller stores the run in the same transaction.
+// if the job doesn't want to wait, and a FrozenError if a change freeze doesn't want it to. The caller
+// stores the run in the same transaction.
 func place(tx *gorm.DB, run *model.JobRun) error {
 	rules, err := loadRules(tx, *run)
-	if err != nil || !rules.concern(*run) {
+	if err != nil || !rules.concern(*run, nil) {
 		return err
+	}
+	if freeze := rules.refusedBy(*run); freeze != nil {
+		return &FrozenError{freeze.refusing()}
 	}
 	others, err := lockQueue(tx)
 	if err != nil {
@@ -184,10 +226,14 @@ func place(tx *gorm.DB, run *model.JobRun) error {
 		return err
 	}
 	job := jobOf(*run)
-	if job != nil && rules.overlap[*job] == model.OverlapRefuse && slices.ContainsFunc(others, func(other model.JobRun) bool {
-		return jobOf(other) != nil && *jobOf(other) == *job
-	}) {
-		return ErrBusy
+	if job != nil && rules.overlap[*job] == model.OverlapRefuse {
+		held := rules.heldBack(others)
+		for i, other := range others {
+			// What waits for the end of a freeze may not keep someone from acting meanwhile.
+			if held[i] == nil && jobOf(other) != nil && *jobOf(other) == *job {
+				return ErrBusy
+			}
+		}
 	}
 	waiting := *run
 	waiting.State = model.RunQueued
@@ -195,6 +241,7 @@ func place(tx *gorm.DB, run *model.JobRun) error {
 	if reason := reasons[len(reasons)-1]; reason != "" {
 		now := time.Now()
 		run.State, run.Message, run.QueuedSince = model.RunQueued, reason, &now
+		run.Frozen = rules.frozenBy(*run, nil) != nil
 	}
 	return nil
 }
@@ -264,22 +311,32 @@ func (s *Service) dispatch(ctx context.Context) error {
 		for _, run := range all {
 			going[run.ID] = run.State == model.RunRunning
 		}
+		rules, err := loadRules(tx, all...)
+		if err != nil {
+			return err
+		}
+		held := rules.heldBack(all)
 		runs := make([]model.JobRun, 0, len(all))
-		for _, run := range all {
+		for i, run := range all {
+			if run.State == model.RunQueued && run.Frozen != (held[i] != nil) {
+				run.Frozen = held[i] != nil
+				if !run.Frozen {
+					run.ThawedAt = &now
+				}
+				if err := tx.Model(&run).Where("state = ?", model.RunQueued).Select("Frozen", "ThawedAt").UpdateColumns(&run).Error; err != nil {
+					return err
+				}
+			}
 			switch {
 			case run.State != model.RunQueued:
 				runs = append(runs, run)
 			case run.ParentID != nil && !going[*run.ParentID]:
 				stopped = append(stopped, run)
-			case run.QueuedSince != nil && now.Sub(*run.QueuedSince) > queueLimit:
+			case !run.Frozen && waitedTooLong(run, now):
 				late = append(late, run)
 			default:
 				runs = append(runs, run)
 			}
-		}
-		rules, err := loadRules(tx, runs...)
-		if err != nil {
-			return err
 		}
 		for i, reason := range admit(runs, rules) {
 			run := runs[i]
@@ -312,6 +369,15 @@ func (s *Service) dispatch(ctx context.Context) error {
 	return nil
 }
 
+// waitedTooLong tells whether a queued run should give up. The time of change freezes doesn't count.
+func waitedTooLong(run model.JobRun, now time.Time) bool {
+	since := run.QueuedSince
+	if run.ThawedAt != nil {
+		since = run.ThawedAt
+	}
+	return since != nil && now.Sub(*since) > queueLimit
+}
+
 const stoppedBefore = "The rollout ended before this step could start."
 
 // giveUp ends runs that are still queued.
@@ -339,10 +405,11 @@ func release(tx *gorm.DB, id uint, now time.Time) (model.JobRun, bool, error) {
 	}
 	waited := queuedFor([]model.JobRun{run}, now)
 	run.State, run.Message, run.QueuedSince, run.Deadline = model.RunStarting, "", nil, run.Deadline.Add(waited)
+	run.Frozen, run.ThawedAt = false, nil
 	if len(run.Steps) > 0 {
 		run.State = model.RunRunning
 	}
-	kept, columns := run, []any{"Message", "QueuedSince", "Deadline"}
+	kept, columns := run, []any{"Message", "QueuedSince", "Deadline", "Frozen", "ThawedAt"}
 	if run.ParentID == nil {
 		// They were only stored for this moment, and can hold secrets.
 		kept.Playbook, kept.Command = run.Playbook.Short(), nil

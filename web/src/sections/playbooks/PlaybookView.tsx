@@ -34,6 +34,7 @@ import ProjectFiles from './ProjectFiles.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import SourceStatus from './SourceStatus.tsx';
 import { fromBase64 } from './projectFiles.ts';
+import FreezeNotice from '../freezes/FreezeNotice.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
@@ -225,6 +226,7 @@ const PlaybookEditor: React.FC<{
         </Box>
         {playbook && <VersionSelect playbook={playbook} />}
       </Stack>
+      <FreezeNotice />
       {old && (
         <Alert severity="info">
           This is version {playbook.content_version}. The latest is version {playbook.version}.

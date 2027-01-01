@@ -10,6 +10,7 @@ import OutputView from './OutputView.tsx';
 import { useRunner } from './useRunner.ts';
 import type { RunCommand } from './command.ts';
 import RecentCommands from './RecentCommands.tsx';
+import FreezeNotice from '../freezes/FreezeNotice.tsx';
 import SaveJobDialog from '../savedJobs/SaveJobDialog.tsx';
 import { parseCommandLine, formatCommandLine } from './cli.ts';
 import { rememberCommand, type RecentCommand } from './recentCommands.ts';
@@ -40,6 +41,7 @@ const RunView: React.FC = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <FreezeNotice />
       <Box sx={{ p: 3, borderRadius: 1, border: 1, borderColor: 'text.secondary' }}>
         <Typography variant="h4" gutterBottom>
           Run
