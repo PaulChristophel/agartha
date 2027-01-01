@@ -69,7 +69,7 @@ func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runne
 		return launch{}, fmt.Errorf("encode the playbook: %w", err)
 	}
 	script := programScript(title, randomHex(16), model.OnRunner)
-	started, err := salt.Start(ctx, onMinions(ready, "cmd.run_all", []any{script}, shellOptions(stdin)))
+	started, err := s.handOver(ctx, salt, onMinions(ready, "cmd.run_all", []any{script}, shellOptions(stdin)), launch{minions: ready, secrets: secrets})
 	switch {
 	case errors.Is(err, saltapi.ErrDenied):
 		err = ErrRunnerDenied
@@ -77,7 +77,7 @@ func (s *Service) startProgram(ctx context.Context, salt *saltapi.Session, runne
 		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
 	}
 	if err != nil {
-		if secrets != "" {
+		if secrets != "" && !errors.Is(err, errHandover) {
 			_, removing := salt.Start(context.WithoutCancel(ctx), onMinions(ready, "file.remove", []any{secrets}, nil))
 			s.report("remove credentials from a runner", removing)
 		}

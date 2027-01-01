@@ -104,9 +104,25 @@ type Started struct {
 
 // Start starts a command and doesn't wait for its result.
 func (s *Session) Start(ctx context.Context, command model.JobCommand) (Started, error) {
+	return s.StartAs(ctx, command, "")
+}
+
+// Refused tells whether an error means that Salt answered and didn't start the command.
+func Refused(err error) bool {
+	_, refused := errors.AsType[RefusedError](err)
+	return refused || errors.Is(err, ErrDenied)
+}
+
+// StartAs is Start with an ID for the job, which Salt only takes for commands on minions. Without an
+// ID, Salt chooses it.
+func (s *Session) StartAs(ctx context.Context, command model.JobCommand, jid string) (Started, error) {
 	command.Async, command.Batch = true, ""
+	payload := Payload(command)
+	if jid != "" {
+		payload["jid"] = jid
+	}
 	var answers []Started
-	if err := s.client.post(ctx, "", s.token, []any{Payload(command)}, &answers); err != nil {
+	if err := s.client.post(ctx, "", s.token, []any{payload}, &answers); err != nil {
 		return Started{}, err
 	}
 	if len(answers) != 1 {

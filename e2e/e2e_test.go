@@ -178,6 +178,7 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"start a scheduled job", runSchedule},
 		{"use what an earlier release saved", afterUpdate},
 		{"go on with a rollout after a restart", restartRollout},
+		{"keep track of a job that Salt just got", restartWhileStarting},
 	} {
 		if !t.Run(part.name, func(t *testing.T) { part.test(t, c) }) {
 			t.FailNow()

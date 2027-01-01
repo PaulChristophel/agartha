@@ -71,7 +71,7 @@ type Service struct {
 func New(database *gorm.DB, tables config.SaltDBTables, salt config.SaltOptions, notifier *notify.Notifier, log *zap.Logger, box *credentials.Box) *Service {
 	work, cancel := context.WithCancel(context.Background())
 	return &Service{
-		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(salt), notifier: notifier, log: log,
+		database: database, records: saltReturns{database: database, table: tables.SaltReturns, jids: tables.JIDs, events: tables.SaltEvents}, salt: saltapi.New(salt), notifier: notifier, log: log,
 		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
 	}
 }
@@ -250,7 +250,12 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
 	run.Playbook = job.Playbook.Short()
 
-	started, err := s.launch(ctx, &run, user, job, start, signIn)
+	started, err := s.launch(context.WithValue(ctx, handoverKey{}, s.announce(ctx, &run)), &run, user, job, start, signIn)
+	if errors.Is(err, errHandover) {
+		// The run stays as it is. The next server to look at it finds out whether Salt has the job.
+		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, sentence(err), "")
+		return
+	}
 	if err != nil {
 		message := sentence(err)
 		switch {
@@ -343,14 +348,14 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 
 func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *model.JobRun, job Job) (launch, error) {
 	if job.direct() {
-		s.report("store a started run", s.database.WithContext(ctx).Model(run).Update("state", model.RunRunning).Error)
+		s.report("store a started run", s.database.WithContext(ctx).Model(run).Updates(map[string]any{"state": model.RunRunning, "handed_over": true}).Error)
 		answers, err := salt.Call(ctx, job.Command)
 		if err != nil {
 			return launch{}, err
 		}
 		return judge(answers)
 	}
-	started, err := salt.Start(ctx, job.Command)
+	started, err := s.handOver(ctx, salt, job.Command, launch{onMaster: job.Command.Client != "local"})
 	if err != nil {
 		return launch{}, err
 	}
@@ -464,17 +469,18 @@ func (s *Service) outcomes(ctx context.Context, run model.JobRun) ([]result, err
 	return s.records.results(ctx, run.JID)
 }
 
-// endAbandoned ends runs whose server stopped before Salt had the job. Rollouts are no work of a
-// single server.
+// endAbandoned takes care of runs whose server stopped before it stored the ID of the job. Rollouts are
+// no work of a single server.
 func (s *Service) endAbandoned(ctx context.Context) error {
 	var abandoned []model.JobRun
 	err := s.database.WithContext(ctx).
 		Where("state IN ? AND jid = '' AND steps IS NULL AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
 		Find(&abandoned).Error
+	problems := []error{err}
 	for _, run := range abandoned {
-		s.finish(run, model.RunFailed, "Agartha was stopped while it worked on this run.")
+		problems = append(problems, s.recoverRun(ctx, run))
 	}
-	return err
+	return errors.Join(problems...)
 }
 
 func (s *Service) cleanUp(ctx context.Context) error {
