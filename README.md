@@ -135,7 +135,7 @@ To scan locally, install [govulncheck](https://go.dev/doc/security/vuln/) and ru
 
 ## Database migrations
 
-Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `make migrate` (or starting the server) automatically applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature.
+Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `agartha migrate` (or `make migrate` from source) applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature. The server doesn't do that when it starts, so run `agartha migrate` with the new version before you start it after an update.
 
 ## Usage
 
