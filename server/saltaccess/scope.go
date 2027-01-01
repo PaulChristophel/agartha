@@ -40,8 +40,14 @@ type Scope struct {
 	AllPillar bool
 	// PillarTargets are the minion matchers that apply to pillar otherwise.
 	PillarTargets []string
-	minions       anyOf
-	pillar        anyOf
+	// AllStates means that the user can apply states to all minions. Like MasterCommands, it follows
+	// Salt for everyone.
+	AllStates bool
+	// StateTargets are the minion matchers that apply to states otherwise.
+	StateTargets []string
+	states       anyOf
+	minions      anyOf
+	pillar       anyOf
 	// cache is nil without RestrictCache.
 	cache *cacheRights
 }
@@ -70,6 +76,9 @@ func Parse(permissions any) Scope {
 	scope := parseReading(entries, grantsAnything)
 	// Being able to read all minions isn't enough: "test.ping" opens that too.
 	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
+	scope.AllStates, scope.StateTargets, scope.states = matching(entries, func(functions any) bool {
+		return allowsFunction(functions, "state.apply")
+	})
 	return scope
 }
 
@@ -267,6 +276,17 @@ func (s Scope) Jobs(returnsTable string, jsonb bool) func(*gorm.DB) *gorm.DB {
 // SeesMinion reports whether the user can read a minion.
 func (s Scope) SeesMinion(id string) bool {
 	return s.AllMinions || s.minions.match(id)
+}
+
+// Commands returns the scope with what another one can run.
+func (s Scope) Commands(from Scope) Scope {
+	s.MasterCommands, s.AllStates, s.StateTargets, s.states = from.MasterCommands, from.AllStates, from.StateTargets, from.states
+	return s
+}
+
+// AppliesStatesTo reports whether the user can apply states to a minion.
+func (s Scope) AppliesStatesTo(id string) bool {
+	return s.AllStates || s.states.match(id)
 }
 
 // SeesJobsOf reports whether the user can read the job results of a minion.

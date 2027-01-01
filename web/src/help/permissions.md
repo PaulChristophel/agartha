@@ -42,6 +42,7 @@ Salt allows single functions on single minions. You may be able to use `test.pin
 <<<<<<< HEAD
 | Restart minions that don't answer a playbook | Also `test.ping` and `service.restart` on those minions |
 =======
+| Make states from Agartha part of a highstate | `state.apply` on all of those minions |
 | See the files of the Salt master | `file_roots.list_roots` and `file_roots.read` as wheel functions, or the same of `pillar_roots` |
 >>>>>>> 622610a (feat: show and write Salt states and pillar)
 | Delete minions | `key.delete` as a wheel function and the runner `cache.flush` |

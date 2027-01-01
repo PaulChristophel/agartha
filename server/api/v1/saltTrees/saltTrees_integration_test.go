@@ -65,8 +65,13 @@ func TestTrees(t *testing.T) {
 		router := gin.New()
 		AddRoutes(router.Group("", func(c *gin.Context) {
 			c.Set("auth_user", as)
-			saltaccess.Set(c, saltaccess.Everything())
-		}), database, nil)
+			// Salt lets Ann apply states to web* only.
+			scope := saltaccess.Everything()
+			if as.ID == ann.ID {
+				scope = scope.Commands(saltaccess.Parse([]any{map[string]any{"web*": "state.apply"}}))
+			}
+			saltaccess.Set(c, scope)
+		}), database, nil, func() []string { return nil })
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
 		require.Equal(t, status, response.Code, response.Body.String())
@@ -79,7 +84,7 @@ func TestTrees(t *testing.T) {
 	count := func(as model.AuthUser, path string) int {
 		t.Helper()
 		router := gin.New()
-		AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", as) }), database, nil)
+		AddRoutes(router.Group("", func(c *gin.Context) { c.Set("auth_user", as) }), database, nil, nil)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
@@ -125,6 +130,30 @@ func TestTrees(t *testing.T) {
 	require.NoError(t, database.Raw(`SELECT encode(sha256(archive), 'hex') FROM salt_trees t JOIN salt_tree_versions v
 		ON v.tree_id = t.id AND v.version = t.version WHERE t.id = ? AND t.checksum = encode(sha256(archive), 'hex')`, web.ID).Scan(&sum).Error)
 	require.Len(t, sum, 64)
+
+	// Each environment can have states with this name, but only the owner can add them.
+	inDev := `{"kind":"states","name":"web","saltenv":"dev","changes":{"init.sls":"a"}}`
+	send(bob, http.MethodPost, "/salt_trees", inDev, 409)
+	send(root, http.MethodPost, "/salt_trees", inDev, 409)
+	dev := send(ann, http.MethodPost, "/salt_trees", inDev, 201)
+	require.Equal(t, "dev", dev.Saltenv)
+	send(ann, http.MethodPost, "/salt_trees", inDev, 409)
+	devPath := fmt.Sprintf("/salt_trees/%d", dev.ID)
+	send(ann, http.MethodPut, devPath, `{"version":1,"saltenv":"prod"}`, 400)
+
+	// What is part of a highstate can only be changed by those who may apply it there.
+	team := model.Team{Name: "web"}
+	require.NoError(t, database.Create(&team).Error)
+	require.NoError(t, database.Omit("User", "Team").Create(&model.TeamMember{TeamID: team.ID, UserID: bob.ID}).Error)
+	require.NoError(t, database.Exec("INSERT INTO team_shares (team_id, kind, object_id, role) VALUES (?, ?, ?, 'edit')", team.ID, model.SharedSaltTree, dev.ID).Error)
+	send(ann, http.MethodPut, devPath, `{"version":1,"saltenv":"dev","served":true,"minions":["*"]}`, 400)
+	send(ann, http.MethodPut, devPath, `{"version":1,"saltenv":"dev","served":true,"minions":["web*"]}`, 200)
+	send(bob, http.MethodPut, devPath, `{"version":1,"saltenv":"dev","served":true,"minions":["web*"],"changes":{"init.sls":"b"}}`, 400)
+	send(bob, http.MethodPut, devPath, `{"version":1,"saltenv":"dev","served":true,"minions":["web*"],"description":"b"}`, 200)
+	send(bob, http.MethodPut, devPath, `{"version":1,"saltenv":"dev","served":false,"minions":["web*"],"changes":{"init.sls":"b"}}`, 200)
+	send(bob, http.MethodPut, devPath, `{"version":2,"saltenv":"dev","served":true,"minions":["web*"]}`, 400)
+	send(ann, http.MethodPut, devPath, `{"version":2,"served":true,"minions":["web*"]}`, 200)
+	send(ann, http.MethodDelete, devPath, "", 204)
 
 	// Nobody can take over a name that top files may still have.
 	send(ann, http.MethodDelete, path, "", 204)

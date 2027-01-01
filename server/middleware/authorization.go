@@ -82,7 +82,8 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 	}
 }
 
-// SaltMasterCommands adds to the scope whether the user can run commands on the master. Staff and
+// SaltMasterCommands adds to the scope whether the user can run commands on the master, and where they
+// can apply states. Staff and
 // superusers need the permission from Salt too, because Salt decides what they can run.
 func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -100,9 +101,7 @@ func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
 		}
 		var permissions any
 		if json.Unmarshal([]byte(settings.SaltPermissions), &permissions) == nil {
-			scope := saltaccess.From(c)
-			scope.MasterCommands = saltaccess.Parse(permissions).MasterCommands
-			saltaccess.Set(c, scope)
+			saltaccess.Set(c, saltaccess.From(c).Commands(saltaccess.Parse(permissions)))
 		}
 		c.Next()
 	}

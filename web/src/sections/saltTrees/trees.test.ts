@@ -6,6 +6,7 @@ import {
   filesOf,
   MAX_FILE,
   toBase64,
+  applyPath,
   stateName,
   toContent,
   toRequest,
@@ -30,6 +31,11 @@ describe('states and pillar', () => {
     for (const name of ['', 'Web', 'a.b', '-a', 'a'.repeat(65)]) {
       expect(nameProblem(name)).not.toBe('');
     }
+  });
+
+  it('applies states in their environment, as a test first', () => {
+    expect(applyPath('agartha_states.web', 'base')).not.toContain('saltenv');
+    expect(applyPath('agartha_states.web', 'dev')).toContain('kwargs=saltenv%3Ddev');
   });
 
   it('sends text as text and other files in base64', () => {

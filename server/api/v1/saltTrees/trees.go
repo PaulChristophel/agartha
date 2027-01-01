@@ -52,20 +52,25 @@ var (
 	errVersion  = errors.New("the version doesn't exist")
 )
 
+// saltenvPattern leaves out __env__, which stands for every environment in Salt.
+var saltenvPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
 // namePattern has no dots, because they separate folders in the names of states.
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // Tree describes stored states or pillar without the files.
 type Tree struct {
-	ID          uint          `json:"id"`
-	Kind        string        `json:"kind" enums:"states,pillar"`
-	Name        string        `json:"name" example:"web"`
+	ID   uint   `json:"id"`
+	Kind string `json:"kind" enums:"states,pillar"`
+	Name string `json:"name" example:"web"`
+	// Saltenv is the environment of Salt that has the states.
+	Saltenv     string        `json:"saltenv" example:"base"`
 	Description string        `json:"description"`
 	Shared      bool          `json:"shared"`
 	Teams       []teams.Share `json:"teams"`
 	// Served tells whether the Salt master gets the latest version.
 	Served bool `json:"served"`
-	// Minions are the globs of the minions that get the pillar.
+	// Minions are the globs of the minions that get the pillar, or the states with each highstate.
 	Minions  []string `json:"minions" example:"web*"`
 	Owner    string   `json:"owner"`
 	Editable bool     `json:"editable"`
@@ -94,9 +99,11 @@ type Version struct {
 
 // Input is what a client sends to create or change a tree.
 type Input struct {
-	// Kind and Name can't be changed later.
-	Kind        string `json:"kind" enums:"states,pillar"`
-	Name        string `json:"name" example:"web"`
+	// Kind, Name and Saltenv can't be changed later.
+	Kind string `json:"kind" enums:"states,pillar"`
+	Name string `json:"name" example:"web"`
+	// Saltenv is base by default. Pillar has no other.
+	Saltenv     string `json:"saltenv" example:"base"`
 	Description string `json:"description"`
 	Shared      bool   `json:"shared"`
 	// Teams that may see or edit it. Without this list, they stay as they are.
@@ -113,7 +120,10 @@ type Input struct {
 	Version int `json:"version"`
 }
 
-type handler struct{ database *gorm.DB }
+type handler struct {
+	database     *gorm.DB
+	environments func() []string
+}
 
 // list retrieves the states or pillar that the caller can see.
 //
@@ -142,7 +152,7 @@ func (h handler) list(c *gin.Context) {
 	var stored []model.SaltTree
 	err := h.database.WithContext(c.Request.Context()).Preload("User").
 		Where(teams.Visible(model.SharedSaltTree, user.ID)).Where("kind = ?", kind).
-		Order("name").Find(&stored).Error
+		Order("name, saltenv").Find(&stored).Error
 	if err != nil {
 		fail(c, "list", err)
 		return
@@ -240,7 +250,7 @@ func (h handler) versions(c *gin.Context) {
 // create stores states or pillar.
 //
 //	@Summary		Store states or pillar.
-//	@Description	Stores a folder of Salt states with the files that they use, or pillar for some minions, as version 1. With served, the Salt master offers the states to all minions as agartha_states.NAME, or gives the pillar to the chosen minions under agartha_pillar:NAME, if it has the modules for that. Pillar is a single file named init.sls with plain YAML, because templates would run on the master. Minions must be IDs or globs that the caller's Salt permissions cover. A name that someone else used before can only be taken over by a superuser.
+//	@Description	Stores a folder of Salt states with the files that they use, or pillar for some minions, as version 1. With served, the Salt master offers the states to all minions as agartha_states.NAME, or gives the pillar to the chosen minions under agartha_pillar:NAME, if it has the modules for that. Pillar is a single file named init.sls with plain YAML, because templates would run on the master. Minions must be IDs or globs that the caller's Salt permissions cover. States with minions are part of their highstate, if the master has the module for that, which needs an init.sls and the right to run state.apply on them. States can be in any environment that salt.state_environments allows, and each can have some with the same name. A name that someone else used before can only be taken over by a superuser.
 //	@Tags			SaltTrees
 //	@Accept			json
 //	@Produce		json
@@ -270,6 +280,13 @@ func (h handler) create(c *gin.Context) {
 		httputil.NewError(c, http.StatusBadRequest, "The name needs 1 to 64 lowercase letters, digits, - or _, and must start with a letter or digit.")
 		return
 	}
+	if input.Saltenv == "" {
+		input.Saltenv = "base"
+	}
+	if problem := h.checkSaltenv(input.Kind, input.Saltenv); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
 	if problem := checkMinions(input.Kind, input.Minions, nil, saltaccess.From(c)); problem != "" {
 		httputil.NewError(c, http.StatusBadRequest, problem)
 		return
@@ -289,14 +306,14 @@ func (h handler) create(c *gin.Context) {
 		return
 	}
 	tree := model.SaltTree{
-		Kind: input.Kind, Name: input.Name, Description: input.Description, UserID: user.ID,
+		Kind: input.Kind, Name: input.Name, Saltenv: input.Saltenv, Description: input.Description, UserID: user.ID,
 		Shared: input.Shared, Served: input.Served, Minions: input.Minions, Version: 1,
 		Checksum: checksum(archive),
 	}
 	version := model.SaltTreeVersion{Version: 1, Archive: archive, UserID: user.ID}
 	audit.From(c).Describe("%s%s", describe(tree), sharing.Note)
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := claimName(tx, tree.Kind, tree.Name, user); err != nil {
+		if err := claimName(tx, tree, user); err != nil {
 			return err
 		}
 		if err := tx.Omit("User").Create(&tree).Error; err != nil {
@@ -329,21 +346,22 @@ func (h handler) create(c *gin.Context) {
 
 // claimName makes sure that nobody else had the name before. Otherwise, their states could be replaced
 // where top files still name them.
-func claimName(tx *gorm.DB, kind, name string, user model.AuthUser) error {
-	claim := model.SaltTreeName{Kind: kind, Name: name, UserID: user.ID}
+func claimName(tx *gorm.DB, tree model.SaltTree, user model.AuthUser) error {
+	claim := model.SaltTreeName{Kind: tree.Kind, Name: tree.Name, UserID: user.ID}
 	// This also waits for others who want the same name now.
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&claim).Error; err != nil {
 		return err
 	}
-	var taken int64
-	if err := tx.Model(&model.SaltTree{}).Where("kind = ? AND name = ?", kind, name).Count(&taken).Error; err != nil {
+	var used []string
+	if err := tx.Model(&model.SaltTree{}).Where("kind = ? AND name = ?", tree.Kind, tree.Name).Pluck("saltenv", &used).Error; err != nil {
 		return err
 	}
-	if taken > 0 {
+	if slices.Contains(used, tree.Saltenv) {
 		return errTaken
 	}
-	claims := tx.Model(&model.SaltTreeName{}).Where("kind = ? AND name = ?", kind, name)
-	if !user.IsSuperuser {
+	claims := tx.Model(&model.SaltTreeName{}).Where("kind = ? AND name = ?", tree.Kind, tree.Name)
+	// Superusers can't take it over either while the owner has it in another environment.
+	if !user.IsSuperuser || len(used) > 0 {
 		claims = claims.Where("user_id = ?", user.ID)
 	}
 	result := claims.Update("user_id", user.ID)
@@ -356,7 +374,7 @@ func claimName(tx *gorm.DB, kind, name string, user model.AuthUser) error {
 // update changes states or pillar.
 //
 //	@Summary		Change states or pillar written in Agartha.
-//	@Description	Stores changed files as a new version, which the Salt master offers soon after if served is set. The owner can change them, and so can teams with the edit role and superusers. Only the owner and superusers can change with whom they are shared. The request fails when there is a newer version than the one given.
+//	@Description	Stores changed files as a new version, which the Salt master offers soon after if served is set. The owner can change them, and so can teams with the edit role and superusers. Changed files of states that are part of a highstate need the right to run state.apply on all of its minions. Only the owner and superusers can change with whom they are shared. The request fails when there is a newer version than the one given.
 //	@Tags			SaltTrees
 //	@Accept			json
 //	@Produce		json
@@ -384,12 +402,8 @@ func (h handler) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if (input.Name != "" && input.Name != tree.Name) || (input.Kind != "" && input.Kind != tree.Kind) {
-		httputil.NewError(c, http.StatusBadRequest, "The name can't be changed, because top files and other states may refer to it.")
-		return
-	}
-	if problem := checkMinions(tree.Kind, input.Minions, tree.Minions, saltaccess.From(c)); problem != "" {
-		httputil.NewError(c, http.StatusBadRequest, problem)
+	if (input.Name != "" && input.Name != tree.Name) || (input.Kind != "" && input.Kind != tree.Kind) || (input.Saltenv != "" && input.Saltenv != tree.Saltenv) {
+		httputil.NewError(c, http.StatusBadRequest, "The name and the environment can't be changed, because top files and other states may refer to it.")
 		return
 	}
 	sharing, ok := access.ShareFrom(c, tree.ID, tree.UserID, tree.Shared, input.Shared, input.Teams)
@@ -417,6 +431,15 @@ func (h handler) update(c *gin.Context) {
 	}
 
 	changed := !bytes.Equal(archive, latest.Archive)
+	before := tree.Minions
+	if tree.Kind == model.TreeStates && input.Served && (changed || !tree.Served) {
+		// This runs on all of them with their next highstate, whoever chose them.
+		before = nil
+	}
+	if problem := checkMinions(tree.Kind, input.Minions, before, saltaccess.From(c)); problem != "" {
+		httputil.NewError(c, http.StatusBadRequest, problem)
+		return
+	}
 	tree.Description, tree.Shared, tree.Served, tree.Minions = input.Description, input.Shared, input.Served, input.Minions
 	version := latest
 	if changed {
@@ -554,18 +577,23 @@ func (h handler) answer(c *gin.Context, status int, tree model.SaltTree, version
 // describe tells the audit log what something is and whether the master gets it.
 func describe(tree model.SaltTree) string {
 	text := fmt.Sprintf("%s %s, version %d", tree.Kind, tree.Name, tree.Version)
+	if tree.Kind == model.TreeStates {
+		text = fmt.Sprintf("states %s in %s, version %d", tree.Name, tree.Saltenv, tree.Version)
+	}
 	switch {
 	case !tree.Served:
 		return text + ", not offered to Salt"
 	case tree.Kind == model.TreePillar:
 		return text + ", for " + strings.Join(tree.Minions, ", ")
+	case len(tree.Minions) > 0:
+		return text + ", in the highstate of " + strings.Join(tree.Minions, ", ")
 	}
 	return text + ", offered to Salt"
 }
 
 func toTree(tree model.SaltTree, access teams.Access) Tree {
 	return Tree{
-		ID: tree.ID, Kind: tree.Kind, Name: tree.Name, Description: tree.Description, Shared: tree.Shared,
+		ID: tree.ID, Kind: tree.Kind, Name: tree.Name, Saltenv: tree.Saltenv, Description: tree.Description, Shared: tree.Shared,
 		Teams: access.Shares(tree.ID), Served: tree.Served, Minions: append([]string{}, tree.Minions...),
 		Owner: tree.User.Username, Editable: access.CanEdit(tree.ID, tree.UserID), Manageable: access.CanManage(tree.UserID),
 		Version: tree.Version, CreatedAt: tree.CreatedAt, UpdatedAt: tree.UpdatedAt,
@@ -592,14 +620,32 @@ func bindInput(c *gin.Context) (Input, bool) {
 
 func validKind(kind string) bool { return kind == model.TreeStates || kind == model.TreePillar }
 
-// checkMinions returns what is wrong with the minions of pillar, or an empty text. Users can only add
-// those that Salt lets them see, so that they can't put data into the pillar of everyone.
-func checkMinions(kind string, minions, before []string, scope saltaccess.Scope) string {
-	if kind != model.TreePillar {
-		if len(minions) > 0 {
-			return "Only pillar is for chosen minions."
+// checkSaltenv returns what is wrong with an environment, or an empty text.
+func (h handler) checkSaltenv(kind, saltenv string) string {
+	if kind == model.TreePillar {
+		if saltenv != "base" {
+			return "Only states can be in another environment than base."
 		}
 		return ""
+	}
+	if !saltenvPattern.MatchString(saltenv) {
+		return "The environment needs 1 to 64 letters, digits, - or _, and must start with a letter or digit."
+	}
+	if allowed := h.environments(); len(allowed) > 0 && !slices.Contains(allowed, saltenv) {
+		return fmt.Sprintf("States can't be in the environment %s here. Choose one of these: %s.", saltenv, strings.Join(allowed, ", "))
+	}
+	return ""
+}
+
+// checkMinions returns what is wrong with the minions, or an empty text. Users can only add those that
+// Salt lets them see to pillar, so that they can't put data into the pillar of everyone. States run on
+// the minions, so for those Salt must let them apply states.
+func checkMinions(kind string, minions, before []string, scope saltaccess.Scope) string {
+	all, targets, covers := scope.AllMinions, scope.Targets, scope.SeesMinion
+	refusal := "Your Salt permissions don't cover %s."
+	if kind == model.TreeStates {
+		all, targets, covers = scope.AllStates, scope.StateTargets, scope.AppliesStatesTo
+		refusal = "Your Salt permissions don't let you run state.apply on %s, where these states are part of the highstate."
 	}
 	if len(minions) > maxPatterns {
 		return fmt.Sprintf("Choose at most %d minions or patterns.", maxPatterns)
@@ -608,15 +654,20 @@ func checkMinions(kind string, minions, before []string, scope saltaccess.Scope)
 		if len(pattern) > 255 || strings.ContainsFunc(pattern, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 			return fmt.Sprintf("%q is not the ID of a minion or a pattern such as web*.", pattern)
 		}
-		if scope.AllMinions || slices.Contains(before, pattern) || slices.Contains(scope.Targets, pattern) {
+		if all || slices.Contains(before, pattern) || slices.Contains(targets, pattern) {
 			continue
 		}
-		if strings.ContainsAny(pattern, "*?[") {
-			return fmt.Sprintf("Your Salt permissions don't cover %s. Use single minions, or a pattern from your permissions: %s.", pattern, strings.Join(scope.Targets, ", "))
+		problem := fmt.Sprintf(refusal, pattern)
+		if !strings.ContainsAny(pattern, "*?[") {
+			if !covers(pattern) {
+				return problem
+			}
+			continue
 		}
-		if !scope.SeesMinion(pattern) {
-			return fmt.Sprintf("Your Salt permissions don't cover %s.", pattern)
+		if len(targets) > 0 {
+			problem += " Use single minions, or a pattern from your permissions: " + strings.Join(targets, ", ") + "."
 		}
+		return problem
 	}
 	return ""
 }
@@ -654,6 +705,9 @@ func build(kind string, archive []byte, input Input) ([]byte, error) {
 			return nil, errors.New("the pillar must be text in UTF-8")
 		}
 		return archive, checkPillar(files[0].Content)
+	}
+	if len(input.Minions) > 0 && !slices.ContainsFunc(files, func(file playbooks.File) bool { return file.Path == "init.sls" }) {
+		return nil, errors.New("states need an init.sls to be part of a highstate")
 	}
 	return archive, nil
 }

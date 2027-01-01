@@ -262,6 +262,13 @@ Under **Written in Agartha**, users write states, with the files that those use,
     - agartha
   ```
 
+- For states that are part of the highstate of chosen minions, also put [extras/tops/agartha.py](extras/tops/agartha.py) in `<extension_modules>/tops/`, and turn it on:
+
+  ```yaml
+  master_tops:
+    agartha: true
+  ```
+
 - For pillar, use the current [extras/pillar/agartha.py](extras/pillar/agartha.py), which also delivers [credentials](#credentials), and turn on `written_pillar`:
 
   ```yaml
@@ -270,18 +277,21 @@ Under **Written in Agartha**, users write states, with the files that those use,
         written_pillar: true
   ```
 
-- Both need psycopg2 or psycopg 3, and the pillar module also needs cryptography. They find Agartha's database as described [below](#credentials). The master's database user needs SELECT on `salt_trees` and `salt_tree_versions`, which Agartha creates when it is updated. Restart the master afterwards.
+- All of them need psycopg2 or psycopg 3, and the pillar module also needs cryptography. They find Agartha's database as described [below](#credentials). The master's database user needs SELECT on `salt_trees` and `salt_tree_versions`, which Agartha creates when it is updated. Restart the master afterwards.
 
 How Salt uses them:
 
 - The states named `web` are in `salt://agartha_states/web/`, and `state.apply agartha_states.web` applies their `init.sls`. A `top.sls` of yours can name them too. Users can't put anything outside that folder, so they can't add a top file or custom modules.
-- **All minions can read the states and their files**, as with everything on Salt's file server. Offering states applies them nowhere, but a change reaches whatever already uses them. Whoever may edit them decides what they do there.
+- **All minions can read the states and their files**, as with everything on Salt's file server. Offering states without minions applies them nowhere, but a change reaches whatever already uses them, such as your top files. Whoever may edit them decides what they do there.
+- **Part of the highstate of** adds the states to the highstate of the minions with these IDs or globs, besides what your `top.sls` says. Agartha never changes that file. They then also run with each scheduled highstate, so users can only choose minions on which Salt lets them run `state.apply`, and superusers need that permission too. So does everyone who changes the files of such states, for all of their minions. Agartha checks this when someone saves. The states stay when that user loses the permission later.
+- Each set of states is in one environment (`saltenv`), `base` by default. Different environments can have states with the same name, for example to try them in `dev` before `prod`, and **Copy to another environment** makes a copy. An environment doesn't have to be in your `file_roots`, because this fileserver adds it. Limit the names with `salt.state_environments`, such as `[base, dev, prod]`.
+- `state.apply agartha_states.web saltenv=dev` applies states of another environment. A highstate takes the states of all environments that are chosen for the minion, unless the minion has a `saltenv` of its own or the command names one. Then it only takes those of that one.
 - As with all states, `salt-ssh` and the runner `state.orchestrate` render templates on the master. Only use states with them whose authors you trust with the master.
 - Files don't have to be text. One may have up to 2 MB, and all files of a version 10 MB, or 5 MB compressed.
 - The pillar named `web` is in `agartha_pillar:web`, so it can't replace any other pillar. It is plain YAML of up to 64 KB, because templates would run on the master.
 - Users choose the minions for pillar by ID or with globs, and can only add those that their Salt permissions cover.
 - **Pillar written in Agartha isn't encrypted in the database.** Passwords belong in [credentials](#credentials).
-- The master keeps states in `<cachedir>/agartha_states` and pillar in `<cachedir>/agartha_pillar`. It only gets those from the database whose checksum changed, and goes on with what it has while the database is down. It looks for changed states every 10 seconds, or as `agartha.states_interval` says. The states are in the environment `base`, or the one in `agartha.saltenv`.
+- The master keeps states in `<cachedir>/agartha_states` and pillar in `<cachedir>/agartha_pillar`. It only gets those from the database whose checksum changed, and goes on with what it has while the database is down. It looks for changed states every 10 seconds, or as `agartha.states_interval` says.
 - A name stays with its owner after they delete the states or pillar, because top files may still have it. Only a superuser can take it over.
 
 ### Following a Git repository

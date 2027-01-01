@@ -1,5 +1,5 @@
 import React, { lazy, useState, Suspense } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -33,7 +33,16 @@ import TreeFiles from './TreeFiles.tsx';
 import SharingFields from '../teams/SharingFields.tsx';
 import type { Sharing } from '../../hooks/teams/useTeams.ts';
 import { readText, fromBase64 } from '../playbooks/projectFiles.ts';
-import { LABELS, applyPath, toRequest, type Edits, nameProblem, PILLAR_FILE } from './trees.ts';
+import {
+  LABELS,
+  applyPath,
+  copyFiles,
+  toRequest,
+  type Edits,
+  nameProblem,
+  PILLAR_FILE,
+  saltenvProblem,
+} from './trees.ts';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
 
@@ -49,6 +58,7 @@ const EXAMPLES: Record<TreeKind, string> = {
 
 interface Draft extends Sharing {
   name: string;
+  saltenv: string;
   description: string;
   served: boolean;
   minions: string[];
@@ -59,6 +69,7 @@ const FIELDS = ['description', 'served', 'shared', 'teams', 'minions'] as const;
 
 const draftOf = (tree: SaltTreeDetail): Draft => ({
   name: tree.name,
+  saltenv: tree.saltenv,
   description: tree.description,
   served: tree.served,
   shared: tree.shared,
@@ -138,7 +149,7 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
   const old = tree !== undefined && tree.content_version !== tree.version;
   const filesChanged = Object.keys(draft.edits).length > 0;
   const dirty = filesChanged || FIELDS.some((field) => draft[field] !== saved[field]);
-  const problem = tree ? '' : nameProblem(draft.name);
+  const problem = tree ? '' : nameProblem(draft.name) || saltenvProblem(draft.saltenv);
   const key = kind === 'states' ? 'agartha_states.' : 'agartha_pillar:';
   const update = (change: Partial<Draft>) => {
     saveTree.reset();
@@ -175,6 +186,7 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
           {tree && (
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               Owned by {tree.owner}
+              {kind === 'states' && `, in the environment ${tree.saltenv}`}
             </Typography>
           )}
         </Box>
@@ -191,12 +203,25 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
           required
           label="Name"
           value={draft.name}
-          error={draft.name !== '' && problem !== ''}
+          error={draft.name !== '' && nameProblem(draft.name) !== ''}
           helperText={
-            (draft.name && problem) ||
+            (draft.name && nameProblem(draft.name)) ||
             `Salt knows it as ${key}${draft.name || 'NAME'}. The name can’t be changed later.`
           }
           onChange={(event) => update({ name: event.target.value })}
+        />
+      )}
+      {!tree && kind === 'states' && (
+        <TextField
+          required
+          label="Environment"
+          value={draft.saltenv}
+          error={draft.saltenv !== '' && saltenvProblem(draft.saltenv) !== ''}
+          helperText={
+            (draft.saltenv && saltenvProblem(draft.saltenv)) ||
+            'The saltenv of Salt, such as base, dev or prod. Each can have states with the same name. It can’t be changed later.'
+          }
+          onChange={(event) => update({ saltenv: event.target.value })}
         />
       )}
       <TextField
@@ -206,30 +231,33 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
         disabled={!editable}
         onChange={(event) => update({ description: event.target.value })}
       />
-      {kind === 'pillar' && (
-        <Autocomplete
-          multiple
-          freeSolo
-          // Leaving the field keeps what was typed.
-          autoSelect
-          options={[]}
-          value={draft.minions}
-          disabled={!editable}
-          onChange={(_event, minions) =>
-            update({ minions: minions.map((minion) => minion.trim()).filter(Boolean) })
-          }
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label="Minions"
-              helperText="IDs of minions, or patterns such as web*. Press Enter after each."
-            />
-          )}
-        />
-      )}
+      <Autocomplete
+        multiple
+        freeSolo
+        // Leaving the field keeps what was typed.
+        autoSelect
+        options={[]}
+        value={draft.minions}
+        disabled={!editable}
+        onChange={(_event, minions) =>
+          update({ minions: minions.map((minion) => minion.trim()).filter(Boolean) })
+        }
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            label={kind === 'states' ? 'Part of the highstate of' : 'Minions'}
+            helperText={`IDs of minions, or patterns such as web*. Press Enter after each.${
+              kind === 'states'
+                ? ' Leave this empty to only apply the states by hand or from a top file.'
+                : ''
+            }`}
+          />
+        )}
+      />
       {kind === 'states' ? (
         <TreeFiles
           name={tree?.name ?? (problem ? '' : draft.name)}
+          saltenv={draft.saltenv}
           archive={tree?.archive ?? ''}
           files={tree?.files ?? []}
           edits={draft.edits}
@@ -257,7 +285,11 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
         />
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {kind === 'states'
-            ? `All minions can then read these files, and get the states where someone applies ${key}${draft.name || 'NAME'}. Saving changes what they get.`
+            ? `All minions can then read these files, and get the states where someone applies ${key}${draft.name || 'NAME'}. ${
+                draft.minions.length > 0
+                  ? `Each highstate of ${draft.minions.join(', ')} applies them too, also scheduled ones.`
+                  : 'Saving changes what they get.'
+              }`
             : `The chosen minions then get this under ${key}${draft.name || 'NAME'}, as soon as their pillar is refreshed.`}{' '}
           <HelpLink to="states-and-pillar#write-your-own">
             The master must be set up for it.
@@ -284,7 +316,11 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
           </Button>
         )}
         {tree && kind === 'states' && tree.served && (
-          <Button component={Link} to={applyPath(key + tree.name)} disabled={dirty || old}>
+          <Button
+            component={Link}
+            to={applyPath(key + tree.name, tree.saltenv)}
+            disabled={dirty || old}
+          >
             Apply to minions…
           </Button>
         )}
@@ -299,6 +335,14 @@ const TreeEditor: React.FC<{ kind: TreeKind; stored?: SaltTreeDetail; initial: D
             }
           >
             Download
+          </Button>
+        )}
+        {tree && (
+          <Button
+            disabled={dirty}
+            onClick={() => navigate(`/${kind}/new`, { state: { copyOf: tree } })}
+          >
+            {kind === 'states' ? 'Copy to another environment' : 'Make a copy'}
           </Button>
         )}
         {tree?.manageable && (
@@ -348,19 +392,23 @@ const StoredTree: React.FC<{ kind: TreeKind; id: string }> = ({ kind, id }) => {
 /** Shows states or pillar that were written in Agartha, or a form for new ones. */
 const TreeView: React.FC<{ kind: TreeKind }> = ({ kind }) => {
   const { id = 'new' } = useParams();
+  const { state } = useLocation() as { state: { copyOf?: SaltTreeDetail } | null };
+  const source = state?.copyOf;
   if (id !== 'new') return <StoredTree key={id} kind={kind} id={id} />;
   return (
     <TreeEditor
       key="new"
       kind={kind}
       initial={{
-        name: '',
-        description: '',
+        // States keep their name in another environment. Pillar needs another name.
+        name: source && kind === 'states' ? source.name : '',
+        saltenv: source && kind === 'states' ? '' : 'base',
+        description: source?.description ?? '',
         served: false,
         shared: false,
         teams: [],
         minions: [],
-        edits: { [PILLAR_FILE]: EXAMPLES[kind] },
+        edits: source ? copyFiles(fromBase64(source.archive)) : { [PILLAR_FILE]: EXAMPLES[kind] },
       }}
     />
   );

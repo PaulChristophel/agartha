@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from 'fflate';
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { Route, Routes, MemoryRouter } from 'react-router-dom';
@@ -32,6 +33,7 @@ const stored = {
   id: 3,
   kind: 'states',
   name: 'web',
+  saltenv: 'base',
   description: '',
   served: true,
   shared: false,
@@ -145,6 +147,33 @@ describe('written states and pillar', () => {
         uploads: { 'files/logo.png': 'iQD/' },
       })
     );
+  });
+
+  it('copies states to another environment', async () => {
+    const user = userEvent.setup();
+    const zip = zipSync({ 'init.sls': strToU8('a'), 'a.bin': new Uint8Array([0x89, 0, 0xff]) });
+    const tree = {
+      ...stored,
+      files: ['a.bin', 'init.sls'],
+      archive: btoa(String.fromCharCode(...zip)),
+    };
+    mocks.get.mockImplementation(async (url: string) => ({ data: url.endsWith('/3') ? tree : [] }));
+    show('/states/3');
+    await user.click(await screen.findByRole('button', { name: 'Copy to another environment' }));
+    expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('web');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: /^Environment/ }), 'prod');
+    await user.type(screen.getByLabelText('Part of the highstate of'), 'web*{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      name: 'web',
+      saltenv: 'prod',
+      served: false,
+      minions: ['web*'],
+      changes: { 'init.sls': 'a' },
+      uploads: { 'a.bin': 'iQD/' },
+    });
   });
 
   it('saves pillar for the minions that were typed', async () => {

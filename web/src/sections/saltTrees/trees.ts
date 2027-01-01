@@ -26,6 +26,12 @@ export const nameProblem = (name: string) =>
     ? ''
     : 'Use up to 64 lowercase letters, digits, - and _, starting with a letter or digit.';
 
+/** Explains why an environment can't be used, or returns an empty string. */
+export const saltenvProblem = (saltenv: string) =>
+  /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(saltenv)
+    ? ''
+    : 'Use up to 64 letters, digits, - and _, starting with a letter or digit.';
+
 /** Returns the name for state.apply of a file in the states with the given name. */
 export function stateName(name: string, path: string): string | null {
   if (!path.endsWith('.sls')) return null;
@@ -37,7 +43,7 @@ export function stateName(name: string, path: string): string | null {
 }
 
 /** Opens the Run page with the states filled in, as a test first. */
-export const applyPath = (state: string) =>
+export const applyPath = (state: string, saltenv: string) =>
   runPath({
     client: 'local',
     async: true,
@@ -47,7 +53,7 @@ export const applyPath = (state: string) =>
     tgtType: 'glob',
     fun: 'state.apply',
     args: [state],
-    kwargs: { test: true },
+    kwargs: { ...(saltenv === 'base' ? {} : { saltenv }), test: true },
   });
 
 export function toBase64(data: Uint8Array): string {
@@ -74,6 +80,15 @@ export function toRequest(edits: Edits): Pick<TreeInput, 'changes' | 'uploads'> 
 export const toContent = (data: Uint8Array<ArrayBuffer>) => decodeText(data) ?? data;
 
 const IGNORED = /^(\.git|\.github|\.gitlab|__MACOSX)\/|(^|\/)\.DS_Store$/;
+
+/** Returns stored files as if they were new, for a copy. */
+export const copyFiles = (archive: Uint8Array): Edits =>
+  Object.fromEntries(
+    Object.entries(unzipSync(archive)).map(([path, data]) => [
+      path,
+      toContent(data as Uint8Array<ArrayBuffer>),
+    ])
+  );
 
 /** Unpacks a zip file. If all states in it are in one folder, that folder is left out. */
 export function unpack(archive: Uint8Array): Record<string, Uint8Array<ArrayBuffer>> {

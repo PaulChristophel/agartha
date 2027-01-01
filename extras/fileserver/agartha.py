@@ -3,7 +3,8 @@ Salt states that users write in Agartha.
 
 Serves the states that Agartha offers to the master, with the files that they use, to all minions:
 the states ``web`` are in ``salt://agartha_states/web/``, so that
-``state.apply agartha_states.web`` applies their ``init.sls``. Everything is below
+``state.apply agartha_states.web`` applies their ``init.sls``. Each is in the environment (saltenv)
+that its author chose, which doesn't have to be in ``file_roots``. Everything is below
 ``agartha_states``, so users can't add a top file, custom modules or anything else that minions
 would use on their own.
 
@@ -16,12 +17,9 @@ would use on their own.
 Finds Agartha's database like the agartha ext_pillar: under ``agartha.db.*``, or else in the
 settings of the ``pg_pool`` cache and returner, the ``pgupsert`` returner or the
 ``pgjsonb_upsert`` returner. The master's database user needs SELECT on ``salt_trees`` and
-``salt_tree_versions``. These options are for this module:
+``salt_tree_versions``.
 
-``agartha.saltenv``
-    The environment that has the states, ``base`` by default.
-``agartha.states_interval``
-    How many seconds may pass until the master sees a change, 10 by default.
+``agartha.states_interval`` is how many seconds may pass until the master sees a change, 10 by default.
 
 The master keeps the files in ``<cachedir>/agartha_states``, and only gets those from the database whose
 checksum changed. While the database is down, it goes on with what it has.
@@ -135,14 +133,10 @@ def _cache():
     return os.path.join(__opts__["cachedir"], PREFIX)
 
 
-def _saltenv():
-    return __opts__.get("agartha.saltenv", "base")
-
-
 def _read_index():
-    """Returns the folder in the cache for the states of each name."""
+    """Returns the folder in the cache for the states of each name, by environment."""
     try:
-        with open(os.path.join(_cache(), "index.json"), encoding="utf-8") as file:
+        with open(os.path.join(_cache(), "environments.json"), encoding="utf-8") as file:
             return json.load(file)
     except (OSError, ValueError):
         return {}
@@ -153,7 +147,7 @@ def _write_index(index):
     handle, path = tempfile.mkstemp(dir=_cache(), prefix=".index-")
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(index, file)
-    os.replace(path, os.path.join(_cache(), "index.json"))
+    os.replace(path, os.path.join(_cache(), "environments.json"))
 
 
 def _unpack(archive, target):
@@ -191,10 +185,12 @@ def _refresh():
     try:
         rows = _query(
             settings,
-            "SELECT id, name, version, checksum FROM salt_trees WHERE kind = 'states' AND served",
+            "SELECT id, saltenv, name, version, checksum FROM salt_trees"
+            " WHERE kind = 'states' AND served",
         )
-        wanted = {name: checksum for _, name, _, checksum in rows}
-        for number, name, version, checksum in rows:
+        wanted = {}
+        for number, saltenv, name, version, checksum in rows:
+            wanted.setdefault(saltenv, {})[name] = checksum
             target = os.path.join(_cache(), checksum)
             if os.path.isdir(target):
                 continue
@@ -205,7 +201,7 @@ def _refresh():
             )
             if not found:
                 # Deleted in between.
-                del wanted[name]
+                del wanted[saltenv][name]
             elif hashlib.sha256(bytes(found[0][0])).hexdigest() != checksum:
                 raise ValueError(f"the checksum of {name} is wrong")
             else:
@@ -216,7 +212,7 @@ def _refresh():
         _write_index(index)
         return index
     _write_index(wanted)
-    _remove_old(set(wanted.values()))
+    _remove_old({folder for states in wanted.values() for folder in states.values()})
     return wanted
 
 
@@ -245,7 +241,7 @@ def _remove_old(used):
 def _index():
     """Returns the index, and looks for changes now and then."""
     try:
-        age = time.time() - os.path.getmtime(os.path.join(_cache(), "index.json"))
+        age = time.time() - os.path.getmtime(os.path.join(_cache(), "environments.json"))
     except OSError:
         return _refresh()
     if 0 <= age < __opts__.get("agartha.states_interval", 10):
@@ -261,7 +257,7 @@ def envs():
     """
     Return the file server environments
     """
-    return [_saltenv()]
+    return sorted(_index())
 
 
 def update():
@@ -278,9 +274,9 @@ def find_file(path, saltenv="base", **kwargs):  # pylint: disable=unused-argumen
     missing = {"path": "", "rel": ""}
     path = os.path.normpath(path)
     parts = path.split(os.sep, 2)
-    if saltenv != _saltenv() or len(parts) != 3 or parts[0] != PREFIX or _ignored(path):
+    if len(parts) != 3 or parts[0] != PREFIX or _ignored(path):
         return missing
-    folder = _index().get(parts[1])
+    folder = _index().get(saltenv, {}).get(parts[1])
     if folder is None:
         return missing
     # The path is normal, so it can't lead out of the folder.
@@ -323,9 +319,7 @@ def file_hash(load, fnd):
 def _paths(load):
     """Returns the files and the folders in the environment."""
     files, folders = [], set()
-    if load.get("saltenv") != _saltenv():
-        return files, folders
-    for name, folder in _index().items():
+    for name, folder in _index().get(load.get("saltenv"), {}).items():
         root = os.path.join(_cache(), folder)
         for current, _, names in os.walk(root):
             below = os.path.normpath(os.path.join(PREFIX, name, os.path.relpath(current, root)))

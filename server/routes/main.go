@@ -427,7 +427,8 @@ func addServerRoutes(router *gin.Engine) {
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
 	playbookSyncer = playbooks.NewSyncer(follower)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer, func() string { return config.Current().Playbooks.PipIndex })
-	saltTrees.AddRoutes(saltOperational, db.DB, saltClient)
+	saltTrees.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, saltClient,
+		func() []string { return config.Current().Salt.StateEnvironments })
 	validate.AddRoutes(grpV1)
 	updateChecks := func() bool { return config.Current().Updates.Check }
 	updateChecker = &changelog.Checker{
