@@ -20,6 +20,8 @@ import ThumbDownOffAltIcon from '@mui/icons-material/ThumbDownOffAlt';
 
 import useKeys from 'src/hooks/netapi/wheel/useKeys.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 interface KeysWidgetProps {
   sx?: SxProps<Theme>;
   [key: string]: unknown; // To allow other props
@@ -54,7 +56,9 @@ const KeysWidget: React.FC<KeysWidgetProps> = ({ sx, ...other }) => {
               {error ? (
                 <TableRow>
                   <TableCell colSpan={2} align="center">
-                    <Typography color="error">Failed to load keys: {error.message}</Typography>
+                    <Typography color="error">
+                      Failed to load keys: {errorMessage(error)}
+                    </Typography>
                   </TableCell>
                 </TableRow>
               ) : (

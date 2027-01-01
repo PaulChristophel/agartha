@@ -2,6 +2,8 @@ import { useRef, useState, useCallback } from 'react';
 
 import { resolveInventory } from 'src/hooks/inventories/useInventories.ts';
 
+import { errorMessage } from 'src/utils/errorMessage.ts';
+
 import { apiClient } from 'src/api/client.ts';
 
 import type { ClientType } from './command.ts';
@@ -58,7 +60,7 @@ export default function useFunctionDocs(client: ClientType) {
       } catch (error) {
         setErrors((current) => ({
           ...current,
-          [key]: error instanceof Error ? error.message : 'Failed to load documentation.',
+          [key]: errorMessage(error),
         }));
       } finally {
         pending.current.delete(key);

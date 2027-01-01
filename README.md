@@ -575,7 +575,7 @@ netapi_enable_clients:
 | `wheel_async` | wheel functions that run in the background from the Run page |
 | `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists) |
 
-- If you leave one out, what needs it fails, often with "Request failed with status code 400".
+- If you leave one out, what needs it fails, and the message names the client that is missing.
 - Leave out what you don't use, as [Salt recommends](https://docs.saltproject.io/en/latest/topics/netapi/netapi-enable-clients.html).
 - This only opens the way. Salt still decides with `external_auth` what each user may run.
 - Restart salt-api after a change.

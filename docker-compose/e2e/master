@@ -31,6 +31,7 @@ external_auth:
       - '@runner'
       - '@wheel'
       - '@jobs'
+# Without runner_async, which web/e2e/run.e2e.ts expects to be refused.
 netapi_enable_clients:
   - local
   - local_async

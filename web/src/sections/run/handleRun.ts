@@ -29,6 +29,8 @@ export async function handleRun(given: RunCommand): Promise<RunOutput> {
   } catch (error) {
     if (isApiError(error) && error.status === 504)
       throw new Error(GATEWAY_TIMEOUT, { cause: error });
+    const reason = isApiError(error) && (error.details as { message?: unknown } | null)?.message;
+    if (typeof reason === 'string') throw new Error(reason, { cause: error });
     if (isApiError(error) && error.details) {
       const details =
         typeof error.details === 'string' ? error.details : JSON.stringify(error.details);

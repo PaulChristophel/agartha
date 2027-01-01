@@ -164,7 +164,11 @@ func getVersions(salt config.SaltOptions, database *gorm.DB) gin.HandlerFunc {
 			// The page then gets a new Salt token and asks again.
 			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		case err != nil:
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Salt didn't say its version"})
+			reason := "Salt didn't say its version"
+			if refused, ok := errors.AsType[saltapi.RefusedError](err); ok {
+				reason = refused.Error()
+			}
+			c.JSON(http.StatusBadGateway, gin.H{"error": reason, "message": reason})
 		default:
 			c.JSON(http.StatusOK, versions)
 		}

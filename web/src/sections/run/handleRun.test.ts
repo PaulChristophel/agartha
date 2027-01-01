@@ -27,3 +27,13 @@ it('names the minions where a state failed', async () => {
   const { failed } = await handleRun(command({ tgt: '*', fun: 'state.single' }));
   expect(failed).toEqual(['b']);
 });
+
+it('shows why Salt refused a command, and nothing else', async () => {
+  const message = 'Salt doesn’t allow the client "wheel".';
+  mocks.post.mockRejectedValue(
+    Object.assign(new Error('Request failed'), { status: 400, details: { code: 400, message } })
+  );
+  await expect(handleRun(command({ tgt: '*', fun: 'test.ping' }))).rejects.toThrow(
+    new Error(message)
+  );
+});

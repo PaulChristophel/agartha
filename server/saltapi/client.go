@@ -149,6 +149,11 @@ func (c *Client) post(ctx context.Context, path, token string, body, result any)
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return ErrDenied
+	case response.StatusCode == http.StatusBadRequest:
+		if reason := Refusal(response.Body); reason != "" {
+			return RefusedError(reason)
+		}
+		return fmt.Errorf("salt-api answered with status %d", response.StatusCode)
 	case response.StatusCode != http.StatusOK:
 		return fmt.Errorf("salt-api answered with status %d", response.StatusCode)
 	case result == nil:
