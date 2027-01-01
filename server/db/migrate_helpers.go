@@ -1,88 +1,9 @@
 package db
 
 import (
-	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/PaulChristophel/agartha/server/config"
 )
-
-const (
-	migrationAdvisoryLockKey1 = 1828852296
-	migrationAdvisoryLockKey2 = 1752396916
-)
-
-func withMigrationLock(fn func() error) (err error) {
-	if config.AgarthaConfig == nil {
-		return errors.New("config not initialized")
-	}
-
-	dbOptions := config.AgarthaConfig.DB
-	dsn := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		dbOptions.Host,
-		dbOptions.Port,
-		dbOptions.User,
-		dbOptions.Password,
-		dbOptions.DBName,
-		dbOptions.SSLMode,
-	)
-
-	sqlDB, err := sql.Open("postgres", dsn)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := sqlDB.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-
-	ctx := context.Background()
-	conn, err := sqlDB.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := conn.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-
-	if err := acquireMigrationLock(ctx, conn); err != nil {
-		return err
-	}
-	defer func() {
-		if unlockErr := releaseMigrationLock(ctx, conn); unlockErr != nil {
-			err = errors.Join(err, unlockErr)
-		}
-	}()
-
-	return fn()
-}
-
-func acquireMigrationLock(ctx context.Context, conn *sql.Conn) error {
-	_, err := conn.ExecContext(
-		ctx,
-		"SELECT pg_advisory_lock($1, $2);",
-		migrationAdvisoryLockKey1,
-		migrationAdvisoryLockKey2,
-	)
-	return err
-}
-
-func releaseMigrationLock(ctx context.Context, conn *sql.Conn) error {
-	_, err := conn.ExecContext(
-		ctx,
-		"SELECT pg_advisory_unlock($1, $2);",
-		migrationAdvisoryLockKey1,
-		migrationAdvisoryLockKey2,
-	)
-	return err
-}
 
 func ensurePgcryptoExtension() error {
 	exec := DB.Exec(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`)
