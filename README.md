@@ -526,7 +526,7 @@ Superusers can offer a device list to salt-ssh, so that the Salt master reaches 
 - It needs psycopg2 on the master and finds Agartha's database like the ext_pillar above. The master's database user needs SELECT on `inventories`.
 - salt-ssh gets each device's name, address, port and user. It signs in as `roster_defaults` and its own SSH key say, and checks host keys in its own `known_hosts`; Agartha's credentials and trusted keys are not used.
 - Devices named like an accepted minion key are left out. Salt combines all rosters in the list, so keep names in only one of them.
-- Restart salt-api after changing `netapi_enable_clients`. The roster module itself reads the database on every salt-ssh call.
+- Restart salt-api after changing `netapi_enable_clients`, which needs [other clients](#clients-that-salt-api-must-allow) too. The roster module itself reads the database on every salt-ssh call.
 
 ### Salt and Ansible versions
 
@@ -547,6 +547,37 @@ Agartha's server sends sign-ins, commands from the browser, scheduled jobs, runs
 `salt.insecure: true` turns the verification off instead, for all of these connections. They are still encrypted, but anyone who can get between Agartha and salt-api can pose as salt-api. They can then read and change the sign-ins, the Salt tokens, the commands with their arguments and the results, and use the tokens to run commands with the permissions of their users. Only use it for tests or on a network that you trust. The setting is off by default, and doesn't affect connections to anything else, such as LDAP, single sign-on, Git servers, secret stores and webhooks, or how browsers reach `salt.external_url`.
 
 The server connects to `salt.url` directly: it uses no proxy from the environment and doesn't follow redirects. The status on the Administration page reports a redirect as a problem, because commands would fail.
+
+#### Clients that salt-api must allow
+
+Since version 3006, Salt refuses all clients of salt-api that `netapi_enable_clients` in the configuration of the master doesn't list. Agartha uses these:
+
+```yaml
+netapi_enable_clients:
+  - local
+  - local_async
+  - local_batch
+  - runner
+  - runner_async
+  - wheel
+  - wheel_async
+  # Only if you use salt-ssh
+  # - ssh
+```
+
+| Client | What needs it |
+| --- | --- |
+| `local`, `local_async` | commands, saved jobs, schedules, rollouts and playbooks |
+| `local_batch` | commands that run on some minions at a time |
+| `runner`, `runner_async` | playbooks from the Salt master, runners on the Run page, the versions on the dashboard and **Add from Salt** on the Teams page |
+| `wheel` | the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
+| `wheel_async` | wheel functions that run in the background from the Run page |
+| `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists) |
+
+- If you leave one out, what needs it fails, often with "Request failed with status code 400".
+- Leave out what you don't use, as [Salt recommends](https://docs.saltproject.io/en/latest/topics/netapi/netapi-enable-clients.html).
+- This only opens the way. Salt still decides with `external_auth` what each user may run.
+- Restart salt-api after a change.
 
 ## Authorization
 
