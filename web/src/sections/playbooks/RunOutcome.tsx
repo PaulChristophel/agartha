@@ -43,8 +43,8 @@ const Result: React.FC<{ run: Run }> = ({ run }) => (
     {run.state === 'succeeded' && !run.jid && (
       <Alert severity="success">
         {run.name} succeeded on {run.minions.length}{' '}
-        {run.minions.length === 1 ? 'minion' : 'minions'}. Salt keeps no output of batches and
-        salt-ssh. To see it, run the command on the Run page.
+        {run.minions.length === 1 ? 'minion' : 'minions'}. Salt keeps no output of batches. To see
+        it, run the command on the Run page.
       </Alert>
     )}
     {run.jid && (

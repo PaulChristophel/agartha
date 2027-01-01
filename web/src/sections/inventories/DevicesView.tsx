@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 
 import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
@@ -44,6 +44,7 @@ import { useSession } from 'src/api/session.ts';
 import HelpLink from 'src/components/HelpLink.tsx';
 
 import { every } from './plugins.ts';
+import { runPath } from '../run/form.ts';
 import GroupDialog from './GroupDialog.tsx';
 import FactsDialog from './FactsDialog.tsx';
 import LastPlaybook from './LastPlaybook.tsx';
@@ -51,6 +52,7 @@ import AdHocCommand from './AdHocCommand.tsx';
 import PluginDialog from './PluginDialog.tsx';
 import SourceDialog from './SourceDialog.tsx';
 import DeviceDialog from './DeviceDialog.tsx';
+import { command } from '../playbooks/salt.ts';
 import { merge, groupsOf } from './deviceList.ts';
 import ConnectionTest from './ConnectionTest.tsx';
 import VariablesField from './VariablesField.tsx';
@@ -271,6 +273,20 @@ const DevicesForm: React.FC<{ stored?: Inventory }> = ({ stored }) => {
             <Typography variant="h6" sx={{ flexGrow: 1 }}>
               Devices ({list.devices.length})
             </Typography>
+            {stored?.saltSsh && !changed && rows.length > 0 && (
+              <Button
+                component={Link}
+                to={runPath(
+                  command({
+                    client: 'ssh',
+                    tgt: rows.map((device) => device.name).join(','),
+                    tgtType: 'list',
+                  })
+                )}
+              >
+                Run with salt-ssh ({rows.length})…
+              </Button>
+            )}
             {listEditable && (
               <>
                 <Button

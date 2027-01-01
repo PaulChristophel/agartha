@@ -36,6 +36,12 @@ describe('commandFromLoad', () => {
     expect(commandFromLoad({ fun: ['state.sls', 'cmd.run'], tgt: '*', arg: ['gtad'] })).toBeNull();
   });
 
+  it('uses salt-ssh again for its jobs', () => {
+    const load = { fun: 'test.ping', tgt: 'pi*', tgt_type: 'glob', arg: [] };
+    expect(commandFromLoad(load, true)).toMatchObject({ client: 'ssh', tgt: 'pi*' });
+    expect(commandFromLoad(load)).toMatchObject({ client: 'local' });
+  });
+
   it.each([
     ['runners', { fun: 'runner.jobs.list_jobs', tgt: 'master', arg: [] }],
     ['missing targets', { fun: 'test.ping' }],

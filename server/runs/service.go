@@ -166,7 +166,8 @@ func create(tx *gorm.DB, run *model.JobRun, request *Request) error {
 	return err
 }
 
-// direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
+// direct reports whether Salt only runs the job while a request is open. Batches have no job ID, and
+// the one of salt-ssh is that of a job that ended.
 func (j Job) direct() bool {
 	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && j.AdHoc == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
@@ -283,14 +284,14 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		case errors.Is(err, context.DeadlineExceeded):
 			message = "The time limit was reached."
 		}
-		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, message, "")
+		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, message, run.JID)
 		s.finish(run, model.RunFailed, message)
 		return
 	}
 	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", started.jid)
 	run.JID, run.OnMaster, run.Secrets, run.Reached = started.jid, started.onMaster, started.secrets, started.reached
 	run.Minions, run.Problems = append([]string{}, started.minions...), append([]model.RunProblem{}, started.problems...)
-	if started.jid == "" {
+	if started.jid == "" || job.direct() {
 		state, message := model.RunSucceeded, ""
 		if len(run.Problems) > 0 {
 			state = model.RunFailed
@@ -367,12 +368,19 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 
 func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *model.JobRun, job Job) (launch, error) {
 	if job.direct() {
-		s.report("store a started run", s.database.WithContext(ctx).Model(run).Updates(map[string]any{"state": model.RunRunning, "handed_over": true}).Error)
-		answers, err := salt.Call(ctx, job.Command)
+		jid := ""
+		if job.Command.Client == "ssh" {
+			jid = saltapi.NextJID(time.Now())
+		}
+		s.report("store a started run", s.database.WithContext(ctx).Model(run).Updates(map[string]any{"state": model.RunRunning, "handed_over": true, "planned_jid": jid}).Error)
+		answers, err := salt.CallAs(ctx, job.Command, jid)
 		if err != nil {
+			s.linkLost(ctx, run, jid, err)
 			return launch{}, err
 		}
-		return judge(answers)
+		done, err := judge(answers, jid != "")
+		done.jid = jid
+		return done, err
 	}
 	started, err := s.handOver(ctx, salt, job.Command, launch{onMaster: job.Command.Client != "local"})
 	if err != nil {
@@ -384,8 +392,22 @@ func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *
 	return launch{jid: started.JID, minions: started.Minions, onMaster: job.Command.Client != "local"}, nil
 }
 
+// linkLost gives a run its job if salt-ssh may go on without an answer and Salt has a record of it.
+func (s *Service) linkLost(ctx context.Context, run *model.JobRun, jid string, cause error) {
+	if jid == "" || saltapi.NotStarted(cause) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
+	defer cancel()
+	found, _, err := s.records.job(ctx, jid)
+	s.report("look for the job of a run", err)
+	if found {
+		run.JID = jid
+	}
+}
+
 // judge reads the answers of a batch, or of salt-ssh. Each holds the results of some minions.
-func judge(answers []any) (launch, error) {
+func judge(answers []any, ssh bool) (launch, error) {
 	done := launch{problems: []model.RunProblem{}}
 	for _, answer := range answers {
 		results := object(answer)
@@ -394,7 +416,8 @@ func judge(answers []any) (launch, error) {
 				continue
 			}
 			done.minions = append(done.minions, minion)
-			if answerFailed(results[minion]) {
+			// What salt-ssh returns is in an object, unless it never came to that.
+			if answerFailed(results[minion]) || (ssh && object(results[minion]) == nil) {
 				done.problems = append(done.problems, model.RunProblem{Minion: minion, Message: failedThere})
 			}
 		}

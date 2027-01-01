@@ -343,7 +343,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
   - Someone else has to be able to approve: the owner, a member of a team that may edit the rollout, or a superuser. Otherwise the step fails once its approval time limit is over. The dialog warns if the rollout isn't shared with a team that may edit it, but it doesn't check whether that team has other members.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
-- The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts. If Agartha dies while it gives a job to Salt, it finds out a few minutes later whether Salt has the job and then follows it. If salt-api stops before it answers, Agartha looks for the job right away, for up to two minutes. It can't for jobs on the Salt master, batches and salt-ssh: those count as failed, and the message says that they may have run.
+- The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts. If Agartha dies while it gives a job to Salt, it finds out a few minutes later whether Salt has the job and then follows it. If salt-api stops before it answers, Agartha looks for the job right away, for up to two minutes. It can't for jobs on the Salt master, batches and salt-ssh: those count as failed, and the message says that they may have run. A run of salt-ssh still links to its job if Salt recorded it.
 - Steps run with the Salt permissions that the user has at that time. Agartha signs in to Salt for each of them, so rollouts need `salt.auth: agartha`, as schedules do.
 - Rollouts can be scheduled, shared and started with API tokens like other saved jobs. Scheduled ones may only use the owner's own jobs.
 
@@ -552,6 +552,8 @@ Superusers can offer a device list to salt-ssh, so that the Salt master reaches 
 - It needs psycopg2 on the master and finds Agartha's database like the ext_pillar above. The master's database user needs SELECT on `inventories`.
 - salt-ssh gets each device's name, address, port and user. It signs in as `roster_defaults` and its own SSH key say, and checks host keys in its own `known_hosts`; Agartha's credentials and trusted keys are not used.
 - Devices named like an accepted minion key are left out. Salt combines all rosters in the list, so keep names in only one of them.
+- Salt records what salt-ssh runs in the `master_job_cache`, so its jobs are on the Jobs page. It stores all returns of salt-ssh without a result of their own, which most returners take for a failure. Agartha looks into the returns instead, also into those from before.
+- With Salt 3008, salt-ssh needs a `cache` in a database, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With the default `cache: localfs`, salt-api looks for the tokens of salt-ssh in another folder than the master stores them in, and refuses each command with `Authentication failure of type "token" occurred`.
 - Restart salt-api after changing `netapi_enable_clients`, which needs [other clients](#clients-that-salt-api-must-allow) too. The roster module itself reads the database on every salt-ssh call.
 
 ### Salt and Ansible versions

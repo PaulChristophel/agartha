@@ -7,9 +7,10 @@ const isDict = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * Rebuilds the command from the job data that Salt stored. Returns null for jobs that weren't
- * published to minions, such as runners, whose data doesn't hold enough to run them again.
+ * published to minions, such as runners, whose data doesn't hold enough to run them again. Only
+ * Agartha can tell which of them salt-ssh ran.
  */
-export function commandFromLoad(load: unknown): RunCommand | null {
+export function commandFromLoad(load: unknown, saltSsh = false): RunCommand | null {
   if (!isDict(load)) return null;
   if (Array.isArray(load.fun)) return combinedFromLoad(load, load.fun);
   if (typeof load.fun !== 'string' || !load.fun) return null;
@@ -20,7 +21,7 @@ export function commandFromLoad(load: unknown): RunCommand | null {
   if (!TARGET_TYPES.includes(tgtType as string)) return null;
 
   const command: RunCommand = {
-    client: 'local',
+    client: saltSsh ? 'ssh' : 'local',
     async: false,
     batch: '',
     timeout: '',

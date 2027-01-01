@@ -37,7 +37,7 @@ func TestJudge(t *testing.T) {
 		decoded(t, `{"a":{"pkg_|-x":{"result":true}}}`),
 		decoded(t, `{"b":{"pkg_|-x":{"result":true},"pkg_|-y":{"result":false}},"c":false}`),
 		decoded(t, `{"d":{"retcode":2},"e":"text"}`),
-	})
+	}, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b", "c", "d", "e"}, got.minions)
 	failed := []string{}
@@ -45,8 +45,23 @@ func TestJudge(t *testing.T) {
 		failed = append(failed, problem.Minion)
 	}
 	require.Equal(t, []string{"b", "c", "d"}, failed)
-	_, err = judge([]any{map[string]any{}})
+	_, err = judge([]any{map[string]any{}}, false)
 	require.ErrorIs(t, err, errNoMatch)
+
+	// As Salt 3008 answers.
+	got, err = judge([]any{decoded(t, `{
+		"works":{"return":"Debian","retcode":0},
+		"fails":{"return":{"test_|-a_|-a_|-nop":{"result":false}},"retcode":2},
+		"is down":{"_error":"Failed","return":"refused","retcode":255},
+		"can't render":["Rendering SLS failed"],
+		"says nothing":"Target did not return any data"
+	}`)}, true)
+	require.NoError(t, err)
+	failed = []string{}
+	for _, problem := range got.problems {
+		failed = append(failed, problem.Minion)
+	}
+	require.Equal(t, []string{"can't render", "fails", "is down", "says nothing"}, failed)
 }
 
 func TestRunnerSucceeded(t *testing.T) {

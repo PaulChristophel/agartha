@@ -14,6 +14,8 @@ export interface JobSummary {
   tgt_type?: string;
   /** How many targets a list has. */
   tgt_count?: number;
+  /** Whether the job ran through salt-ssh. */
+  salt_ssh?: boolean;
 }
 
 export interface Job {
@@ -30,6 +32,8 @@ export interface QueryParams {
   fun?: string;
   /** Words that the arguments contain. */
   args?: string;
+  /** Only ssh, for the jobs of salt-ssh. */
+  client?: string;
   load_summary?: boolean;
   since?: string;
   until?: string;
@@ -43,6 +47,7 @@ const toParams = (query: QueryParams) => ({
   jid: query.filter ? `${query.filter}*` : undefined,
   fun: query.fun ? `${query.fun}*` : undefined,
   args: query.args || undefined,
+  client: query.client || undefined,
   load_summary: query.load_summary,
   since: toTime(query.since),
   until: toTime(query.until),

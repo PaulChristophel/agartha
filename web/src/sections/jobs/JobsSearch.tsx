@@ -1,6 +1,7 @@
 import React from 'react';
 
 import Box from '@mui/material/Box';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 
 import { FunctionFilter, ArgumentsFilter } from 'src/components/RanFields.tsx';
@@ -15,6 +16,8 @@ interface JobsSearchProps {
   setFun: (value: string) => void;
   args: string;
   setArgs: (value: string) => void;
+  client: string;
+  setClient: (value: string) => void;
   since: string;
   setSince: (value: string) => void;
   until: string;
@@ -30,6 +33,8 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
   setFun,
   args,
   setArgs,
+  client,
+  setClient,
   since,
   setSince,
   until,
@@ -64,6 +69,16 @@ const JobsSearch: React.FC<JobsSearchProps> = ({
     />
     <FunctionFilter value={fun} onChange={setFun} />
     <ArgumentsFilter value={args} onChange={setArgs} />
+    <TextField
+      select
+      label="Ran through"
+      value={client === 'ssh' ? client : 'any'}
+      onChange={(e) => setClient(e.target.value === 'ssh' ? 'ssh' : '')}
+      sx={{ flex: '0 1 150px' }}
+    >
+      <MenuItem value="any">Anything</MenuItem>
+      <MenuItem value="ssh">salt-ssh</MenuItem>
+    </TextField>
     <TextField
       label="From"
       type="datetime-local"

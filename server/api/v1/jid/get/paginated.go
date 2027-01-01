@@ -36,10 +36,11 @@ import (
 //	@router			/api/v1/jid [get]
 //	@Param			jid			query	string	false	"Filter based on JIDs starting with input string"
 //	@Param			load_load	query	bool	false	"Load the Load field. This defaults to false for performance reasons"
-//	@Param			load_summary	query	bool	false	"Fill the Load field with only the function, arguments, user and target of each job. The arguments are one line of text, shortened and without what looks like a secret. A list of targets is cut to its first 3, and tgt_count has the full number. Ignored if load_load is true."
+//	@Param			load_summary	query	bool	false	"Fill the Load field with only the function, arguments, user and target of each job. The arguments are one line of text, shortened and without what looks like a secret. A list of targets is cut to its first 3, and tgt_count has the full number. salt_ssh is true for jobs of salt-ssh, whose user is who started them in Agartha, if anyone did. Ignored if load_load is true."
 //	@Param			load_query	query	string	false	"JSON load query with logic (and/or) and typed clauses. Each clause supports root, key, or any_key scope; any_key may specify a container_path; path selects a nested value; and operators include eq, ne, gt, gte, lt, lte, contains, icontains, regex, includes, exists, or not_exists. For a list, contains, icontains and regex look at its items, and includes finds a whole item."
 //	@Param			fun			query	string	false	"Filter items by function, also one that ran together with others (Supports wildcards * and ? for single char matches.)"
 //	@Param			args		query	string	false	"Filter items by words that the arguments contain, in any order and case. Keyword arguments read as name=value, such as test=True."
+//	@Param			client		query	string	false	"Filter items by how Salt reached the minions. ssh keeps the jobs of salt-ssh."	Enums(ssh)
 //	@Param			since		query	string	false	"Filter items from this date (RFC3339 format)."
 //	@Param			until		query	string	false	"Filter items up to this date (RFC3339 format)."
 //	@Param			page		query	int		false	"Page number of results to retrieve"
@@ -94,6 +95,13 @@ func GetJIDs(c *gin.Context) {
 	baseQuery, err = saltfilter.Arguments(baseQuery, saltfilter.JobArguments, c.Query("args"), useJSONB)
 	if err != nil {
 		log.Debug("Invalid filter for what ran", zap.Error(err))
+		httputil.NewError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	baseQuery, err = saltfilter.Client(baseQuery, c.Query("client"), useJSONB)
+	if err != nil {
+		log.Debug("Invalid filter for the client", zap.Error(err))
 		httputil.NewError(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -197,6 +205,10 @@ func GetJIDs(c *gin.Context) {
 	if loadSummary && !boolValue {
 		for i := range jids {
 			jids[i].Load.Data = summarizeLoad(jids[i].Load.Data)
+		}
+		if err := nameStarters(c.Request.Context(), jids); err != nil {
+			// The jobs themselves matter more.
+			log.Warn("Failed to find out who started jobs", zap.Error(err))
 		}
 	}
 

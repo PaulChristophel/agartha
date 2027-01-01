@@ -35,7 +35,9 @@ Good to know:
 
 - The Salt master has to allow it: `ssh` must be listed in `netapi_enable_clients` in its configuration.
 - Salt checks your permissions for the function and the target, as for other commands. Ask whoever looks after Salt if it refuses.
-- salt-ssh can't run in the background, in batches, or again on failed hosts.
+- salt-ssh can't run in the background or in batches. The page waits until all hosts are done.
+- Its jobs are under [Jobs](/jobs) like all others, marked with salt-ssh. Choose it under **Ran through** to see only these. Open a job to run it again, or only on the hosts where it failed.
+- Salt stores the user that the master runs as for these jobs. Agartha shows who started them instead if they were started in Agartha.
 - The hosts don't show up under [Minions](/minions), because they have no minion key.
 
 ### Offer a device list to salt-ssh
@@ -53,7 +55,7 @@ Good to know:
 - The master checks host keys as usual, in its own `known_hosts`. The keys trusted in Agartha are only for the runner.
 - A device with the name of a minion is left out, so that salt-ssh never reaches another machine under a minion's name. If two offered lists have a device with the same name, the older list wins.
 - While a list is offered, only superusers can change it, because its addresses decide where the master connects. If it follows a Git repository or another system, whoever can change that can change the addresses too.
-- Commands that target a device list still use the runner. To reach offered devices with salt-ssh, target them by name.
+- Commands that target a device list still use the runner. To reach offered devices with salt-ssh, target them by name, or choose **Run with salt-ssh** on the page of the list, which fills in the names.
 
 ## Set up a runner
 

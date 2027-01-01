@@ -21,11 +21,14 @@ export interface RunOutput {
 export async function handleRun(given: RunCommand): Promise<RunOutput> {
   const command = await resolveInventory(given);
   let returned: unknown[];
+  let sshJob: unknown;
   try {
     const response = await apiClient.post<{ return: unknown[] }>('/api/v1/netapi/', [
       buildPayload(command),
     ]);
     returned = response.data.return;
+    // Agartha names the jobs of salt-ssh, because Salt doesn't tell their IDs.
+    sshJob = response.headers?.['x-salt-jid'];
   } catch (error) {
     if (isApiError(error) && error.status === 504)
       throw new Error(GATEWAY_TIMEOUT, { cause: error });
@@ -39,10 +42,13 @@ export async function handleRun(given: RunCommand): Promise<RunOutput> {
     throw error;
   }
 
-  const jid = (returned[0] as { jid?: unknown } | null | undefined)?.jid;
+  const jid =
+    command.client === 'ssh'
+      ? sshJob
+      : command.async && (returned[0] as { jid?: unknown } | null | undefined)?.jid;
   return {
     output: formatReturn(command, returned),
-    jid: command.async && typeof jid === 'string' ? jid : undefined,
+    jid: typeof jid === 'string' && jid ? jid : undefined,
     failed: failedMinions(command, returned),
   };
 }

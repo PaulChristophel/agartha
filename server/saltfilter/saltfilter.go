@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"strings"
 
+	salt "github.com/PaulChristophel/agartha/server/model/salt"
 	"gorm.io/gorm"
 )
 
 const maxWords = 20
 
 // errNeedsJSONB is for tables that hold text, which can't be searched for values.
-var errNeedsJSONB = errors.New("filtering by function or arguments requires JSONB database tables")
+var errNeedsJSONB = errors.New("filtering by function, arguments or client requires JSONB database tables")
 
 // Where Salt keeps what ran. Salt names the arguments arg when it starts a job, and fun_args when a
 // minion or runner returns. The load of a runner has its return inside.
@@ -48,6 +49,19 @@ func Function(query *gorm.DB, column, pattern string, jsonb bool) (*gorm.DB, err
 
 // Arguments keeps the rows whose arguments contain each of the words, in any order and case.
 // Keyword arguments read as name=value.
+// Client keeps the jobs that ran through a client of Salt. Only those of salt-ssh can be told apart.
+func Client(query *gorm.DB, client string, jsonb bool) (*gorm.DB, error) {
+	switch {
+	case client == "":
+		return query, nil
+	case client != "ssh":
+		return query, errors.New("client must be ssh")
+	case !jsonb:
+		return query, errNeedsJSONB
+	}
+	return query.Where(salt.LoadViaSSH), nil
+}
+
 func Arguments(query *gorm.DB, column, words string, jsonb bool) (*gorm.DB, error) {
 	wanted := strings.Fields(words)
 	if len(wanted) == 0 {
