@@ -4,6 +4,37 @@ All notable changes to Agartha are listed here, newest first. Each change is des
 in [changelog/](changelog/README.md) and gathered here when it is released, in the manner of Salt's
 changelog. Releases before 0.25.0 are not listed; see the Git history for those.
 
+## 0.70.0 (2027-01-01)
+
+### Upgrade Notes
+
+- Run `agartha migrate` with this version before you start it. It adds the tables and columns for
+  change freezes. [#279](https://github.com/PaulChristophel/agartha/pull/279)
+
+### Changed
+
+- The changelog is written for people deciding whether to upgrade, grouped as Removed, Deprecated,
+  Changed, Fixed, Added and Security, with each entry linked to its pull request. [#281](https://github.com/PaulChristophel/agartha/pull/281)
+
+### Fixed
+
+- A rollout's page no longer stays blank when one of its steps runs a saved job that was created
+  through the API without keyword arguments. [#273](https://github.com/PaulChristophel/agartha/pull/273)
+- When a page crashes, it shows the error and a reload button instead of leaving all of Agartha blank.
+  After an update, a tab opened on the old version says that Agartha may have been updated. [#276](https://github.com/PaulChristophel/agartha/pull/276)
+
+### Added
+
+- Superusers can plan change freezes, once or on a repeating schedule, for example to allow changes
+  only in a nightly maintenance window. During a freeze, runs started by schedules, webhooks and API
+  tokens wait in the queue or don't start, as the freeze says, and rollouts pause before their next
+  step. Runs started by hand still go ahead, and superusers can exempt saved jobs. [#274](https://github.com/PaulChristophel/agartha/pull/274)
+- When the database is older than the running version, because nobody ran `agartha migrate` after an
+  update, the log says so at startup and the administration page shows a warning on every tab. [#279](https://github.com/PaulChristophel/agartha/pull/279)
+- The overview links the running version to a new Changelog page, and says when a newer release of
+  Agartha is out, with what changed since. Agartha asks GitHub once a day; set `updates.check: false`
+  where it can't or mustn't reach GitHub. [#281](https://github.com/PaulChristophel/agartha/pull/281)
+
 ## 0.69.0 (2027-01-01)
 
 ### Added
