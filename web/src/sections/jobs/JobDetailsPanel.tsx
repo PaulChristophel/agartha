@@ -26,7 +26,7 @@ import { useMasterRun } from 'src/hooks/jid/useMasterRun.ts';
 import useJobDetails, { type JobReturn } from 'src/hooks/jid/useJobDetails.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
-import { formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
+import { unwrapSsh, formatMinion, formatPayload, isStateFunction } from 'src/utils/saltOutput.ts';
 import {
   masterRunOf,
   runnerRunOf,
@@ -217,6 +217,8 @@ export default function JobDetailsPanel({
               gap: 1,
             }}
           >
+            {data.salt_ssh && <Chip color="info" variant="outlined" label="salt-ssh" />}
+            {data.started_by && <Chip label={`Started by: ${data.started_by}`} />}
             <Chip label={`Targeted: ${data.targeted_count ?? 'Unknown'}`} />
             <Chip label={`Returned: ${data.returned_count}`} />
             <Chip
@@ -330,7 +332,11 @@ export default function JobDetailsPanel({
                               format={(value) =>
                                 onRunner?.playbook || onRunner?.adHoc
                                   ? formatMasterRun(row.id, { result: value })
-                                  : formatMinion(row.id, value, isStateFunction(row.fun))
+                                  : formatMinion(
+                                      row.id,
+                                      data.salt_ssh ? unwrapSsh(value) : value,
+                                      isStateFunction(row.fun)
+                                    )
                               }
                             />
                           </Payload>

@@ -215,6 +215,28 @@ const STATE_RUN =
 export const isStateFunction = (fun: unknown) => typeof fun === 'string' && STATE_RUN.test(fun);
 
 /**
+ * Takes what a host returned out of the answer of salt-ssh, which wraps it in its job data. If the
+ * host couldn't be reached or didn't understand the command, the answer tells why instead.
+ */
+export function unwrapSsh(answer: unknown): unknown {
+  if (!isDict(answer)) return answer;
+  if ('return' in answer) return answer.return;
+  if (typeof answer._error !== 'string') return answer;
+  return [answer.stderr, answer.stdout].find(Boolean) ?? answer._error;
+}
+
+/**
+ * Whether salt-ssh stored a return. Unlike minions, it stores the return code only inside of the
+ * answer of the host.
+ */
+const isSshReturn = (stored: Record<string, unknown>) =>
+  !('retcode' in stored) &&
+  !('success' in stored) &&
+  isDict(stored.return) &&
+  ('_error' in stored.return ||
+    ('return' in stored.return && !/^(runner|wheel)\./.test(String(stored.fun))));
+
+/**
  * Formats a stored return or event. Those that hold what a minion returned show the job's details
  * first and then the return, as the salt command would print it.
  */
@@ -222,7 +244,8 @@ export function formatPayload(payload: unknown): string {
   if (!isDict(payload) || !('return' in payload) || typeof payload.id !== 'string') {
     return formatNested(payload);
   }
-  const { return: returned, ...details } = payload;
+  const { return: stored, ...details } = payload;
+  const returned = isSshReturn(payload) ? unwrapSsh(stored) : stored;
   return `${formatNested(details)}\n\n${formatMinion(payload.id, returned, isStateFunction(payload.fun))}`;
 }
 

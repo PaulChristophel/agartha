@@ -50,11 +50,13 @@ func Handler(r *gin.RouterGroup, salt config.SaltOptions, database *gorm.DB) {
 
 	// Proxy handler for exact match
 	r.Any("/netapi", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
+		nameSSHJobs(c)
 		proxy(c, salt, r.BasePath(), recordJobs(c))
 	})
 
 	// Proxy handler for exact match
 	r.Any("/netapi/", recordCommands, middleware.SaltPermissionForMethodRequired(database), headerCheck, func(c *gin.Context) {
+		nameSSHJobs(c)
 		proxy(c, salt, r.BasePath(), recordJobs(c))
 	})
 

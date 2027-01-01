@@ -59,7 +59,8 @@ func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 	case "/logout":
 	default:
 		var commands []struct {
-			JID string `json:"jid"`
+			Client string `json:"client"`
+			JID    string `json:"jid"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&commands); err != nil {
 			return nil, err
@@ -77,6 +78,9 @@ func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 		f.jobs++
 		f.tokens = append(f.tokens, request.Header.Get("X-Auth-Token"))
 		answer = map[string]any{"jid": strconv.Itoa(f.jobs), "minions": []string{"web1"}}
+		if commands[0].Client == "ssh" {
+			answer = map[string]any{"pi1": map[string]any{"return": true, "retcode": 0}, "pi2": map[string]any{"return": "", "retcode": 1}}
+		}
 	}
 	err := json.NewEncoder(response).Encode(map[string]any{"return": []any{answer}})
 	return response.Result(), err

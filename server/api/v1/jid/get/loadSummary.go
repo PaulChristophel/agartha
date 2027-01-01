@@ -2,7 +2,10 @@ package jid
 
 import (
 	"context"
+	"maps"
+	"slices"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/db"
 	model "github.com/PaulChristophel/agartha/server/model/salt"
 	"github.com/PaulChristophel/agartha/server/saltargs"
@@ -19,7 +22,8 @@ const summaryColumns = `jid, jsonb_build_object(
 	'arg', ` + saltfilter.JobArguments + `,
 	'user', COALESCE(load->'user', load#>'{return,user}'),
 	'tgt', load->'tgt',
-	'tgt_type', load->'tgt_type'
+	'tgt_type', load->'tgt_type',
+	'salt_ssh', ` + model.LoadViaSSH + `
 ) AS load`
 
 // addLoads fills in the loads of jobs that were already selected. A separate query reads only these
@@ -80,9 +84,30 @@ func summarizeLoad(load any) any {
 			summary[key] = object[key]
 		}
 	}
+	if viaSSH, _ := object["salt_ssh"].(bool); viaSSH || model.ViaSSH(object) {
+		summary["salt_ssh"] = true
+	}
 	if targets, ok := summary["tgt"].([]any); ok {
 		summary["tgt_count"] = len(targets)
 		summary["tgt"] = targets[:min(len(targets), listedTargets)]
 	}
 	return summary
+}
+
+// nameStarters puts who started a job in Agartha into the summaries of salt-ssh, for which Salt only
+// stores the user that the master runs as.
+func nameStarters(ctx context.Context, jobs []model.JID) error {
+	summaries := make(map[string]map[string]any)
+	for _, job := range jobs {
+		if summary, _ := job.Load.Data.(map[string]any); summary["salt_ssh"] == true {
+			summaries[job.JID] = summary
+		}
+	}
+	starters, err := audit.Starters(ctx, db.DB, slices.Collect(maps.Keys(summaries)))
+	for jid, username := range starters {
+		if summary := summaries[jid]; summary != nil {
+			summary["user"] = username
+		}
+	}
+	return err
 }

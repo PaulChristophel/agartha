@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
@@ -73,7 +72,7 @@ func (s *Service) announce(ctx context.Context, run *model.JobRun) handover {
 		planned.HandedOver, planned.PlannedJID = true, ""
 		// Runners and wheel functions get their ID from Salt.
 		if command.Client == "local" {
-			planned.PlannedJID = nextJID(time.Now())
+			planned.PlannedJID = saltapi.NextJID(time.Now())
 		}
 		planned.OnMaster, planned.Secrets, planned.Reached = known.onMaster, known.secrets, known.reached
 		planned.Minions, planned.Problems = append([]string{}, known.minions...), append([]model.RunProblem{}, known.problems...)
@@ -87,23 +86,6 @@ func (s *Service) announce(ctx context.Context, run *model.JobRun) handover {
 		}
 		return planned, nil
 	}
-}
-
-var lastJID struct {
-	sync.Mutex
-	at time.Time
-}
-
-// nextJID returns an ID as Salt makes them: the time in UTC, to the microsecond. No two are the same.
-func nextJID(now time.Time) string {
-	lastJID.Lock()
-	defer lastJID.Unlock()
-	now = now.UTC().Truncate(time.Microsecond)
-	if !now.After(lastJID.at) {
-		now = lastJID.at.Add(time.Microsecond)
-	}
-	lastJID.at = now
-	return now.Format("20060102150405") + fmt.Sprintf("%06d", now.Nanosecond()/1000)
 }
 
 // recoverRun finds out what became of a run whose server stopped while it started the job.

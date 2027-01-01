@@ -64,3 +64,30 @@ it.each([
     })
   );
 });
+
+it('opens the Run page to retry a job of salt-ssh', () => {
+  const job = {
+    jid: '1',
+    salt_ssh: true,
+    load: { fun: 'state.apply', tgt: 'pi*', tgt_type: 'glob', arg: ['web'] },
+    returns: [row('pi1', true), row('pi2', false)],
+    targets: null,
+  } as unknown as JobDetails;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <JobActions job={job} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const retry = screen.getByRole('link', { name: 'Retry on 1 failed…' }).getAttribute('href');
+  expect(Object.fromEntries(new URLSearchParams(retry?.split('?')[1]))).toMatchObject({
+    client: 'ssh',
+    tgt: 'pi2',
+    tgt_type: 'list',
+    fun: 'state.apply',
+    args: 'web',
+  });
+  const again = screen.getByRole('link', { name: 'Run again…' }).getAttribute('href');
+  expect(again).toContain('client=ssh&tgt=pi*');
+});

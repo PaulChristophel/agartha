@@ -148,9 +148,18 @@ func (s *Session) StartAs(ctx context.Context, command model.JobCommand, jid str
 
 // Call runs a command and waits for its results, of which a batch has several.
 func (s *Session) Call(ctx context.Context, command model.JobCommand) ([]any, error) {
+	return s.CallAs(ctx, command, "")
+}
+
+// CallAs is Call with an ID for the job, which Salt only takes for salt-ssh here.
+func (s *Session) CallAs(ctx context.Context, command model.JobCommand, jid string) ([]any, error) {
 	command.Async = false
+	payload := Payload(command)
+	if jid != "" {
+		payload["jid"] = jid
+	}
 	var answers []any
-	err := s.client.post(ctx, "", s.token, []any{Payload(command)}, &answers)
+	err := s.client.post(ctx, "", s.token, []any{payload}, &answers)
 	return answers, err
 }
 

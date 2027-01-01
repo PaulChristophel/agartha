@@ -37,3 +37,23 @@ it('shows why Salt refused a command, and nothing else', async () => {
     new Error(message)
   );
 });
+
+it('links to the job of salt-ssh and names the hosts where it failed', async () => {
+  mocks.post.mockResolvedValue({
+    headers: { 'x-salt-jid': '20270101000000000001' },
+    data: {
+      return: [
+        {
+          works: { return: 'Debian', retcode: 0, jid: '1' },
+          down: { _error: 'Failed', stderr: 'refused', return: 'refused', retcode: 255, jid: '1' },
+          broken: ['Rendering SLS failed'],
+        },
+      ],
+    },
+  });
+  const ran = await handleRun(command({ client: 'ssh', tgt: '*', fun: 'grains.get' }));
+  expect(ran.jid).toBe('20270101000000000001');
+  expect(ran.failed).toEqual(['broken', 'down']);
+  expect(ran.output).toContain('Debian');
+  expect(ran.output).not.toContain('retcode');
+});

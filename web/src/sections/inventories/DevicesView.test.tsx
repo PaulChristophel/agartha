@@ -118,6 +118,7 @@ describe('DevicesView', () => {
     show('5');
     expect(await screen.findByDisplayValue('Lobby')).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Offer to salt-ssh' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /salt-ssh/ })).toBeNull();
   });
 
   it('shows others that the list is offered to salt-ssh', async () => {
@@ -130,6 +131,8 @@ describe('DevicesView', () => {
     const offered = await screen.findByRole('switch', { name: 'Offer to salt-ssh' });
     expect(offered).toBeChecked();
     expect(offered).toBeDisabled();
+    const link = screen.getByRole('link', { name: 'Run with salt-ssh (1)…' });
+    expect(link).toHaveAttribute('href', '/run?client=ssh&tgt=pi1&tgt_type=list');
   });
 
   it('trusts the keys that a test found', async () => {

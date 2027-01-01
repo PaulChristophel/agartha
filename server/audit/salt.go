@@ -98,6 +98,13 @@ func (r *Record) SaltCommands(request *http.Request) {
 	r.Save()
 }
 
+// AddJob notes the ID that Agartha chose for a job, before Salt gets it.
+func (r *Record) AddJob(jid string) {
+	if r != nil && len(r.entry.Details.JIDs) < maxJIDs {
+		r.entry.Details.JIDs = append(r.entry.Details.JIDs, jid)
+	}
+}
+
 // SetJobs notes the job IDs in an answer from salt-api.
 func (r *Record) SetJobs(answer []byte) {
 	if r == nil {

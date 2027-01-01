@@ -279,6 +279,23 @@ def _loads(value):
     return salt.utils.json.loads(value) if isinstance(value, str) else value
 
 
+def _ssh_success(ret):
+    """
+    Tell whether a host that salt-ssh reached was successful, or return None for other returns
+
+    salt-ssh stores no return code of its own. The one of the host is inside of the return, and some
+    functions have none if they worked.
+    """
+    if "retcode" in ret or "success" in ret or ret["fun"].startswith(("runner.", "wheel.")):
+        return None
+    answer = ret["return"]
+    if not isinstance(answer, dict) or "_error" in answer:
+        return False
+    if "return" not in answer and "retcode" not in answer:
+        return False
+    return answer.get("retcode", 0) == 0
+
+
 def returner(ret):
     """
     Return data to a postgres server
@@ -311,6 +328,9 @@ def returner(ret):
             # Likewise, commands that return 0 should always be marked as true
             if isinstance(cleaned_return, dict) and "retcode" in cleaned_return:
                 success = cleaned_return["retcode"] == 0
+            over_ssh = _ssh_success(cleaned_return)
+            if over_ssh is not None:
+                success = over_ssh
             cur.execute(
                 sql,
                 (

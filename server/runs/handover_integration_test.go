@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/stretchr/testify/require"
 )
@@ -211,4 +212,67 @@ func TestTellsWhenItLooksForALostJob(t *testing.T) {
 	found := test.load(silent.ID)
 	require.Equal(t, model.RunRunning, found.State)
 	require.Empty(t, found.Message)
+}
+
+func TestSaltSSHRunsHaveAJob(t *testing.T) {
+	test := newQueueTest(t)
+	service := test.server()
+	service.records = test.saltTables()
+	job := test.job(model.OverlapAllow)
+	job.Job.Client = "ssh"
+	var during model.JobRun
+	test.salt.before = func(string) { test.database.Last(&during) }
+	run, err := test.start(service, job, browserToken, nil)
+	require.NoError(t, err)
+	got := test.wait(run.ID, model.RunFailed)
+	// Until it ends, watch must not take it for a job with results to wait for.
+	require.Equal(t, model.RunRunning, during.State)
+	require.Empty(t, during.JID)
+	require.Len(t, got.JID, 20)
+	require.Equal(t, got.JID, during.PlannedJID)
+	require.Equal(t, []string{got.JID}, test.salt.planned)
+	require.Equal(t, []string{"pi1", "pi2"}, got.Minions)
+	require.Equal(t, []model.RunProblem{{Minion: "pi2", Message: failedThere}}, got.Problems)
+	require.Empty(t, got.Message)
+
+	// Salt has the job, but its answer is lost.
+	test.salt.broken = io.ErrUnexpectedEOF
+	test.salt.before = func(jid string) { test.database.Exec(`INSERT INTO jids VALUES (?, '{}')`, jid) }
+	run, err = test.start(service, job, browserToken, nil)
+	require.NoError(t, err)
+	got = test.wait(run.ID, model.RunFailed)
+	require.Equal(t, got.PlannedJID, got.JID)
+
+	// Nobody knows whether it has this one.
+	test.salt.before = nil
+	run, err = test.start(service, job, browserToken, nil)
+	require.NoError(t, err)
+	require.Empty(t, test.wait(run.ID, model.RunFailed).JID)
+}
+
+func TestStartersOfSaltSSHJobs(t *testing.T) {
+	test := newQueueTest(t)
+	at := time.Now().UTC()
+	jid := func(at time.Time) string { return at.Format("20060102150405") + "000001" }
+	ran, queued, old, unknown := jid(at), jid(at.Add(time.Hour)), jid(at.AddDate(-1, 0, 0)), jid(at.Add(time.Second))
+	entry := func(username, jid string) {
+		require.NoError(t, test.database.Create(&model.AuditEntry{
+			CreatedAt: at, Username: username, Action: "salt.run", Details: model.AuditDetails{JIDs: []string{"x", jid}},
+		}).Error)
+	}
+	entry("bob", ran)
+	// An entry that is a year late can't be about the job.
+	entry("eve", old)
+	require.NoError(t, test.database.Create(&model.AuditEntry{CreatedAt: at, Username: "eve", Action: "salt.run"}).Error)
+	test.running("", nil, func(run *model.JobRun) { run.PlannedJID, run.Minions = queued, []string{} })
+
+	starters, err := audit.Starters(t.Context(), test.database, []string{ran, queued, unknown, "odd"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{ran: "bob", queued: "alice"}, starters)
+	starters, err = audit.Starters(t.Context(), test.database, []string{old})
+	require.NoError(t, err)
+	require.Empty(t, starters)
+	starters, err = audit.Starters(t.Context(), test.database, nil)
+	require.NoError(t, err)
+	require.Empty(t, starters)
 }

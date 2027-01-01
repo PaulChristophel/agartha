@@ -11,6 +11,12 @@ func TestFiltersNeedJSONB(t *testing.T) {
 	require.ErrorIs(t, err, errNeedsJSONB)
 	_, err = Arguments(nil, JobArguments, "web", false)
 	require.ErrorIs(t, err, errNeedsJSONB)
+	_, err = Client(nil, "ssh", false)
+	require.ErrorIs(t, err, errNeedsJSONB)
+	_, err = Client(nil, "local", true)
+	require.Error(t, err)
+	_, err = Client(nil, "", false)
+	require.NoError(t, err)
 	// Without a filter, tables that hold text still work.
 	_, err = Function(nil, JobFunction, " ", false)
 	require.NoError(t, err)

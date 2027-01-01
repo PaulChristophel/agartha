@@ -128,6 +128,17 @@ class DatabaseTest(unittest.TestCase):
                 returner.returner(ret)
                 self.assertEqual("true", self.value("SELECT success::text FROM salt_returns"))
                 self.assertEqual({"web1": ret}, returner.get_jid("1"))
+                # salt-ssh keeps the return code of a host inside of its return.
+                for answer, success in (
+                    ({"return": True, "retcode": 0}, "true"),
+                    ({"return": "Debian"}, "true"),
+                    ({"return": {}, "retcode": 2}, "false"),
+                    ({"_error": "Failed", "stderr": "refused", "retcode": 255}, "false"),
+                    (["Rendering SLS failed"], "false"),
+                ):
+                    returner.returner({"fun": "state.apply", "jid": "2", "id": "pi1", "return": answer})
+                    self.assertEqual(success, self.value("SELECT success::text FROM salt_returns WHERE jid = '2'"))
+                self.admin.execute(f"DELETE FROM {SCHEMA}.salt_returns WHERE jid = '2'")
                 self.assertEqual({"web1": ret}, returner.get_fun("test.ping"))
                 self.assertEqual(["web1"], returner.get_minions())
                 returner.event_return([{"tag": "a", "data": {"x": 1}}, {"tag": "b", "data": {}}])

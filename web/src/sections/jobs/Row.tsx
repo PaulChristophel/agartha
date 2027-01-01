@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
-import { Collapse, TableRow, TableCell, IconButton } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import { Chip, Collapse, TableRow, TableCell, IconButton } from '@mui/material';
 
 import type { Job } from 'src/hooks/jid/useJidPaginated.ts';
 import type { JobCounts } from 'src/hooks/jid/useJobCounts.ts';
@@ -43,6 +43,9 @@ export default function Row({ row, counts }: RowProps) {
         <FunctionCell fun={functions(row.load?.fun)} args={row.load?.arguments} />
         <TableCell sx={{ overflowWrap: 'anywhere', maxWidth: 320 }}>
           {describeTarget(row.load)}
+          {row.load?.salt_ssh && (
+            <Chip size="small" variant="outlined" label="salt-ssh" sx={{ ml: 1 }} />
+          )}
         </TableCell>
         <TableCell>{text(row.load?.user)}</TableCell>
         <TableCell>{counts && <JobResults jid={row.jid} counts={counts} />}</TableCell>

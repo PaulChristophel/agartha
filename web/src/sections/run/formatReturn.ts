@@ -3,6 +3,7 @@ import {
   clean,
   isDict,
   scalar,
+  unwrapSsh,
   lightYellow,
   formatMinion,
   formatNested,
@@ -33,11 +34,7 @@ export function formatReturn(command: RunCommand, returned: unknown[]): string {
     }
     return minions
       .map(([id, value]) => {
-        // salt-ssh wraps each return in its job data.
-        const unwrapped =
-          command.client === 'ssh' && isDict(value) && 'return' in value && 'jid' in value
-            ? value.return
-            : value;
+        const unwrapped = command.client === 'ssh' ? unwrapSsh(value) : value;
         return formatMinion(id, unwrapped, isStateFunction(command.fun));
       })
       .join('\n');
@@ -88,10 +85,13 @@ export function failedMinions(command: RunCommand, returned: unknown[]): string[
   if (command.async && !command.batch) return [];
   // Several functions return one result for each.
   const combined = combinedFunctions(command).length > 0;
+  // What salt-ssh returns is in an object, unless it never came to that.
+  const failed = (value: unknown) =>
+    failedThere(value) || (command.client === 'ssh' && !isDict(value));
   return returned
     .flatMap((item) => Object.entries(item))
     .filter(([, value]) =>
-      combined && isDict(value) ? Object.values(value).some(failedThere) : failedThere(value)
+      combined && isDict(value) ? Object.values(value).some(failedThere) : failed(value)
     )
     .map(([id]) => id)
     .sort();

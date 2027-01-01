@@ -31,6 +31,10 @@ export interface JobDetails {
   pending_count: number | null;
   started_at: string | null;
   last_return_at: string | null;
+  /** Whether the job ran through salt-ssh. */
+  salt_ssh?: boolean;
+  /** Who started a job of salt-ssh in Agartha. Salt only knows who the master runs as. */
+  started_by?: string;
 }
 
 // How long the page waits for a job that is still running.
