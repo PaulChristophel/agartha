@@ -4,6 +4,13 @@ All notable changes to Agartha are listed here, newest first. Each change is des
 in [changelog/](changelog/README.md) and gathered here when it is released, in the manner of Salt's
 changelog. Releases before 0.25.0 are not listed; see the Git history for those.
 
+## 0.72.1 (2027-01-02)
+
+### Fixed
+
+- The States page no longer says that a file isn't text or doesn't exist when Salt refused to read it because it is
+  a symbolic link out of its folder in `file_roots`. It now names that as a possible reason. [#299](https://github.com/PaulChristophel/agartha/pull/299)
+
 ## 0.72.0 (2027-01-02)
 
 ### Upgrade Notes
