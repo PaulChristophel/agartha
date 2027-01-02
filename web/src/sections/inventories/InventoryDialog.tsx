@@ -135,6 +135,12 @@ const InventoryDialog: React.FC<InventoryDialogProps> = ({ inventory, copy = fal
                   : `${inventory.used_by} saved jobs use this inventory and follow the change.`}
               </Alert>
             )}
+            {!copy && inventory && inventory.used_by_trees > 0 && (
+              <Alert severity="warning">
+                States or pillar written in Agartha use this inventory. They follow the change if
+                your Salt permissions cover the new target, and keep the old one otherwise.
+              </Alert>
+            )}
             {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
           </Stack>
         </DialogContent>

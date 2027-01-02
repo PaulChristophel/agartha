@@ -9,7 +9,7 @@ import (
 )
 
 // AddRoutes registers the routes with the caller's Salt authorization middleware, including
-// SaltMasterCommands. Users may write states in the environments, or in all if there are none.
+// SaltMasterCommands. Users may write states and pillar in the environments, or in all if there are none.
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, salt *saltapi.Client, environments func() []string) {
 	h := handler{database: database, environments: environments}
 	rg.GET("/salt_trees", h.list)

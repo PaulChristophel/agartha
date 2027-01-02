@@ -37,7 +37,7 @@ States can also be named in the `top.sls` of the master, or be [part of the high
 
 ## Add states to the highstate
 
-Under **Part of the highstate of**, enter minions by ID, or with patterns such as `web*`. Each highstate of these minions then applies your states too, also scheduled ones, besides what the top files of the master say.
+Under **Part of the highstate of**, [choose minions](#choose-minions). Each highstate of these minions then applies your states too, also scheduled ones, besides what the top files of the master say.
 
 - Salt must let you run `state.apply` on all of these minions.
 - Whoever changes the files later needs that too. If a team edits your states, someone without it can't save new files while they are offered.
@@ -46,11 +46,29 @@ Under **Part of the highstate of**, enter minions by ID, or with patterns such a
 
 To take them out of the highstate, remove the minions. This doesn't undo what the states did.
 
+## Choose minions
+
+Minions that match any of the targets or inventories get the states or pillar. **Match by** says what you enter:
+
+- **ID or pattern**, such as `web1` or `web*`, or a **List of IDs**, such as `web1,db1`
+- **Grain**, such as `os:Ubuntu`
+- **Pillar**, such as `role:web`
+- **Subnet or IP address**, such as `192.168.1.0/24`
+- **Nodegroup** or **Range cluster**, which the Salt master must have
+- IDs, grains and pillar also with a **regular expression**
+- **Compound**, which combines them, such as `G@os:Ubuntu and not web1`
+
+You can only choose what your Salt permissions cover: single minions, a target from your permissions, or a part of that, such as `web* and G@os:Ubuntu` if you have `web*`.
+
+With **Inventories**, the minions follow the [inventory](/inventories) when it changes. If whoever changes it has no permission for its new target, the old one stays, and the page says so.
+
+Minions set their own grains. Don't choose the minions for confidential pillar by grain or subnet.
+
 ## Use environments
 
-An environment, which Salt calls `saltenv`, keeps states apart, such as `dev` and `prod`. Choose it when you make new states. `base` is the usual one.
+An environment keeps states and pillar apart, such as `dev` and `prod`. Salt calls it `saltenv` for states and `pillarenv` for pillar. Choose it when you make new ones. `base` is the usual one.
 
-Different environments can have states with the same name. So you can change `web` in `dev`, try it on a few minions, and then bring it to `prod` with **Copy to another environment**. If `prod` has it already, download the files and upload them there.
+Different environments can have states or pillar with the same name. So you can change `web` in `dev`, try it on a few minions, and then bring it to `prod` with **Copy to another environment**. If `prod` has it already, download the files and upload them there.
 
 Apply states of another environment with:
 
@@ -59,6 +77,8 @@ state.apply agartha_states.web saltenv=dev
 ```
 
 A highstate applies the states of all environments that were chosen for the minion, unless the minion is set to one environment.
+
+With pillar it is the same: a minion that is set to one `pillarenv` only gets the pillar of that one. Other minions get the pillar of all environments. If several have the same name, Salt puts them together, and the values of `base` yield to those of the others.
 
 ## Add other files
 
@@ -76,7 +96,7 @@ You can upload a zip file to add many files at once. Agartha unpacks it, unless 
 
 ## Use your pillar
 
-Choose the minions by ID, or with patterns such as `web*`. You can only choose those that your Salt permissions cover. They get the pillar named `web` under `agartha_pillar:web`:
+[Choose the minions](#choose-minions). They get the pillar named `web` under `agartha_pillar:web`:
 
 ```
 {{ pillar['agartha_pillar']['web']['port'] }}

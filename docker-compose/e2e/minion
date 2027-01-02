@@ -4,3 +4,6 @@ master: salt-master
 acceptance_wait_time: 1
 log_file: /dev/null
 log_level_logfile: quiet
+# The image has no tools with which Salt could find the address.
+grains:
+  ipv4: [10.1.2.3]

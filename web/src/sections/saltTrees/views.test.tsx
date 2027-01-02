@@ -39,6 +39,7 @@ const stored = {
   shared: false,
   teams: [],
   minions: [],
+  inventories: [],
   owner: 'me',
   editable: true,
   manageable: true,
@@ -174,6 +175,45 @@ describe('written states and pillar', () => {
       changes: { 'init.sls': 'a' },
       uploads: { 'a.bin': 'iQD/' },
     });
+  });
+
+  it('chooses minions by grain and inventory', async () => {
+    const user = userEvent.setup();
+    const inventory = { id: 4, name: 'Web servers', tgt: 'web*', tgtType: 'glob' };
+    mocks.get.mockResolvedValue({
+      data: [inventory, { ...inventory, id: 5, name: 'Lobby', tgtType: 'devices' }],
+    });
+    show('/pillar/new');
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'web');
+    await user.clear(screen.getByRole('textbox', { name: /^Environment/ }));
+    await user.type(screen.getByRole('textbox', { name: /^Environment/ }), 'dev');
+    await user.click(screen.getByRole('combobox', { name: 'Match by' }));
+    await user.click(screen.getByRole('option', { name: 'Grain' }));
+    await user.type(screen.getByLabelText('Minions'), 'os:Ubuntu{Enter}');
+    await user.click(screen.getByLabelText('Inventories'));
+    expect(screen.queryByRole('option', { name: 'Lobby' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Web servers' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      saltenv: 'dev',
+      minions: ['G@os:Ubuntu'],
+      inventories: [4],
+    });
+  });
+
+  it('tells when an inventory has another target than Salt uses', async () => {
+    const user = userEvent.setup();
+    const use = { id: 4, name: 'Web servers', tgt: 'web*', tgtType: 'glob', state: 'changed' };
+    const tree = { ...stored, inventories: [use] };
+    mocks.get.mockImplementation(async (url: string) => ({ data: url.endsWith('/3') ? tree : [] }));
+    mocks.put.mockResolvedValue({ data: { ...tree, inventories: [{ ...use, state: 'current' }] } });
+    show('/states/3');
+    expect(await screen.findByText(/Web servers changed/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText(/Web servers changed/)).toBeNull());
+    expect(mocks.put.mock.calls[0][1]).toMatchObject({ inventories: [4] });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('saves pillar for the minions that were typed', async () => {

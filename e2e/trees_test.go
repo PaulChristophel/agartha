@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -116,6 +118,94 @@ func applyTrees(t *testing.T, c *client) {
 	apply("third")
 
 	assignStates(t, c)
+	chooseMinions(t, c)
+}
+
+// chooseMinions gives the minion pillar and states with each kind of target, and in two environments.
+func chooseMinions(t *testing.T, c *client) {
+	type object struct {
+		ID uint `json:"id"`
+	}
+	var created []string
+	create := func(kind, name, saltenv, content string, minions []string, inventories ...uint) {
+		t.Helper()
+		var tree object
+		c.must(t, http.MethodPost, "/api/v1/salt_trees", map[string]any{
+			"kind": kind, "name": name, "saltenv": saltenv, "served": true, "minions": minions, "inventories": inventories,
+			"changes": map[string]string{"init.sls": content},
+		}, &tree)
+		created = append(created, fmt.Sprintf("/api/v1/salt_trees/%d", tree.ID))
+	}
+	inventory := func(tgtType, tgt string) uint {
+		t.Helper()
+		var stored object
+		c.must(t, http.MethodPost, "/api/v1/inventories", map[string]any{"name": "e2e " + tgtType, "tgt": tgt, "tgtType": tgtType}, &stored)
+		created = append(created, fmt.Sprintf("/api/v1/inventories/%d", stored.ID))
+		return stored.ID
+	}
+	defer func() {
+		for _, path := range created {
+			c.must(t, http.MethodDelete, path, nil, nil)
+		}
+	}()
+	written := func(saltenv string) map[string]map[string]any {
+		t.Helper()
+		call := map[string]any{"client": "local", "tgt": minion, "fun": "pillar.items", "timeout": 20}
+		if saltenv != "" {
+			call["kwarg"] = map[string]string{"pillarenv": saltenv}
+		}
+		var answer struct {
+			Return []map[string]struct {
+				Written map[string]map[string]any `json:"agartha_pillar"`
+			} `json:"return"`
+		}
+		c.must(t, http.MethodPost, "/api/v1/netapi", []any{call}, &answer)
+		return answer.Return[0][minion].Written
+	}
+
+	const no = "no-"
+	want := []string{}
+	for name, target := range map[string]string{
+		"glob": "e2e-min*", "list": "L@other,e2e-minion", "pcre": `E@e2e-\w+`, "grain": "G@id:e2e-*", "grain-pcre": "P@id:^e2e-(a|minion)$",
+		"subnet": "S@10.1.2.0/24", "nodegroup": "N@e2e-group", "compound": "G@kernel:Linux and ( web* or e2e-* ) and not db1",
+		no + "grain": "G@kernel:Plan9", no + "subnet": "S@192.0.2.0/24", no + "compound": "e2e-* and not N@e2e-group", no + "range": "R@%none",
+	} {
+		create("pillar", "by-"+name, "base", "a: 1\n", []string{target})
+		if name[:min(len(name), len(no))] != no {
+			want = append(want, "by-"+name)
+		}
+	}
+	create("pillar", "by-inventory", "base", "a: 1\n", nil, inventory("grain", "id:e2e-minion"))
+	create("pillar", "envs", "base", "who: base\nonly: base\n", []string{minion})
+	create("pillar", "envs", "dev", "who: dev\n", []string{minion})
+	got := written("")
+	names := slices.Collect(maps.Keys(got))
+	require.Subset(t, names, append(want, "by-inventory"))
+	for _, name := range names {
+		require.NotContains(t, name, "by-"+no)
+	}
+	require.Equal(t, map[string]any{"who": "dev", "only": "base"}, got["envs"])
+	require.Equal(t, map[string]map[string]any{"envs": {"who": "dev"}}, written("dev"))
+	require.Equal(t, map[string]any{"who": "base", "only": "base"}, written("base")["envs"])
+
+	// States see the pillar of the minion and the nodegroups of the master.
+	c.local(t, "saltutil.refresh_pillar", "wait=True")
+	nothing := "a:\n  test.nop: []\n"
+	create("states", "by-pillar", "base", nothing, []string{"I@agartha_pillar:envs:who:dev"})
+	create("states", "by-pillar-pcre", "base", nothing, []string{"J@agartha_pillar:envs:who:^(dev|qa)$"})
+	create("states", "by-grain", "base", nothing, []string{"G@kernel:Linux"})
+	create("states", "by-inventory", "base", nothing, nil, inventory("nodegroup", "e2e-group"))
+	create("states", "by-no-pillar", "base", nothing, []string{"I@agartha_pillar:envs:who:prod"})
+	eventually(t, runLimit, "the states that were chosen", func() bool {
+		var top map[string][]string
+		if json.Unmarshal(c.local(t, "state.show_top"), &top) != nil || len(top["base"]) < 4 {
+			return false
+		}
+		require.ElementsMatch(t, []string{
+			"agartha_states.by-pillar", "agartha_states.by-pillar-pcre", "agartha_states.by-grain", "agartha_states.by-inventory",
+		}, top["base"])
+		return true
+	})
 }
 
 // assignStates puts states into the highstate of the minion, in an environment that only Agartha has.

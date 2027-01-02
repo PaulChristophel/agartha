@@ -412,7 +412,7 @@ func addServerRoutes(router *gin.Engine) {
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
-	transfer.AddRoutes(saltOperational, db.DB, notifier)
+	transfer.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, notifier)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
 	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
@@ -421,7 +421,7 @@ func addServerRoutes(router *gin.Engine) {
 	runService.Reporter = gitreport.New(db.DB, credentialBox, gitsource.NewHosts(playbookOptions.ImportHosts))
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
-	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
+	inventories.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, inventorySyncer)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))

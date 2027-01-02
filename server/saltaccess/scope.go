@@ -43,7 +43,8 @@ type Scope struct {
 	// AllStates means that the user can apply states to all minions. Like MasterCommands, it follows
 	// Salt for everyone.
 	AllStates bool
-	// StateTargets are the minion matchers that apply to states otherwise.
+	// StateTargets are the minion matchers that apply to states otherwise, including those that only
+	// Salt can evaluate.
 	StateTargets []string
 	states       anyOf
 	minions      anyOf
@@ -76,9 +77,11 @@ func Parse(permissions any) Scope {
 	scope := parseReading(entries, grantsAnything)
 	// Being able to read all minions isn't enough: "test.ping" opens that too.
 	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
-	scope.AllStates, scope.StateTargets, scope.states = matching(entries, func(functions any) bool {
-		return allowsFunction(functions, "state.apply")
-	})
+	applies := func(functions any) bool { return allowsFunction(functions, "state.apply") }
+	scope.AllStates, _, scope.states = matching(entries, applies)
+	if !scope.AllStates {
+		scope.StateTargets = written(entries, applies)
+	}
 	return scope
 }
 
@@ -148,6 +151,23 @@ func matching(entries []any, counts func(functions any) bool) (all bool, targets
 		minions = append(minions, exact)
 	}
 	return false, targets, minions
+}
+
+// written returns the targets of the permissions that grant functions that count, as they are written.
+func written(entries []any, counts func(functions any) bool) []string {
+	var targets []string
+	for _, entry := range entries {
+		rule, ok := entry.(map[string]any)
+		if !ok || len(rule) != 1 {
+			continue
+		}
+		for expression, functions := range rule {
+			if !strings.HasPrefix(expression, "@") && counts(functions) && !slices.Contains(targets, expression) {
+				targets = append(targets, expression)
+			}
+		}
+	}
+	return targets
 }
 
 func grantsAnything(functions any) bool {
@@ -282,11 +302,6 @@ func (s Scope) SeesMinion(id string) bool {
 func (s Scope) Commands(from Scope) Scope {
 	s.MasterCommands, s.AllStates, s.StateTargets, s.states = from.MasterCommands, from.AllStates, from.StateTargets, from.states
 	return s
-}
-
-// AppliesStatesTo reports whether the user can apply states to a minion.
-func (s Scope) AppliesStatesTo(id string) bool {
-	return s.AllStates || s.states.match(id)
 }
 
 // SeesJobsOf reports whether the user can read the job results of a minion.

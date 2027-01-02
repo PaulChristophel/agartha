@@ -19,8 +19,8 @@ type SaltTree struct {
 	Kind string `gorm:"type:varchar(16);not null;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
 	// Name is part of the names of the states and of the keys in pillar, so it never changes.
 	Name string `gorm:"type:varchar(64);not null;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
-	// Saltenv is the environment of Salt that has the states. Pillar doesn't use it. It never changes
-	// either, but each environment can have states with the same name.
+	// Saltenv is the environment of Salt that has the states, or the pillar (pillarenv). It never changes
+	// either, but each environment can have states and pillar with the same name.
 	Saltenv     string   `gorm:"type:varchar(64);not null;default:base;uniqueIndex:idx_salt_trees_kind_name_saltenv"`
 	Description string   `gorm:"type:text;not null;default:''"`
 	UserID      uint     `gorm:"not null;index"`
@@ -28,9 +28,12 @@ type SaltTree struct {
 	Shared      bool     `gorm:"not null;default:false"`
 	// Served offers the latest version to the Salt master.
 	Served bool `gorm:"not null;default:false"`
-	// Minions are the globs of the minions that get the pillar, or the states with each highstate.
+	// Minions are the targets of the minions that get the pillar, or the states with each highstate. Each
+	// is a compound matcher of Salt, such as an ID, a glob or G@os:Debian.
 	Minions []string `gorm:"type:jsonb;not null;default:'[]';serializer:json"`
-	Version int      `gorm:"not null"`
+	// Inventories are saved inventories whose minions get it too.
+	Inventories []TreeInventory `gorm:"type:jsonb;not null;default:'[]';serializer:json"`
+	Version     int             `gorm:"not null"`
 	// Checksum is the SHA-256 of the latest archive in hex. The master only gets archives that it doesn't
 	// have yet.
 	Checksum  string    `gorm:"type:varchar(64);not null"`
@@ -39,6 +42,15 @@ type SaltTree struct {
 }
 
 func (SaltTree) TableName() string { return "salt_trees" }
+
+// TreeInventory is an inventory with the target that it had when someone whose permissions cover that
+// target saved the tree or the inventory. The Salt master uses this target.
+type TreeInventory struct {
+	ID      uint   `json:"id"`
+	Name    string `json:"name"`
+	Tgt     string `json:"tgt"`
+	TgtType string `json:"tgt_type"`
+}
 
 // SaltTreeVersion holds the files that a tree had at one time. Versions never change.
 type SaltTreeVersion struct {

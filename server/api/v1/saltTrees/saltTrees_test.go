@@ -111,9 +111,9 @@ func TestBuild(t *testing.T) {
 	archive, err := build(model.TreeStates, nil, Input{
 		Changes: map[string]*string{"init.sls": new("a: {test.nop: []}"), "old.sls": new("b")},
 		Uploads: map[string][]byte{"files/logo.png": binary},
-	})
+	}, false)
 	require.NoError(t, err)
-	changed, err := build(model.TreeStates, archive, Input{Changes: map[string]*string{"old.sls": nil}})
+	changed, err := build(model.TreeStates, archive, Input{Changes: map[string]*string{"old.sls": nil}}, false)
 	require.NoError(t, err)
 	files, err := playbooks.Unpack(changed)
 	require.NoError(t, err)
@@ -122,7 +122,7 @@ func TestBuild(t *testing.T) {
 	require.Equal(t, binary, files[0].Base64)
 	require.Equal(t, "a: {test.nop: []}", files[1].Content)
 
-	same, err := build(model.TreeStates, changed, Input{})
+	same, err := build(model.TreeStates, changed, Input{}, false)
 	require.NoError(t, err)
 	require.Equal(t, changed, same)
 
@@ -140,7 +140,7 @@ func TestBuild(t *testing.T) {
 		"binary pillar": {model.TreePillar, Input{Uploads: map[string][]byte{"init.sls": binary}}, "UTF-8"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := build(test.kind, nil, test.input)
+			_, err := build(test.kind, nil, test.input, false)
 			require.ErrorContains(t, err, test.message)
 		})
 	}
@@ -187,7 +187,9 @@ func TestCheckMinions(t *testing.T) {
 		{name: "another minion", minions: []string{"db2"}, scope: limited, want: "don't cover db2"},
 		{name: "what someone else added", minions: []string{"db*"}, before: []string{"db*"}, scope: limited},
 		{name: "everything", minions: []string{"*"}, scope: saltaccess.Everything()},
-		{name: "a compound target", minions: []string{"G@os:Debian and web*"}, scope: saltaccess.Everything(), want: "is not the ID"},
+		{name: "a part of what the permissions cover", minions: []string{"G@os:Debian and web*", "L@web1,db1"}, scope: limited},
+		{name: "a grain", minions: []string{"G@os:Debian"}, scope: limited, want: "don't cover G@os:Debian. Use single minions, or a target from your permissions"},
+		{name: "a broken target", minions: []string{"web* and"}, scope: saltaccess.Everything(), want: "is not a valid target"},
 		{name: "too many", minions: make([]string, maxPatterns+1), scope: saltaccess.Everything(), want: "at most 100"},
 		{name: "pillar for those", minions: []string{"mail*", "mail1"}, scope: limited},
 		{name: "states", kind: model.TreeStates, minions: []string{"web*", "web1", "db1"}, scope: limited},
@@ -215,12 +217,10 @@ func TestCheckMinions(t *testing.T) {
 func TestCheckSaltenv(t *testing.T) {
 	var allowed []string
 	h := handler{environments: func() []string { return allowed }}
-	require.Empty(t, h.checkSaltenv(model.TreeStates, "my-dev"))
-	require.NotEmpty(t, h.checkSaltenv(model.TreeStates, "__env__"))
-	require.NotEmpty(t, h.checkSaltenv(model.TreeStates, "a/b"))
-	require.Empty(t, h.checkSaltenv(model.TreePillar, "base"))
-	require.NotEmpty(t, h.checkSaltenv(model.TreePillar, "dev"))
+	require.Empty(t, h.checkSaltenv("my-dev"))
+	require.NotEmpty(t, h.checkSaltenv("__env__"))
+	require.NotEmpty(t, h.checkSaltenv("a/b"))
 	allowed = []string{"base", "prod"}
-	require.Empty(t, h.checkSaltenv(model.TreeStates, "prod"))
-	require.Contains(t, h.checkSaltenv(model.TreeStates, "dev"), "base, prod")
+	require.Empty(t, h.checkSaltenv("prod"))
+	require.Contains(t, h.checkSaltenv("dev"), "base, prod")
 }

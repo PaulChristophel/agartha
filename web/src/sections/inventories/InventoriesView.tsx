@@ -125,6 +125,7 @@ const InventoriesView: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {inventory.used_by} {inventory.used_by === 1 ? 'job' : 'jobs'}
+                    {inventory.used_by_trees > 0 && `, ${inventory.used_by_trees} states or pillar`}
                   </TableCell>
                   <TableCell>
                     {inventory.owner}
@@ -193,6 +194,8 @@ const InventoriesView: React.FC = () => {
           <Typography>
             {deleting.used_by > 0 &&
               `${deleting.used_by === 1 ? 'One saved job uses it and won’t' : `${deleting.used_by} saved jobs use it and won’t`} run until they get another target. `}
+            {deleting.used_by_trees > 0 &&
+              'States and pillar written in Agartha that use it keep its last target. '}
             This can’t be undone.
           </Typography>
           {remove.error && <Alert severity="error">{errorMessage(remove.error)}</Alert>}

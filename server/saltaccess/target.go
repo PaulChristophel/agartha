@@ -80,7 +80,11 @@ func join(operands []target, column, operator, empty string) (string, []any) {
 // parseTarget reads a target the way Salt does for permissions, which is as a compound matcher.
 // It fails for everything that it can't translate exactly, so that nobody sees too much.
 func parseTarget(expression string) (target, error) {
-	p := parser{words: strings.Fields(expression)}
+	p := parser{words: strings.Fields(expression), read: parseMatcher}
+	return p.all()
+}
+
+func (p *parser) all() (target, error) {
 	result, err := p.or()
 	if err != nil {
 		return nil, err
@@ -148,7 +152,11 @@ func grainTarget(expression, column string) (func(*gorm.DB) *gorm.DB, error) {
 	}, nil
 }
 
-type parser struct{ words []string }
+type parser struct {
+	words []string
+	// read translates a single matcher.
+	read func(word string) (target, error)
+}
 
 func (p *parser) peek() string {
 	if len(p.words) == 0 {
@@ -231,7 +239,7 @@ func (p *parser) atom() (target, error) {
 		}
 		return result, nil
 	default:
-		return parseMatcher(word)
+		return p.read(word)
 	}
 }
 

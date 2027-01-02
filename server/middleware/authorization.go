@@ -83,8 +83,8 @@ func SaltPermissionRequired(database *gorm.DB, capability SaltCapability) gin.Ha
 }
 
 // SaltMasterCommands adds to the scope whether the user can run commands on the master, and where they
-// can apply states. Staff and
-// superusers need the permission from Salt too, because Salt decides what they can run.
+// can apply states. Staff and superusers need the permission from Salt too, because Salt decides what
+// they can run.
 func SaltMasterCommands(database *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := AuthenticatedUser(c)

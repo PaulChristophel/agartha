@@ -47,7 +47,7 @@ func TestTrees(t *testing.T) {
 	})
 	require.NoError(t, database.Exec("CREATE SCHEMA "+treesSchema).Error)
 	require.NoError(t, database.AutoMigrate(&model.AuthUser{}, &model.UserSettings{}, &model.Team{}, &model.TeamMember{},
-		&model.TeamGroup{}, &model.DirectoryGroup{}, &model.TeamShare{},
+		&model.TeamGroup{}, &model.DirectoryGroup{}, &model.TeamShare{}, &model.Inventory{}, &model.InventorySource{},
 		&model.SaltTree{}, &model.SaltTreeVersion{}, &model.SaltTreeName{}))
 	_, err = logger.InitLogger(gin.TestMode)
 	require.NoError(t, err)
@@ -154,6 +154,53 @@ func TestTrees(t *testing.T) {
 	send(bob, http.MethodPut, devPath, `{"version":2,"saltenv":"dev","served":true,"minions":["web*"]}`, 400)
 	send(ann, http.MethodPut, devPath, `{"version":2,"served":true,"minions":["web*"]}`, 200)
 	send(ann, http.MethodDelete, devPath, "", 204)
+
+	// Pillar can be in several environments too.
+	prodPillar := send(bob, http.MethodPost, "/salt_trees", `{"kind":"pillar","name":"web","saltenv":"prod","minions":["G@os:Debian  and web*"],"changes":{"init.sls":"a: 2"}}`, 201)
+	require.Equal(t, "prod", prodPillar.Saltenv)
+	require.Equal(t, []string{"G@os:Debian and web*"}, prodPillar.Minions)
+
+	// Inventories choose minions, and the target follows if the permissions cover the new one.
+	inventory := model.Inventory{Name: "Web", Tgt: "web*", TgtType: "glob", UserID: ann.ID}
+	hidden := model.Inventory{Name: "Hidden", Tgt: "web*", TgtType: "glob", UserID: bob.ID}
+	wide := model.Inventory{Name: "Wide", Tgt: "os:Debian", TgtType: "grain", UserID: ann.ID}
+	devices := model.Inventory{Name: "Lobby", Tgt: "web1", TgtType: model.TargetDevices, UserID: ann.ID}
+	for _, stored := range []*model.Inventory{&inventory, &hidden, &wide, &devices} {
+		require.NoError(t, database.Omit("User", "EditedBy", "Source").Create(stored).Error)
+	}
+	for _, refused := range []uint{hidden.ID, wide.ID, devices.ID, 999} {
+		send(ann, http.MethodPost, "/salt_trees", fmt.Sprintf(`{"kind":"states","name":"chosen","inventories":[%d],"changes":{"init.sls":"a"}}`, refused), 400)
+	}
+	send(ann, http.MethodPost, "/salt_trees", fmt.Sprintf(`{"kind":"states","name":"chosen","inventories":[%d],"changes":{"a.sls":"a"}}`, inventory.ID), 400)
+	chosen := send(ann, http.MethodPost, "/salt_trees", fmt.Sprintf(`{"kind":"states","name":"chosen","served":true,"inventories":[%d,%[1]d],"changes":{"init.sls":"a"}}`, inventory.ID), 201)
+	use := func(target, state string) []Inventory {
+		return []Inventory{{ID: inventory.ID, Name: "Web", Tgt: target, TgtType: "glob", State: state}}
+	}
+	require.Equal(t, use("web*", "current"), chosen.Inventories)
+	counts, err := CountByInventory(database)
+	require.NoError(t, err)
+	require.Equal(t, map[uint]int{inventory.ID: 1}, counts)
+	limited := saltaccess.Everything().Commands(saltaccess.Parse([]any{map[string]any{"web*": "state.apply"}}))
+	follow := func(target string) {
+		t.Helper()
+		inventory.Tgt = target
+		require.NoError(t, database.Model(&inventory).Select("Tgt").Updates(&inventory).Error)
+		require.NoError(t, FollowInventory(database, inventory, limited))
+	}
+	chosenPath := fmt.Sprintf("/salt_trees/%d", chosen.ID)
+	follow("web1")
+	require.Equal(t, use("web1", "current"), send(ann, http.MethodGet, chosenPath, "", 200).Inventories)
+	follow("*")
+	require.Equal(t, use("web1", "changed"), send(ann, http.MethodGet, chosenPath, "", 200).Inventories)
+	// Without the list, they stay. Saving doesn't give Ann more than Salt does.
+	require.Equal(t, use("web1", "changed"), send(ann, http.MethodPut, chosenPath, `{"version":1,"served":true,"changes":{"init.sls":"b"}}`, 200).Inventories)
+	follow("web*")
+	require.NoError(t, database.Delete(&inventory).Error)
+	require.Equal(t, use("web*", "deleted"), send(ann, http.MethodPut, chosenPath, fmt.Sprintf(`{"version":2,"served":true,"inventories":[%d],"changes":{"init.sls":"c"}}`, inventory.ID), 200).Inventories)
+	// Root may edit it, but not apply it there.
+	require.NoError(t, database.Exec("UPDATE salt_trees SET shared = true WHERE id = ?", chosen.ID).Error)
+	send(root, http.MethodPut, chosenPath, `{"version":3,"shared":true,"served":true,"changes":{"init.sls":"d"}}`, 400)
+	require.Empty(t, send(root, http.MethodPut, chosenPath, `{"version":3,"shared":true,"served":true,"inventories":[],"changes":{"init.sls":"d"}}`, 200).Inventories)
 
 	// Nobody can take over a name that top files may still have.
 	send(ann, http.MethodDelete, path, "", 204)
