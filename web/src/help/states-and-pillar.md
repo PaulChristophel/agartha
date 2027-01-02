@@ -10,6 +10,7 @@
 - You also need to be able to read the pillar of all minions to see pillar files.
 - If several folders have the same file, you see each of them. Salt uses the first.
 - What the master gets straight from Git isn't listed, and neither are folders behind symbolic links.
+- State files that are symbolic links out of their folder in `file_roots` are listed, but Salt doesn't show what is in them. Minions can still get them.
 
 ## Write your own
 

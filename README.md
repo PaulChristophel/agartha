@@ -240,6 +240,7 @@ The pages **States** and **Pillar** have two parts.
 
 - States need the wheel functions `file_roots.list_roots` and `file_roots.read`, and pillar needs `pillar_roots.list_roots` and `pillar_roots.read`, below `@wheel` in `external_auth`. Pillar files also need the right to read the pillar of all minions in Agartha, see [Restricting pillar](#restricting-pillar).
 - What Salt gets in other ways, such as `gitfs` and `git_pillar`, isn't listed. Neither are folders behind symbolic links and what is in `.git`. Files over 1 MB aren't shown.
+- States that are symbolic links out of their folder in `file_roots` are listed, but can't be opened: `file_roots.read` refuses them since the fix for CVE-2020-11652, whatever `fileserver_followsymlinks` says. Minions still get them from the file server. `pillar_roots.read` has no such check.
 - **Salt puts the result of each wheel function on its event bus and in its job cache.** If the master stores events or jobs in the database, each pillar file that someone opens ends up there as plain text, and so does the list of files. Agartha hides the results of `pillar_roots.read` from users who may not read all pillar, but it is better not to store them. Add this to the master configuration and restart the master:
 
   ```yaml
