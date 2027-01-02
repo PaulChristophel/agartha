@@ -21,23 +21,28 @@ const (
 )
 
 // answering returns the minions of a playbook that answer, and the others with the reason. If the job
-// says so, it restarts those that don't answer first.
-func (s *Service) answering(ctx context.Context, salt *saltapi.Session, job model.PlaybookJob) ([]string, []model.RunProblem, error) {
+// says so, it restarts those that don't answer first, and also returns where that helped.
+func (s *Service) answering(ctx context.Context, salt *saltapi.Session, job model.PlaybookJob) ([]string, []model.RunProblem, []model.RecoveredMinion, error) {
 	answers, err := s.ask(ctx, salt, model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: "test.ping"}, firstAnswer)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(answers) == 0 {
-		return nil, nil, errNoMatch
+		return nil, nil, nil, errNoMatch
 	}
-	reasons := map[string]string{}
+	reasons, restarted := map[string]string{}, []string{}
 	if silent := silentOf(answers); job.RestartSilent && len(silent) > 0 {
-		var restarted []string
 		if restarted, reasons, err = s.restartMinions(ctx, salt, silent); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if err := s.awaitMinions(ctx, salt, restarted, answers); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+	}
+	var recovered []model.RecoveredMinion
+	for _, id := range restarted {
+		if answers[id] == true {
+			recovered = append(recovered, model.RecoveredMinion{Minion: id, How: model.RecoveredByRestart})
 		}
 	}
 	ready, problems := []string{}, []model.RunProblem{}
@@ -51,7 +56,7 @@ func (s *Service) answering(ctx context.Context, salt *saltapi.Session, job mode
 			problems = append(problems, model.RunProblem{Minion: id, Message: noAnswer})
 		}
 	}
-	return ready, problems, nil
+	return ready, problems, recovered, nil
 }
 
 func silentOf(answers map[string]any) []string {

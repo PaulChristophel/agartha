@@ -203,16 +203,24 @@ func addGroup(children map[string]any, group model.MinionGroup, minions []string
 // startOnMaster runs a playbook on the Salt master, from where Ansible reaches the minions through
 // Salt, or over SSH if they don't answer and the job allows it. They need Python but not Ansible. The
 // caller must check the permissions of the user.
-func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
-	minions, problems, err := s.answering(ctx, salt, job)
+func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (result launch, err error) {
+	minions, problems, restarted, err := s.answering(ctx, salt, job)
 	if err != nil {
 		return launch{}, err
 	}
+	recovered := restarted
+	defer func() {
+		if result.recovered = recovered; err != nil {
+			// Ansible never connected to the others.
+			result.recovered = restarted
+		}
+	}()
 	inventory := masterInventory(minions, sortedGroups(job.Groups), job.Inventory)
 	if job.SSHFallback && len(problems) > 0 {
 		overSSH := make([]string, 0, len(problems))
 		for _, problem := range problems {
 			overSSH = append(overSSH, problem.Minion)
+			recovered = append(recovered, model.RecoveredMinion{Minion: problem.Minion, How: model.RecoveredBySSH, Message: problem.Message})
 		}
 		s.log.Info("Ansible reaches minions that don't answer over SSH", zap.Strings("minions", overSSH))
 		minions, problems = append(minions, overSSH...), []model.RunProblem{}
@@ -234,7 +242,7 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		}
 		input["credentials"] = delivery
 	}
-	started, err := s.startScript(ctx, salt, playbook, input, launch{problems: problems, onMaster: true, reached: minions})
+	started, err := s.startScript(ctx, salt, playbook, input, launch{problems: problems, recovered: recovered, onMaster: true, reached: minions})
 	if err != nil && delivery != "" && !unanswered(err) {
 		s.report("withdraw credentials", credentials.Withdraw(context.WithoutCancel(ctx), s.database, delivery))
 	}

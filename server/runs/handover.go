@@ -74,10 +74,10 @@ func (s *Service) announce(ctx context.Context, run *model.JobRun) handover {
 		if command.Client == "local" {
 			planned.PlannedJID = saltapi.NextJID(time.Now())
 		}
-		planned.OnMaster, planned.Secrets, planned.Reached = known.onMaster, known.secrets, known.reached
+		planned.OnMaster, planned.Secrets, planned.Reached, planned.Recovered = known.onMaster, known.secrets, known.reached, known.recovered
 		planned.Minions, planned.Problems = append([]string{}, known.minions...), append([]model.RunProblem{}, known.problems...)
 		result := s.database.WithContext(ctx).Model(&planned).Where("state = ?", model.RunStarting).
-			Select("HandedOver", "PlannedJID", "OnMaster", "Secrets", "Reached", "Minions", "Problems", "Playbook").Updates(&planned)
+			Select("HandedOver", "PlannedJID", "OnMaster", "Secrets", "Reached", "Recovered", "Minions", "Problems", "Playbook").Updates(&planned)
 		if result.Error != nil {
 			return planned, fmt.Errorf("store the job before it starts: %w", result.Error)
 		}

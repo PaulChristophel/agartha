@@ -276,6 +276,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		}
 		return
 	}
+	run.Recovered = started.recovered
 	if err != nil {
 		message := sentence(err)
 		switch {
@@ -307,7 +308,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached", "Message").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached", "Recovered", "Message").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {
@@ -550,7 +551,7 @@ func (s *Service) end(run model.JobRun, state, message string, from ...string) b
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
 	run.Hosts = found.recaps
-	columns := []any{"JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts"}
+	columns := []any{"JID", "Minions", "Problems", "Recovered", "OnMaster", "Message", "FinishedAt", "Hosts"}
 	if slices.Contains(from, model.RunQueued) && run.ParentID == nil {
 		// What was only stored to start the run later can hold secrets.
 		run.Playbook, run.Command = run.Playbook.Short(), nil

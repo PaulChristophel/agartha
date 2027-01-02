@@ -57,6 +57,8 @@ type Run struct {
 	AdHoc    *model.AdHocCommand `json:"ad_hoc"`
 	Minions  []string            `json:"minions"`
 	Problems []model.RunProblem  `json:"problems"`
+	// Recovered are the minions that didn't answer before a playbook, but that were restarted or are reached over SSH.
+	Recovered []model.RecoveredMinion `json:"recovered"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.
 	Hosts             []model.HostRecap `json:"hosts"`
 	Message           string            `json:"message"`
@@ -320,6 +322,7 @@ func (r *Run) manage(run model.JobRun, user model.AuthUser) {
 func (r *Run) hideMinions(scope saltaccess.Scope) {
 	r.Minions = slices.DeleteFunc(slices.Clone(r.Minions), func(id string) bool { return !scope.SeesJobsOf(id) })
 	r.Problems = slices.DeleteFunc(slices.Clone(r.Problems), func(problem model.RunProblem) bool { return !scope.SeesJobsOf(problem.Minion) })
+	r.Recovered = slices.DeleteFunc(slices.Clone(r.Recovered), func(recovered model.RecoveredMinion) bool { return !scope.SeesJobsOf(recovered.Minion) })
 	// Devices count as the runner that reached them; on the master, the hosts are minions.
 	r.Hosts = slices.DeleteFunc(slices.Clone(r.Hosts), func(recap model.HostRecap) bool {
 		where := recap.Minion
@@ -968,6 +971,9 @@ func ToRun(run model.JobRun) Run {
 	}
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
+	}
+	if shown.Recovered = run.Recovered; shown.Recovered == nil {
+		shown.Recovered = []model.RecoveredMinion{}
 	}
 	if shown.Hosts = run.Hosts; shown.Hosts == nil {
 		shown.Hosts = []model.HostRecap{}

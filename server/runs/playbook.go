@@ -39,7 +39,9 @@ type launch struct {
 	jid      string
 	minions  []string
 	problems []model.RunProblem
-	onMaster bool
+	// recovered are the minions that didn't answer at first. It also counts if the launch failed.
+	recovered []model.RecoveredMinion
+	onMaster  bool
 	// reached are the minions that a playbook from the master works on, through Salt or over SSH.
 	reached []string
 	// secrets is the folder of the credentials on the minions.
@@ -223,7 +225,9 @@ func (c *copying) writeInventories(ctx context.Context, minions, groups []string
 
 // startOnMinions copies a playbook to the minions and starts it on those that received it. Each
 // minion runs the playbook on itself, as a member of the chosen groups.
-func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
+func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (result launch, err error) {
+	var recovered []model.RecoveredMinion
+	defer func() { result.recovered = recovered }()
 	groups, base := sortedGroups(job.Groups), pathOf(playbook)
 	var inventory strings.Builder
 	inventory.WriteString(folder + "/inventory")
@@ -241,10 +245,11 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	function, args, kwargs := writeFile(inventory.String(), contents)
 	first := model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs}
 	if job.RestartSilent {
-		answering, silent, err := s.answering(ctx, salt, job)
+		answering, silent, restarted, err := s.answering(ctx, salt, job)
 		if err != nil {
 			return launch{}, err
 		}
+		recovered = restarted
 		if len(answering) == 0 {
 			return launch{problems: silent}, nil
 		}
@@ -323,7 +328,7 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		options["diff"] = true
 	}
 	started, err := s.handOver(ctx, salt, onMinions(ready, "ansible.playbooks", []any{file}, options),
-		launch{minions: ready, problems: copying.problems, secrets: secrets})
+		launch{minions: ready, problems: copying.problems, recovered: recovered, secrets: secrets})
 	if err == nil && started.JID == "" {
 		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
 	}
