@@ -4,6 +4,53 @@ All notable changes to Agartha are listed here, newest first. Each change is des
 in [changelog/](changelog/README.md) and gathered here when it is released, in the manner of Salt's
 changelog. Releases before 0.25.0 are not listed; see the Git history for those.
 
+## 0.72.0 (2027-01-02)
+
+### Upgrade Notes
+
+- If the Salt master already has `extras/pillar/agartha.py` with `written_pillar: true` or `extras/tops/agartha.py`,
+  replace them with the current ones and restart the master after you updated Agartha. The old ones ignore
+  inventories, pillar environments and targets other than IDs and patterns. [#298](https://github.com/PaulChristophel/agartha/pull/298)
+
+### Fixed
+
+- The dashboard shows the version of Ansible 2.10 and earlier on the Salt master, instead of saying that
+  Ansible isn't installed. [#291](https://github.com/PaulChristophel/agartha/pull/291)
+- Jobs of salt-ssh no longer show as failed where they worked, also those from before the update.
+  **Run again** and **Save job** use salt-ssh again instead of looking for minions with these names, and
+  states that salt-ssh applied are shown like those of minions. Hosts where a state can't be rendered
+  now count as failed in runs with salt-ssh.
+
+### Added
+
+- A runner can have several versions of Ansible, and each playbook run, saved job or command on devices
+  can choose one as its **Ansible environment**. Install them on the page of a device list, for example
+  ansible-core 2.16 for hosts with an old Python such as RHEL 8. ansible-core 2.16 is now the oldest
+  version that Agartha is tested with, and **Check runner** warns about older ones. [#291](https://github.com/PaulChristophel/agartha/pull/291)
+- Playbook runs can deal with minions that don't answer: restart their Salt minion with salt-ssh first, or, for
+  playbooks from the Salt master, reach them over SSH instead. Both are off by default and need SSH access from the
+  Salt master; see "Options of playbook runs" in the README. [#293](https://github.com/PaulChristophel/agartha/pull/293)
+- The new pages **States** and **Pillar** show the files in the `file_roots` and `pillar_roots` of the Salt
+  master, if Salt lets the user read them. Users can also write states there, with the files that those
+  use, and pillar for chosen minions. Salt gets them once the master has the module
+  `extras/fileserver/agartha.py` and the current `extras/pillar/agartha.py`; see **States and pillar** in
+  the README, also for how to keep Salt from storing the pillar files that people look at. [#295](https://github.com/PaulChristophel/agartha/pull/295)
+- States written in Agartha can be part of the highstate of chosen minions, without a change to `top.sls`,
+  if Salt lets the user run `state.apply` on them. This needs the new module `extras/tops/agartha.py` on
+  the master. They can also be in any Salt environment, such as `dev` and `prod`, which
+  `salt.state_environments` can limit. [#296](https://github.com/PaulChristophel/agartha/pull/296)
+- The result of a playbook run, the history and rollouts name the minions that didn't answer until they were restarted,
+  or that Ansible reaches over SSH instead, and say why a restart failed. The API returns them as `recovered`. As with
+  every update, `agartha migrate` adds the column that this needs. [#297](https://github.com/PaulChristophel/agartha/pull/297)
+- States and pillar written in Agartha can choose their minions with any of Salt's matchers, such as grains, pillar,
+  subnets, nodegroups and compound targets, and with inventories.
+
+  Pillar written in Agartha can be in any Salt environment, such as `dev` and `prod`. Minions with a `pillarenv` only
+  get the pillar of that one. [#298](https://github.com/PaulChristophel/agartha/pull/298)
+- Jobs of salt-ssh are marked on the Jobs page, can be filtered with **Ran through**, and show who
+  started them in Agartha. Runs, schedules and the Run page link to them, and can retry them on the
+  hosts where they failed. Lists that are offered to salt-ssh have a **Run with salt-ssh** button.
+
 ## 0.71.0 (2027-01-01)
 
 ### Upgrade Notes
