@@ -13,6 +13,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltTrees"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
+	"github.com/PaulChristophel/agartha/server/devices"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
@@ -56,6 +57,8 @@ type importer struct {
 	update   bool
 	items    []Item
 	problems []string
+	// tower is set for an export of Tower. What is wrong with a thing then only leaves that one out.
+	tower *tower
 	// These hold the IDs of what is in the file, by name.
 	inventories, playbooks, jobs map[string]uint
 	// versions holds the numbers that the versions of each playbook in the file have here.
@@ -96,19 +99,28 @@ func (i *importer) run(file File) error {
 }
 
 func each(i *importer, kind, label, name string, known map[string]uint, store func() (uint, string, error)) error {
-	label += " " + name + ": "
+	complain := func(text string) {
+		if i.tower != nil {
+			i.tower.left.add(label+" "+name, text)
+			return
+		}
+		i.problems = append(i.problems, label+" "+name+": "+text)
+	}
 	if _, found := known[name]; found {
-		i.problems = append(i.problems, label+"The file has two of this name.")
+		complain("The file has two of this name.")
 		return nil
 	}
 	id, action, err := store()
 	// It is known even if something is wrong with it, so that what uses it doesn't complain too.
 	known[name] = id
 	if errors.Is(err, errUnusable) {
+		if i.tower != nil {
+			complain("Its inventory can't be imported.")
+		}
 		return nil
 	}
 	if found, ok := errors.AsType[problem](err); ok {
-		i.problems = append(i.problems, label+string(found))
+		complain(string(found))
 		return nil
 	}
 	i.items = append(i.items, Item{Kind: kind, Name: name, Action: action})
@@ -166,6 +178,11 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 	stored, found, err := existing[model.Inventory](i, input.Name)
 	if err != nil {
 		return 0, "", err
+	}
+	if i.tower != nil && found && stored.TgtType == model.TargetDevices && input.Devices != nil {
+		// Tower knows neither the runner of the list and its limit nor the keys that someone trusted here.
+		input.Tgt, input.MaxRuns = stored.Tgt, &stored.MaxRuns
+		devices.KeepTrust(input.Devices, stored.Devices)
 	}
 	next := stored
 	next.Name, next.Description, next.Tgt, next.TgtType = input.Name, input.Description, input.Tgt, input.TgtType
@@ -331,6 +348,13 @@ func (i *importer) storeJob(item Job) (uint, string, error) {
 	if err := i.checkChannels(input, stored); err != nil {
 		return 0, "", err
 	}
+	if i.tower != nil && found {
+		// The import doesn't take these over from Tower, so what someone chose here stays.
+		input.Notify, input.Channels, input.Overlap = stored.Notify, stored.Channels, stored.Overlap
+		if run := stored.Playbook; run != nil && run.Place == model.OnRunner && input.Playbook != nil && item.Playbook != nil {
+			input.Playbook.Environment, item.Playbook.Environment = run.Environment, run.Environment
+		}
+	}
 	next := stored
 	// The file doesn't tell with whom the job is shared, so that stays as it is.
 	input.Shared = stored.Shared
@@ -344,6 +368,9 @@ func (i *importer) storeJob(item Job) (uint, string, error) {
 	before, err := jobOf(stored, i)
 	if err != nil {
 		return 0, "", err
+	}
+	if i.tower != nil {
+		item.Notify, item.Channels, item.Overlap = before.Notify, before.Channels, before.Overlap
 	}
 	action := i.action(same(before, item))
 	if action == updated {

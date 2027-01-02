@@ -468,6 +468,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
 - Projects are written out file by file.
 - The limits of jobs and runners are part of the file.
 - A job keeps its notifications if the other Agartha has channels with the same names. If it doesn't, the import says so.
+- **Import file** also reads what `awx export` writes for Ansible Tower and AWX. Inventories become device lists of the runner that you enter, and job templates become saved jobs. They use the playbooks here that follow the same file and branch in Git, and the credentials of the same names. What Agartha can't take over is listed with the reason and left out, and the rest is stored. Import the file again after you added what was missing.
 - Schedules, webhooks and teams aren't part of the file. API tokens can't import.
 
 ### Surveys

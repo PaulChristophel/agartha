@@ -17,6 +17,14 @@ export interface ImportInput {
   update: boolean;
   /** Whether to only tell what would happen. */
   check: boolean;
+  /** The minion from which Ansible reaches the hosts of an export of Tower. */
+  runner?: string;
+}
+
+/** Something about things in an export of Tower. */
+export interface TowerNote {
+  text: string;
+  names: string[];
 }
 
 export interface ImportResult {
@@ -28,6 +36,12 @@ export interface ImportResult {
   /** What is wrong. Then nothing was stored. */
   problems: string[];
   stored: boolean;
+  /** Whether the file is an export of Ansible Tower or AWX. */
+  tower?: boolean;
+  /** What was left out of it, and why. */
+  left?: TowerNote[];
+  /** What works differently from Tower, or is left to do. */
+  notes?: TowerNote[];
 }
 
 /** Returns the text of a file with the chosen things and all that they need. */
