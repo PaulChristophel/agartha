@@ -57,6 +57,7 @@ const show = (path: string) =>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/states" element={<TreesView kind="states" />} />
+          <Route path="/pillar" element={<TreesView kind="pillar" />} />
           <Route path="/states/:id" element={<TreeView kind="states" />} />
           <Route path="/pillar/:id" element={<TreeView kind="pillar" />} />
         </Routes>
@@ -105,6 +106,16 @@ describe('the files of the Salt master', () => {
     const list = screen.getByRole('list', { name: 'Files' });
     expect(within(list).getAllByRole('link')).toHaveLength(1);
     expect(within(list).getByRole('link', { name: 'web/init.sls' })).toBeVisible();
+  });
+
+  it.each([
+    ['states', true],
+    ['pillar', false],
+  ])('names links as a reason why a file of %s is missing: %s', async (kind, links) => {
+    mocks.get.mockResolvedValue({ data: [] });
+    show(`/${kind}?saltenv=base&file=top.sls`);
+    const message = await screen.findByText(/Salt didn’t return this file/);
+    expect(/symbolic link/.test(message.textContent)).toBe(links);
   });
 
   it('says why Salt refused', async () => {

@@ -76,7 +76,7 @@ func (m master) roots(c *gin.Context) {
 // file reads a file in the file_roots or pillar_roots.
 //
 //	@Summary		Read a file in the file_roots or pillar_roots of the Salt master.
-//	@Description	Returns the file from each folder of the environment that has it, in the order in which Salt searches them, so Salt uses the first. The list is empty if the file doesn't exist or isn't text. Salt must let the caller use the wheel function file_roots.read or pillar_roots.read.
+//	@Description	Returns the file from each folder of the environment that has it, in the order in which Salt searches them, so Salt uses the first. The list is empty if the file doesn't exist or isn't text, and for states also if it is a symbolic link that leads out of the folder, which Salt doesn't read. Salt must let the caller use the wheel function file_roots.read or pillar_roots.read.
 //	@Tags			SaltTrees
 //	@Produce		json
 //	@Param			kind	path		string	true	"Which folders"	Enums(states, pillar)

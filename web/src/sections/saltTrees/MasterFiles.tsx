@@ -36,7 +36,14 @@ const MasterFile: React.FC<{ kind: TreeKind; saltenv: string; path: string }> = 
   if (error) return <Alert severity="error">{errorMessage(error)}</Alert>;
   if (!copies) return <CircularProgress color="success" />;
   if (copies.length === 0) {
-    return <Alert severity="info">This file isn’t text or doesn’t exist any more.</Alert>;
+    return (
+      <Alert severity="info">
+        Salt didn’t return this file. It isn’t text, doesn’t exist any more
+        {kind === 'states'
+          ? ', or is a symbolic link that leads out of its folder in file_roots. Salt doesn’t read such links for this page, but minions can still get the file.'
+          : '.'}
+      </Alert>
+    );
   }
   return (
     <Stack spacing={2}>
