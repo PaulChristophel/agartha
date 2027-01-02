@@ -33,6 +33,8 @@ With both, only minions that don't answer after the restart are reached over SSH
 - The playbook uses the SSH key and the user of the credential that you choose, or else what SSH on the master uses by itself. It connects to the minion ID, so the master has to find the machine under that name. If the credential has another user than root, tasks use `become`, because they run as root through Salt too.
 - The master has to know the host keys of the minions.
 
+The run can succeed then, but its result still names these minions and says why a restart failed. Look after them: the next playbook may not reach them either.
+
 ## Save it as a job
 
 Press **Save job** on the Run page, or **Save as job…** on a playbook. [Saved jobs](/saved-jobs) then has a **Run** button for it. A saved job can also:

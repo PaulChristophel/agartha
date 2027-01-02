@@ -42,6 +42,14 @@ export interface PlaybookJob {
   credentials?: number[];
 }
 
+/** A minion that didn’t answer until it was restarted, or that Ansible reaches over SSH instead. */
+export interface RecoveredMinion {
+  minion: string;
+  how: 'restart' | 'ssh';
+  /** Why Ansible uses SSH, such as why the minion can’t be restarted. */
+  message: string;
+}
+
 /** A job that the server started for a user. */
 export interface Run {
   id: number;
@@ -61,6 +69,8 @@ export interface Run {
   ad_hoc?: AdHocCommand | null;
   minions: string[];
   problems: { minion: string; message: string }[];
+  /** Minions that didn’t answer before a playbook, but that it runs on all the same. */
+  recovered?: RecoveredMinion[];
   /** How a playbook went, host by host, once it finished. */
   hosts?: HostRecap[];
   message: string;

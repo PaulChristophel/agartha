@@ -107,6 +107,8 @@ type JobRun struct {
 	Reached []string `gorm:"type:jsonb;serializer:json"`
 	// Problems are what went wrong on single minions.
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
+	// Recovered are the minions that didn't answer before a playbook, and what was done about it.
+	Recovered []RecoveredMinion `gorm:"type:jsonb;serializer:json"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.
 	Hosts []HostRecap `gorm:"type:jsonb;serializer:json"`
 	// Message explains why the run as a whole failed, or what it waits for before it runs.
@@ -159,6 +161,22 @@ type Approval struct {
 type Asked struct {
 	Step int       `json:"step"`
 	At   time.Time `json:"at"`
+}
+
+// What a playbook run did about a minion that didn't answer.
+const (
+	// RecoveredByRestart means that the minion answers since salt-ssh restarted it.
+	RecoveredByRestart = "restart"
+	// RecoveredBySSH means that Ansible connects to the minion with SSH.
+	RecoveredBySSH = "ssh"
+)
+
+// RecoveredMinion is a minion that didn't answer, but that a playbook runs on all the same.
+type RecoveredMinion struct {
+	Minion string `json:"minion" example:"web2"`
+	How    string `json:"how" example:"ssh" enums:"restart,ssh"`
+	// Message tells why Ansible uses SSH, such as why the minion can't be restarted.
+	Message string `json:"message" example:"The minion did not answer."`
 }
 
 // RunProblem is what went wrong on a minion.

@@ -8,6 +8,8 @@ import { useRun, type Run } from 'src/hooks/runs/useRuns.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import RecoveredMinions from 'src/components/RecoveredMinions.tsx';
+
 import CancelRun from '../schedules/CancelRun.tsx';
 import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
 
@@ -40,6 +42,7 @@ const Result: React.FC<{ run: Run }> = ({ run }) => (
         ))}
       </Alert>
     )}
+    <RecoveredMinions minions={run.recovered} />
     {run.state === 'succeeded' && !run.jid && (
       <Alert severity="success">
         {run.name} succeeded on {run.minions.length}{' '}

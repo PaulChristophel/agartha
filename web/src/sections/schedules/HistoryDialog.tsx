@@ -22,6 +22,7 @@ import { recapSummary } from 'src/utils/hostRecaps.ts';
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import HostRecaps from 'src/components/HostRecaps.tsx';
+import RecoveredMinions from 'src/components/RecoveredMinions.tsx';
 
 import RunState from './RunState.tsx';
 import CancelRun from './CancelRun.tsx';
@@ -80,6 +81,7 @@ const HistoryDialog: React.FC<HistoryDialogProps> = ({ name, history, note, onCl
                         {minion}: {message}
                       </div>
                     ))}
+                    <RecoveredMinions minions={run.recovered} />
                     {run.hosts && run.hosts.length > 0 && (
                       <details>
                         <summary>{recapSummary(run.hosts)}</summary>

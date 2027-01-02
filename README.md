@@ -407,7 +407,7 @@ Minions that don't answer are left out, and the run fails. Two options change th
   The key of salt-ssh, `/etc/salt/pki/master/ssh/salt-ssh.rsa` by default, must be authorized on the minions. With `roster: cache`, salt-ssh can reach every minion that has that key, for everyone whom Salt allows the function there.
 - **Reach them over SSH instead** (`ssh_fallback`), only for playbooks from the Salt master, lets Ansible connect to these minions with SSH. It uses the SSH key and user of the run's credential, or else the SSH configuration of the user that runs the master, and connects to the minion ID. If that is no name in DNS, give the master a `Host` entry with the address in its SSH configuration. Don't set `ansible_host` for it, because the connections through Salt would take it for the minion ID.
 
-Both check host keys as usual, so the master's `known_hosts` needs the keys of the minions. The log of Agartha names the minions that it restarts or reaches over SSH.
+Both check host keys as usual, so the master's `known_hosts` needs the keys of the minions. The result of the run, the history of saved jobs and schedules, and the API (`recovered`) name the minions that were restarted or are reached over SSH, and say why a restart failed.
 
 ### Rollouts
 

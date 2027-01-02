@@ -44,6 +44,20 @@ func TestJobIDIsStoredBeforeSaltGetsTheJob(t *testing.T) {
 	require.Equal(t, []string{atStart.PlannedJID}, test.salt.planned)
 }
 
+func TestRecoveredMinionsAreStored(t *testing.T) {
+	test := newQueueTest(t)
+	service := test.server()
+	recovered := []model.RecoveredMinion{{Minion: "web1", How: model.RecoveredByRestart}, {Minion: "web2", How: model.RecoveredBySSH, Message: noAnswer}}
+	run := test.abandoned(func(*model.JobRun) {})
+	_, err := service.announce(t.Context(), &run)(model.JobCommand{Client: "runner"}, launch{onMaster: true, recovered: recovered})
+	require.NoError(t, err)
+	require.Equal(t, recovered, test.load(run.ID).Recovered)
+	// A launch that fails later still counts restarts.
+	run.Recovered = recovered[:1]
+	require.True(t, service.finish(run, model.RunFailed, "Salt did not start the playbook."))
+	require.Equal(t, recovered[:1], test.load(run.ID).Recovered)
+}
+
 func TestStoppedServerLeavesTheJobToTheNext(t *testing.T) {
 	test := newQueueTest(t)
 	old := test.server()
