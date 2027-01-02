@@ -11,15 +11,27 @@ interface TreeSettings extends Sharing {
   description: string;
   /** Whether the Salt master gets the latest version. */
   served: boolean;
-  /** The IDs or globs of the minions that get the pillar, or the states with each highstate. */
+  /** Compound targets of the minions that get the pillar, or the states with each highstate. */
   minions: string[];
+}
+
+/** An inventory whose minions get states or pillar, with the target that Salt uses. */
+export interface TreeInventory {
+  id: number;
+  name: string;
+  tgt: string;
+  tgtType: string;
+  /** Whether that still is the target of the inventory. */
+  state: 'current' | 'changed' | 'deleted';
 }
 
 export interface TreeInput extends TreeSettings {
   kind: TreeKind;
   name: string;
-  /** The environment of Salt that has the states. */
+  /** The environment of Salt that has the states or the pillar. */
   saltenv: string;
+  /** The IDs of inventories whose minions get it too. */
+  inventories: number[];
   /** New text by path, or null for deleted files. */
   changes: Record<string, string | null>;
   /** New files that aren’t text by path, in base64. */
@@ -32,6 +44,7 @@ export interface SaltTree extends TreeSettings {
   kind: TreeKind;
   name: string;
   saltenv: string;
+  inventories: TreeInventory[];
   owner: string;
   editable: boolean;
   /** Whether the user may delete and share it. */

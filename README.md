@@ -283,16 +283,43 @@ How Salt uses them:
 
 - The states named `web` are in `salt://agartha_states/web/`, and `state.apply agartha_states.web` applies their `init.sls`. A `top.sls` of yours can name them too. Users can't put anything outside that folder, so they can't add a top file or custom modules.
 - **All minions can read the states and their files**, as with everything on Salt's file server. Offering states without minions applies them nowhere, but a change reaches whatever already uses them, such as your top files. Whoever may edit them decides what they do there.
-- **Part of the highstate of** adds the states to the highstate of the minions with these IDs or globs, besides what your `top.sls` says. Agartha never changes that file. They then also run with each scheduled highstate, so users can only choose minions on which Salt lets them run `state.apply`, and superusers need that permission too. So does everyone who changes the files of such states, for all of their minions. Agartha checks this when someone saves. The states stay when that user loses the permission later.
-- Each set of states is in one environment (`saltenv`), `base` by default. Different environments can have states with the same name, for example to try them in `dev` before `prod`, and **Copy to another environment** makes a copy. An environment doesn't have to be in your `file_roots`, because this fileserver adds it. Limit the names with `salt.state_environments`, such as `[base, dev, prod]`.
+- **Part of the highstate of** adds the states to the highstate of the minions that match any of these [targets](#choosing-minions-for-states-and-pillar), besides what your `top.sls` says. Agartha never changes that file. They then also run with each scheduled highstate, so users can only choose minions on which Salt lets them run `state.apply`, and superusers need that permission too. So does everyone who changes the files of such states, for all of their minions. Agartha checks this when someone saves. The states stay when that user loses the permission later.
+- Each set of states is in one environment (`saltenv`), `base` by default. Different environments can have states with the same name, for example to try them in `dev` before `prod`, and **Copy to another environment** makes a copy. An environment doesn't have to be in your `file_roots`, because this fileserver adds it. Limit the names with `salt.state_environments`, such as `[base, dev, prod]`, which goes for pillar too.
 - `state.apply agartha_states.web saltenv=dev` applies states of another environment. A highstate takes the states of all environments that are chosen for the minion, unless the minion has a `saltenv` of its own or the command names one. Then it only takes those of that one.
 - As with all states, `salt-ssh` and the runner `state.orchestrate` render templates on the master. Only use states with them whose authors you trust with the master.
 - Files don't have to be text. One may have up to 2 MB, and all files of a version 10 MB, or 5 MB compressed.
 - The pillar named `web` is in `agartha_pillar:web`, so it can't replace any other pillar. It is plain YAML of up to 64 KB, because templates would run on the master.
-- Users choose the minions for pillar by ID or with globs, and can only add those that their Salt permissions cover.
+- Each pillar is in one environment too, which works like those of `pillar_roots`. A minion with a `pillarenv` only gets the pillar of that environment. Others get that of all environments. If several have the same name, they are merged as `pillar_source_merging_strategy` says, and `base` yields to the others. With `none`, these minions only get `base`. An environment doesn't have to be in your `pillar_roots`. As with those, minions choose their `pillarenv` themselves, so an environment doesn't keep pillar from a minion that a target covers.
+- Users choose the minions for pillar with the same [targets](#choosing-minions-for-states-and-pillar), and can only add those that their Salt permissions cover.
 - **Pillar written in Agartha isn't encrypted in the database.** Passwords belong in [credentials](#credentials).
 - The master keeps states in `<cachedir>/agartha_states` and pillar in `<cachedir>/agartha_pillar`. It only gets those from the database whose checksum changed, and goes on with what it has while the database is down. It looks for changed states every 10 seconds, or as `agartha.states_interval` says.
 - A name stays with its owner after they delete the states or pillar, because top files may still have it. Only a superuser can take it over.
+
+#### Choosing minions for states and pillar
+
+Each target is a [compound matcher](https://docs.saltproject.io/en/latest/topics/targeting/compound.html) of Salt, and a minion that matches any of them gets the states or pillar. **Match by** adds the prefix:
+
+| Match by | Example |
+| --- | --- |
+| ID or pattern | `web*` |
+| List of IDs | `L@web1,db1` |
+| ID (regular expression) | `E@web\d+\.(dev\|qa\|prod)\.loc` |
+| Grain | `G@os:Ubuntu` |
+| Grain (regular expression) | `P@os:(RedHat\|Fedora\|CentOS)` |
+| Pillar | `I@pdata:foobar` |
+| Pillar (regular expression) | `J@pdata:^(foo\|bar)$` |
+| Subnet or IP address | `S@192.168.1.0/24` |
+| Nodegroup | `N@group1` |
+| Range cluster | `R@%foo.bar` |
+| Compound | `G@os:Ubuntu and ( web* or L@db1,db2 ) and not web3` |
+
+- The Salt master evaluates them, with its own `nodegroups`. Range clusters need the Python package `seco.range` on the master. Another delimiter than `:` works as in Salt, such as `G|@os|Ubuntu`.
+- A matcher ends at a space, so `?` stands for one, as in `G@osfullname:Red?Hat`. Agartha puts it there.
+- [Inventories](#inventories) with a Salt target can be chosen as well, but not lists of devices.
+- **Minions set their own grains, so a minion can claim any.** Don't choose the minions for confidential pillar by grain or subnet.
+- For pillar, `I@` and `J@` see the pillar from `pillar_roots` and from what is before `agartha` in `ext_pillar`.
+- Agartha checks targets against the user's Salt permissions when someone saves. It takes single minions that the permissions cover, a target that is exactly one of those in the permissions, and that narrowed down with `and`, such as `web* and G@os:Ubuntu` for someone with `web*`. Everything else needs the permission for all minions, because only Salt knows which minions match.
+- If an inventory changes, the states and pillar follow if the Salt permissions of whoever changed it cover the new target. Otherwise they keep the old target, and their page says so until someone with the permission saves them again. They also keep the last target of a deleted inventory.
 
 ### Following a Git repository
 

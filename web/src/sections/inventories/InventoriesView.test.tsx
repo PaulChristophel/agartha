@@ -23,6 +23,7 @@ const web = {
   manageable: true,
   edited_by: 'other',
   used_by: 2,
+  used_by_trees: 1,
 };
 
 const show = async () => {

@@ -15,7 +15,7 @@ type SaltOptions struct {
 	// let them run the runners cache.flush, cache.store and cache.fetch. Without it, everyone who can
 	// read all minions can also change the cache. It is on by default.
 	RestrictCache bool `mapstructure:"restrict_cache" yaml:"restrict_cache"`
-	// StateEnvironments are the environments of Salt in which users may write states. Without any, all
-	// are possible.
+	// StateEnvironments are the environments of Salt in which users may write states and pillar. Without
+	// any, all are possible.
 	StateEnvironments []string `mapstructure:"state_environments" yaml:"state_environments"`
 }

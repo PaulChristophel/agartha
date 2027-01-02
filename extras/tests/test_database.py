@@ -39,7 +39,7 @@ CREATE TABLE credential_deliveries (id text, minions jsonb, payload jsonb, expir
 CREATE TABLE inventories (id bigint, name text, salt_ssh boolean, devices jsonb);
 CREATE TABLE salt_trees (
     id bigint, kind text, name text, served boolean, minions jsonb, version bigint, checksum text,
-    saltenv text
+    saltenv text, inventories jsonb
 );
 CREATE TABLE salt_tree_versions (tree_id bigint, version bigint, archive bytea);
 """
@@ -184,13 +184,14 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual({}, pillar.ext_pillar("web1", {}))
             pillar.log.error.assert_not_called()
 
-    def save_tree(self, number, kind, name, files, served=True, minions=(), version=1, saltenv="base"):
+    def save_tree(self, number, kind, name, files, served=True, minions=(), version=1, saltenv="base", inventories=()):
         """Saves states or pillar, or a new version."""
         data = archive(files)
         self.admin.execute("DELETE FROM salt_trees WHERE id = %s", (number,))
         self.admin.execute(
-            "INSERT INTO salt_trees VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-            (number, kind, name, served, json.dumps(minions), version, hashlib.sha256(data).hexdigest(), saltenv),
+            "INSERT INTO salt_trees VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (number, kind, name, served, json.dumps(minions), version, hashlib.sha256(data).hexdigest(), saltenv)
+            + (json.dumps([{"id": 1, "name": "a", "tgt": tgt, "tgt_type": kind} for kind, tgt in inventories]),),
         )
         self.admin.execute(
             "INSERT INTO salt_tree_versions VALUES (%s, %s, %s)", (number, version, data)
@@ -238,6 +239,46 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual({"web": {"port": 82}}, pillar.ext_pillar("web1", {}, written_pillar=True)["agartha_pillar"])
             self.admin.execute("UPDATE salt_trees SET checksum = 'wrong'")
             self.assertEqual({}, pillar.ext_pillar("web1", {}, written_pillar=True))
+
+    def test_pillar_environments_and_targets(self):
+        for pillar in self.modules("pillar/agartha.py", "agartha.db"):
+            cache = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+            pillar.__opts__ |= {"cachedir": str(cache), "grains": {"os": "Debian"}, "nodegroups": {"lab": ["web1"]}}
+
+            def written(before=None):
+                return pillar.ext_pillar("web1", before or {}, written_pillar=True).get("agartha_pillar", {})
+
+            self.save_tree(1, "pillar", "web", {"init.sls": '{"a": 1, "b": 1}'}, minions=["G@os:Debian"], saltenv="dev")
+            self.save_tree(2, "pillar", "web", {"init.sls": '{"b": 2, "c": 2}'}, minions=["*"])
+            self.save_tree(3, "pillar", "only", {"init.sls": '{"a": 3}'}, minions=["*"], saltenv="dev")
+            # A minion without an environment gets all, and base yields to the others.
+            self.assertEqual({"web": {"a": 1, "b": 1, "c": 2}, "only": {"a": 3}}, written())
+            pillar.__opts__["pillar_source_merging_strategy"] = "none"
+            self.assertEqual({"web": {"b": 2, "c": 2}}, written())
+            for saltenv, want in (
+                ("dev", {"web": {"a": 1, "b": 1}, "only": {"a": 3}}),
+                ("base", {"web": {"b": 2, "c": 2}}),
+                ("prod", {}),
+            ):
+                pillar.__opts__["pillarenv"] = saltenv
+                self.assertEqual(want, written())
+            pillar.__opts__["pillarenv"] = None
+
+            self.admin.execute("DELETE FROM salt_trees; DELETE FROM salt_tree_versions")
+            data = {"init.sls": "{}"}
+            self.save_tree(1, "pillar", "fails", data, minions=["N@missing"])
+            self.save_tree(2, "pillar", "group", data, inventories=[("nodegroup", "lab")])
+            self.save_tree(3, "pillar", "grain", data, inventories=[("glob", "db*"), ("grain", "os:Debian")])
+            self.save_tree(4, "pillar", "pillar", data, inventories=[("pillar", "role:web")])
+            self.save_tree(5, "pillar", "other", data, minions=["G@os:Windows"], inventories=[("glob", "db*")])
+            self.assertEqual({"group", "grain"}, set(written()))
+            self.assertIn("can't evaluate", pillar.log.error.call_args.args[0])
+            self.assertEqual({"group", "grain", "pillar"}, set(written({"role": "web"})))
+
+            # What an older version of the module kept doesn't count.
+            (cache / "agartha_pillar/index.json").write_text('[[1, "web", 1, "a", ["*"]]]')
+            self.admin.execute("DROP TABLE salt_trees")
+            self.assertEqual({}, written())
 
     def test_fileserver(self):
         binary = bytes(range(256)) * 10
@@ -355,10 +396,25 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual({"base": ["agartha_states.motd"]}, top("db1"))
             self.assertEqual({}, tops.top(opts={}))
 
+            # The minion has its grains and pillar, and the master the nodegroups.
+            tops.__opts__["nodegroups"] = {"lab": ["db1"]}
+            self.save_tree(8, "states", "web", files, inventories=[("nodegroup", "lab"), ("pillar", "role:db")])
+            self.save_tree(1, "states", "web", files, minions=["G@os:Debian"])
+            self.assertEqual({"base": ["agartha_states.motd", "agartha_states.web"]}, top("db1"))
+            minion = {"id": "db2", "grains": {"os": "Debian"}}
+            self.assertEqual({"base": ["agartha_states.motd", "agartha_states.web"]}, tops.top(opts=minion))
+            minion = {"id": "db2", "pillar": {"role": "db"}}
+            self.assertEqual({"base": ["agartha_states.motd", "agartha_states.web"]}, tops.top(opts=minion, grains={}))
+            self.assertEqual({"base": ["agartha_states.motd"]}, top("db2"))
+            self.admin.execute("DELETE FROM salt_trees WHERE id = 8")
+            self.save_tree(1, "states", "web", files, minions=["web*", "proxy"])
+            self.assertEqual(web1, top("web1"))
+
             self.admin.execute("ALTER TABLE salt_trees RENAME TO gone")
             self.assertEqual(web1, top("web1"))
             self.assertIn("can't get the states", tops.log.error.call_args.args[0])
             self.admin.execute("ALTER TABLE gone RENAME TO salt_trees")
+            (cache / "agartha_tops.json").write_text('[["base", "web", ["*"]]]')
             self.admin.execute("UPDATE salt_trees SET minions = '[]'")
             self.assertEqual({}, top("web1"))
 

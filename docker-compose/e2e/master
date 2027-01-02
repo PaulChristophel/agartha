@@ -29,6 +29,8 @@ file_roots:
 pillar_roots:
   base: [/srv/roots/pillar]
 fileserver_backend: [roots, agartha]
+nodegroups:
+  e2e-group: G@id:e2e-minion
 master_tops:
   agartha: true
 # Otherwise Salt stores the files that the States and Pillar pages show.

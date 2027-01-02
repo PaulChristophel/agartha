@@ -27,6 +27,7 @@ import HelpLink from 'src/components/HelpLink.tsx';
 
 import { LABELS } from './trees.ts';
 import MasterFiles from './MasterFiles.tsx';
+import { describeTargets } from './targets.ts';
 import SharingChips from '../teams/SharingChips.tsx';
 
 /** Lists what users wrote in Agartha. */
@@ -66,7 +67,7 @@ const WrittenTrees: React.FC<{ kind: TreeKind }> = ({ kind }) => {
             <TableHead>
               <TableRow>
                 <TableCell>Name</TableCell>
-                {kind === 'states' && <TableCell>Environment</TableCell>}
+                <TableCell>Environment</TableCell>
                 <TableCell>{kind === 'states' ? 'Highstate of' : 'Minions'}</TableCell>
                 <TableCell>Owner</TableCell>
                 <TableCell>Version</TableCell>
@@ -96,9 +97,9 @@ const WrittenTrees: React.FC<{ kind: TreeKind }> = ({ kind }) => {
                       </Typography>
                     )}
                   </TableCell>
-                  {kind === 'states' && <TableCell>{tree.saltenv}</TableCell>}
+                  <TableCell>{tree.saltenv}</TableCell>
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
-                    {tree.minions.join(', ') || 'None'}
+                    {describeTargets(tree) || 'None'}
                   </TableCell>
                   <TableCell>
                     {tree.owner}

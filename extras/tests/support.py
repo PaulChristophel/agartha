@@ -1,5 +1,6 @@
 """Loads the modules of extras without Salt."""
 
+import fnmatch
 import importlib.util
 import hashlib
 import json
@@ -30,6 +31,31 @@ def returner_options(prefix, ret, attrs, __opts__, defaults, **_):
     return {name: __opts__.get(f"{prefix}.{key}", defaults[name]) for name, key in attrs.items()}
 
 
+def matchers(opts):
+    """Stands in for Salt's matchers. The end-to-end test has the real ones."""
+
+    def grain(target, opts, minion_id):
+        name, value = target.removeprefix("G@").split(":")
+        return opts["grains"].get(name) == value
+
+    def pillar(target, opts, minion_id):
+        name, value = target.split(":")
+        return opts["pillar"].get(name) == value
+
+    def compound(target, opts, minion_id):
+        if target.startswith("N@"):
+            return minion_id in opts["nodegroups"][target[2:]]
+        return grain(target, opts, minion_id)
+
+    assert opts["ext_pillar"] == {}
+    return {
+        "compound_match.match": compound,
+        "grain_match.match": grain,
+        "pillar_match.match": pillar,
+        "glob_match.match": lambda target, opts, minion_id: fnmatch.fnmatchcase(minion_id, target),
+    }
+
+
 def load(path, **modules):
     """Loads extras/<path>, with other modules in place of those that it imports."""
     errors = ("CommandExecutionError", "SaltInvocationError", "SaltMasterError")
@@ -41,6 +67,8 @@ def load(path, **modules):
     salt.returners.get_returner_options = returner_options
     # JSON is YAML too, and needs no other package.
     salt.utils.yaml.safe_load = json.loads
+    salt.utils.dictupdate.merge = lambda old, new, **_: {**old, **new}
+    salt.loader.matchers = matchers
     salt.fileserver.is_file_ignored = lambda opts, path: path.endswith(".swp")
     salt.utils.hashutils.get_hash = lambda path, form: hashlib.new(
         form, pathlib.Path(path).read_bytes()
@@ -51,9 +79,11 @@ def load(path, **modules):
         "salt.exceptions": salt.exceptions,
         "salt.fileserver": salt.fileserver,
         "salt.key": salt.key,
+        "salt.loader": salt.loader,
         "salt.returners": salt.returners,
         "salt.utils": salt.utils,
         "salt.utils.data": salt.utils.data,
+        "salt.utils.dictupdate": salt.utils.dictupdate,
         "salt.utils.gzip_util": salt.utils.gzip_util,
         "salt.utils.hashutils": salt.utils.hashutils,
         "salt.utils.jid": salt.utils.jid,

@@ -2,7 +2,9 @@
 Salt states from Agartha in the highstate of minions.
 
 Adds the states to the highstate of each minion that users chose it for in Agartha, besides what the
-``top.sls`` files say. They are in the environment (saltenv) that the states have in Agartha.
+``top.sls`` files say. They are in the environment (saltenv) that the states have in Agartha. Users
+choose minions with any compound target, or with inventories of Agartha. The nodegroups are those of
+the master.
 
 .. code-block:: yaml
 
@@ -23,8 +25,11 @@ import fnmatch
 import json
 import logging
 import os
+import re
 import tempfile
 from contextlib import closing
+
+import salt.loader
 
 try:
     try:
@@ -48,6 +53,9 @@ __virtualname__ = "agartha"
 
 # Where the agartha fileserver has the states, and below which name.
 STATES = "agartha_states"
+
+# For the log.
+NAME = "tops"
 
 
 def __virtual__():
@@ -113,9 +121,10 @@ def _query(settings, sql, values=()):
 
 
 def _assigned():
-    """Returns the environment, name and minions of all states that are part of a highstate."""
+    """Returns the environment, name, targets and inventories of states that are in a highstate."""
     path = os.path.join(__opts__["cachedir"], "agartha_tops.json")
-    remembered = _read(path, [])
+    # Older versions of this module kept other columns.
+    remembered = [row for row in _read(path, []) if len(row) == 4]
     settings = connection_settings(__opts__)
     if settings is None:
         log.error(
@@ -125,8 +134,9 @@ def _assigned():
     try:
         rows = _query(
             settings,
-            "SELECT saltenv, name, minions FROM salt_trees"
-            " WHERE kind = 'states' AND served AND minions <> '[]' ORDER BY saltenv, name",
+            "SELECT saltenv, name, minions, inventories FROM salt_trees"
+            " WHERE kind = 'states' AND served AND (minions <> '[]' OR inventories <> '[]')"
+            " ORDER BY saltenv, name",
         )
     except Exception as error:  # pylint: disable=broad-except
         log.error(
@@ -156,17 +166,64 @@ def _read(path, default):
         return default
 
 
+# What a compound target has and a plain glob doesn't.
+COMPOUND = re.compile(r"\s|^([GPIJLNSERTM]|[GPIJ].)@|^[()]$")
+
+
+def _matches(minion_id, targets, inventories, **data):
+    """
+    Tells whether any of the compound targets or inventories selects a minion. Salt evaluates them
+    with the grains and pillar in data, and the nodegroups of the master.
+    """
+    if any(
+        fnmatch.fnmatchcase(minion_id, target)
+        for target in targets
+        if not COMPOUND.search(target)
+    ):
+        return True
+    wanted = [(target, "compound") for target in targets if COMPOUND.search(target)]
+    wanted += [(inventory["tgt"], inventory["tgt_type"]) for inventory in inventories]
+    if not wanted:
+        return False
+    # Salt would take the configuration of ext_pillar for pillar if there is none.
+    opts = {**__opts__, **data, "id": minion_id, "ext_pillar": {}}
+    matchers = salt.loader.matchers(opts)
+    for target, kind in wanted:
+        if kind == "nodegroup":
+            target, kind = f"N@{target}", "compound"
+        try:
+            if matchers[f"{kind or 'glob'}_match.match"](
+                target, opts=opts, minion_id=minion_id
+            ):
+                return True
+        except Exception as error:  # pylint: disable=broad-except
+            # A mistake of one user must not keep others from getting theirs.
+            log.error(
+                "agartha %s can't evaluate the %s target %s: %s",
+                NAME,
+                kind,
+                target,
+                error,
+            )
+    return False
+
+
 def top(**kwargs):
     """
     Return the states from Agartha for the highstate of a minion
     """
-    minion_id = kwargs.get("opts", {}).get("id")
+    minion = kwargs.get("opts", {})
+    minion_id = minion.get("id")
     if not minion_id:
         return {}
+    data = {
+        "grains": kwargs.get("grains") or minion.get("grains") or {},
+        "pillar": minion.get("pillar") or {},
+    }
     chosen = [
         (saltenv, name)
-        for saltenv, name, minions in _assigned()
-        if any(fnmatch.fnmatchcase(minion_id, pattern) for pattern in minions)
+        for saltenv, name, targets, inventories in _assigned()
+        if _matches(minion_id, targets, inventories, **data)
     ]
     if not chosen:
         return {}

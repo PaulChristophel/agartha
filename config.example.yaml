@@ -112,8 +112,8 @@ salt:
   # write to it and cache.fetch to read it. With false, everyone who can see all minions and may run
   # anything can change the cache. See "Permissions for Salt's cache" in the README.
   restrict_cache: true
-  # The environments (saltenv) in which users may write states, such as [base, dev, prod]. Empty allows
-  # any name. See "States and pillar written in Agartha" in the README.
+  # The environments (saltenv and pillarenv) in which users may write states and pillar, such as
+  # [base, dev, prod]. Empty allows any name. See "States and pillar written in Agartha" in the README.
   state_environments: []
 playbooks:
   # Hosts that the server may read Ansible playbooks and Git repositories from, and report the results

@@ -11,10 +11,12 @@ import (
 
 	"github.com/PaulChristophel/agartha/server/api/v1/inventories"
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
+	"github.com/PaulChristophel/agartha/server/api/v1/saltTrees"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -49,6 +51,8 @@ type importer struct {
 	tx       *gorm.DB
 	user     model.AuthUser
 	notifier *notify.Notifier
+	// scope tells for which minions states and pillar follow a changed inventory.
+	scope    saltaccess.Scope
 	update   bool
 	items    []Item
 	problems []string
@@ -58,9 +62,9 @@ type importer struct {
 	versions map[uint]map[int]int
 }
 
-func newImporter(ctx context.Context, tx *gorm.DB, user model.AuthUser, notifier *notify.Notifier, update bool) *importer {
+func newImporter(ctx context.Context, tx *gorm.DB, user model.AuthUser, notifier *notify.Notifier, scope saltaccess.Scope, update bool) *importer {
 	return &importer{
-		ctx: ctx, tx: tx.WithContext(ctx), user: user, notifier: notifier, update: update, items: []Item{}, problems: []string{},
+		ctx: ctx, tx: tx.WithContext(ctx), user: user, notifier: notifier, scope: scope, update: update, items: []Item{}, problems: []string{},
 		inventories: map[string]uint{}, playbooks: map[string]uint{}, jobs: map[string]uint{}, versions: map[uint]map[int]int{},
 	}
 }
@@ -181,6 +185,9 @@ func (i *importer) storeInventory(item Inventory) (uint, string, error) {
 			return 0, "", err
 		}
 		err = i.tx.Select("Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "MaxRuns", "EditedByID", "UpdatedAt").Updates(&next).Error
+		if err == nil {
+			err = saltTrees.FollowInventory(i.tx, next, i.scope)
+		}
 	}
 	return stored.ID, action, err
 }
