@@ -32,8 +32,22 @@ export interface PlaybookJob {
   forks?: number;
   /** How many times a run from the master gets the option -v. */
   verbosity?: number;
+  /** Restarts the Salt minion through salt-ssh where it doesn’t answer. Not for a run from a runner. */
+  restart_silent?: boolean;
+  /** Lets a run from the master reach minions over SSH that don’t answer. */
+  ssh_fallback?: boolean;
+  /** One of the Ansible versions of the runner. Without it, the runner uses its default. */
+  environment?: string;
   /** IDs of the credentials that Ansible gets. */
   credentials?: number[];
+}
+
+/** A minion that didn’t answer until it was restarted, or that Ansible reaches over SSH instead. */
+export interface RecoveredMinion {
+  minion: string;
+  how: 'restart' | 'ssh';
+  /** Why Ansible uses SSH, such as why the minion can’t be restarted. */
+  message: string;
 }
 
 /** A job that the server started for a user. */
@@ -41,7 +55,10 @@ export interface Run {
   id: number;
   name: string;
   schedule_id: number | null;
-  /** Queued means that it waits for another run of its job or for its runner. The message tells which. */
+  /**
+   * Queued means that it waits for another run of its job or for its runner. The message tells which.
+   * A starting run has a message while the server finds out whether Salt got its job.
+   */
   state: 'queued' | 'starting' | 'running' | 'succeeded' | 'failed' | 'missed';
   /** Empty until Salt started the job. */
   jid: string;
@@ -52,10 +69,14 @@ export interface Run {
   ad_hoc?: AdHocCommand | null;
   minions: string[];
   problems: { minion: string; message: string }[];
+  /** Minions that didn’t answer before a playbook, but that it runs on all the same. */
+  recovered?: RecoveredMinion[];
   /** How a playbook went, host by host, once it finished. */
   hosts?: HostRecap[];
   message: string;
   notification_error: string;
+  /** Why the commit of the webhook doesn’t show the result. */
+  report_error?: string;
   created_at: string;
   finished_at: string | null;
   /** The steps of a rollout. Other jobs have none. */
@@ -137,9 +158,10 @@ const pause = () =>
 export async function startRun(
   input:
     | { saved_job_id: number; answers?: Record<string, unknown> }
-    | { name: string; playbook: PlaybookJob }
+    | { name: string; playbook: PlaybookJob },
+  wait = false
 ): Promise<Run> {
-  return started((await apiClient.post<Run>(URL, input)).data);
+  return started((await apiClient.post<Run>(URL, input)).data, wait);
 }
 
 /** One Ansible module to run on the devices of an inventory from its runner. */
@@ -153,6 +175,7 @@ export interface AdHocCommand {
   check?: boolean;
   forks?: number;
   verbosity?: number;
+  environment?: string;
   credentials: number[];
 }
 
@@ -163,11 +186,15 @@ export async function startAdHoc(command: AdHocCommand): Promise<Run> {
 
 /**
  * Waits until Salt has the job of a run, or it failed. Salt runs some commands only while the server
- * waits for them. Those never have a job ID, so this waits for their end.
+ * waits for them. Those never have a job ID, so this waits for their end. A run that takes long to
+ * start, and tells why, is returned right away unless the caller wants to wait.
  */
-async function started(first: Run): Promise<Run> {
+async function started(first: Run, wait = false): Promise<Run> {
   let run = first;
-  while (run.state === 'starting' || (run.state === 'running' && !run.jid && !run.steps?.length)) {
+  while (
+    (run.state === 'starting' && (wait || !run.message)) ||
+    (run.state === 'running' && !run.jid && !run.steps?.length)
+  ) {
     await pause();
     try {
       ({ data: run } = await apiClient.get<Run>(`${URL}/${run.id}`));
@@ -189,7 +216,7 @@ export async function findRun(jid: string): Promise<Run | null> {
 /** Signs in to the devices of an inventory from its runner, and returns what the runner answered. */
 export async function testDevices(inventory: number, credentials: number[]): Promise<unknown> {
   const input = { inventory_id: inventory, credentials };
-  const run = await started((await apiClient.post<Run>(`${URL}/test`, input)).data);
+  const run = await started((await apiClient.post<Run>(`${URL}/test`, input)).data, true);
   if (!run.jid) {
     throw new Error(
       [run.message, ...run.problems.map(({ message }) => message)].filter(Boolean).join(' ') ||

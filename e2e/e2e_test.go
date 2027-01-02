@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -34,6 +35,8 @@ type client struct {
 	address string
 	http    *http.Client
 	secret  string
+	// header is sent with each request.
+	header http.Header
 }
 
 // call sends a request as the web pages do, with the session cookie, and returns the status, or 0
@@ -50,6 +53,7 @@ func (c *client) call(t *testing.T, method, path string, input, output any) (int
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
+	maps.Copy(request.Header, c.header)
 	response, err := c.http.Do(request)
 	if err != nil {
 		t.Logf("%s %s: %v", method, path, err)
@@ -147,13 +151,26 @@ func setting(t *testing.T, name string) string {
 	return value
 }
 
-func TestAgarthaWithSalt(t *testing.T) {
+func newClient(t *testing.T) *client {
+	t.Helper()
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
-	c := &client{
+	return &client{
 		address: setting(t, "AGARTHA_E2E_URL"), secret: setting(t, "AGARTHA_E2E_SECRET"),
 		http: &http.Client{Jar: jar, Timeout: 30 * time.Second},
 	}
+}
+
+// signInLocally starts a session of Agartha, without Salt.
+func (c *client) signInLocally(t *testing.T) {
+	t.Helper()
+	c.must(t, http.MethodPost, "/auth/token", map[string]any{
+		"username": setting(t, "AGARTHA_E2E_USER"), "password": setting(t, "AGARTHA_E2E_PASSWORD"), "method": "local",
+	}, nil)
+}
+
+func TestAgarthaWithSalt(t *testing.T) {
+	c := newClient(t)
 	// Each part needs the ones before.
 	for _, part := range []struct {
 		name string
@@ -162,7 +179,17 @@ func TestAgarthaWithSalt(t *testing.T) {
 		{"sign in", signIn},
 		{"run a Salt command", runCommand},
 		{"run a playbook with a credential", runPlaybook},
+		{"run a playbook with an older Ansible", runOldAnsible},
 		{"start a scheduled job", runSchedule},
+		{"show the files of the Salt master", readRoots},
+		{"apply states written in Agartha", applyTrees},
+		{"use what an earlier release saved", afterUpdate},
+		{"hold back changes during a freeze", freezeChanges},
+		{"report results to Git", reportToGit},
+		{"go on with a rollout after a restart", restartRollout},
+		{"keep track of a job that Salt just got", restartWhileStarting},
+		{"keep track of a job when salt-api stops before it answers", loseAnswer},
+		{"go on with a rollout after Salt and the database restart", restartOthers},
 	} {
 		if !t.Run(part.name, func(t *testing.T) { part.test(t, c) }) {
 			t.FailNow()
@@ -171,9 +198,7 @@ func TestAgarthaWithSalt(t *testing.T) {
 }
 
 func signIn(t *testing.T, c *client) {
-	c.must(t, http.MethodPost, "/auth/token", map[string]any{
-		"username": setting(t, "AGARTHA_E2E_USER"), "password": setting(t, "AGARTHA_E2E_PASSWORD"), "method": "local",
-	}, nil)
+	c.signInLocally(t)
 	// This one goes to Salt, whose agartha eauth module checks it.
 	eventually(t, startLimit, "a sign-in to Salt", func() bool {
 		status, _ := c.call(t, http.MethodPost, "/api/v1/netapi/login", map[string]any{}, nil)
@@ -206,6 +231,19 @@ func runCommand(t *testing.T, c *client) {
 	require.JSONEq(t, `"`+text+`"`, string(c.result(t, started.Return[0].JID).Returns[0].Return))
 }
 
+// secretPlaybook prints a hash, which proves that the playbook got the secret.
+const secretPlaybook = `- hosts: all
+  gather_facts: false
+  tasks:
+    - ansible.builtin.debug:
+        msg: "received {{ e2e_secret | hash('sha256') }}"
+`
+
+// received is what secretPlaybook prints.
+func (c *client) received() string {
+	return fmt.Sprintf("received %x", sha256.Sum256([]byte(c.secret)))
+}
+
 func runPlaybook(t *testing.T, c *client) {
 	var credential, playbook struct {
 		ID uint `json:"id"`
@@ -214,13 +252,7 @@ func runPlaybook(t *testing.T, c *client) {
 		"name": "End-to-end secret", "kind": "secret_variables",
 		"secret": map[string]any{"variables": map[string]any{"e2e_secret": c.secret}},
 	}, &credential)
-	// The hash proves that the playbook got the secret, without printing it.
-	c.must(t, http.MethodPost, "/api/v1/playbooks", map[string]any{"name": "End-to-end", "content": `- hosts: all
-  gather_facts: false
-  tasks:
-    - ansible.builtin.debug:
-        msg: "received {{ e2e_secret | hash('sha256') }}"
-`}, &playbook)
+	c.must(t, http.MethodPost, "/api/v1/playbooks", map[string]any{"name": "End-to-end", "content": secretPlaybook}, &playbook)
 
 	var started run
 	c.must(t, http.MethodPost, "/api/v1/runs", map[string]any{"name": "End-to-end playbook", "playbook": map[string]any{
@@ -234,10 +266,51 @@ func runPlaybook(t *testing.T, c *client) {
 
 	done := c.result(t, started.JID)
 	require.Equal(t, "ansible.playbooks", done.Returns[0].Fun)
-	require.Contains(t, string(done.Returns[0].Return), fmt.Sprintf("received %x", sha256.Sum256([]byte(c.secret))))
+	require.Contains(t, string(done.Returns[0].Return), c.received())
 	// The job names the file with the secret instead. The calls above and below look for the secret.
 	require.Contains(t, string(done.Load), "@/var/cache/salt/agartha/playbooks/secrets-")
 	searchSecret(t, c, started.JID)
+}
+
+// runOldAnsible runs a playbook from a runner, with its own Ansible and with the oldest supported one.
+func runOldAnsible(t *testing.T, c *client) {
+	var inventory, playbook struct {
+		ID uint `json:"id"`
+	}
+	c.must(t, http.MethodPost, "/api/v1/inventories", map[string]any{
+		"name": "End-to-end devices", "tgt": minion, "tgtType": "devices",
+		"devices": map[string]any{"devices": []map[string]any{
+			{"name": "device", "variables": map[string]any{"ansible_connection": "local"}},
+		}},
+	}, &inventory)
+	c.must(t, http.MethodPost, "/api/v1/playbooks", map[string]any{"name": "End-to-end version", "content": `- hosts: all
+  tasks:
+    - ansible.builtin.debug:
+        msg: "Ansible {{ ansible_version.full }}"
+`}, &playbook)
+	start := func(environment string) run {
+		var started run
+		c.must(t, http.MethodPost, "/api/v1/runs", map[string]any{"name": "End-to-end version", "playbook": map[string]any{
+			"playbook_id": playbook.ID, "place": "runner", "tgt": fmt.Sprint(inventory.ID), "tgtType": "inventory", "environment": environment,
+		}}, &started)
+		eventually(t, runLimit, "the end of the playbook", func() bool {
+			c.must(t, http.MethodGet, fmt.Sprintf("/api/v1/runs/%d?wait=10", started.ID), nil, &started)
+			return started.FinishedAt != nil
+		})
+		return started
+	}
+	for environment, version := range map[string]string{"": "Ansible 2.22.", "2.16": "Ansible 2.16."} {
+		done := start(environment)
+		requireSucceeded(t, done)
+		require.Contains(t, string(c.result(t, done.JID).Returns[0].Return), version)
+	}
+	missing := start("1.0")
+	require.Equal(t, "failed", missing.State)
+	// result only takes jobs that succeeded. The run has finished, so the return is there.
+	var failed job
+	c.must(t, http.MethodGet, "/api/v1/jobs/"+missing.JID, nil, &failed)
+	require.Len(t, failed.Returns, 1)
+	require.Contains(t, string(failed.Returns[0].Return), "no Ansible environment 1.0. It has: 2.16")
 }
 
 // searchSecret reads what Agartha shows about jobs and credentials. The client fails if the secret

@@ -77,8 +77,8 @@ type versionCache struct {
 var cachedVersions = &versionCache{now: time.Now}
 
 // coreVersion finds the version in the first line of `ansible-playbook --version`, such as
-// "ansible-playbook [core 2.22.1]".
-var coreVersion = regexp.MustCompile(`\[core ([0-9][^\]\s]*)\]`)
+// "ansible-playbook [core 2.22.1]", or "ansible-playbook 2.9.27" before ansible-core.
+var coreVersion = regexp.MustCompile(`(?m)^ansible-playbook (?:\[core )?([0-9][^\]\s]*)`)
 
 type caller interface {
 	Call(ctx context.Context, command model.JobCommand) ([]any, error)
@@ -164,7 +164,11 @@ func getVersions(salt config.SaltOptions, database *gorm.DB) gin.HandlerFunc {
 			// The page then gets a new Salt token and asks again.
 			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		case err != nil:
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Salt didn't say its version"})
+			reason := "Salt didn't say its version"
+			if refused, ok := errors.AsType[saltapi.RefusedError](err); ok {
+				reason = refused.Error()
+			}
+			c.JSON(http.StatusBadGateway, gin.H{"error": reason, "message": reason})
 		default:
 			c.JSON(http.StatusOK, versions)
 		}

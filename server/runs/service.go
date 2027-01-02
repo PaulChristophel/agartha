@@ -16,6 +16,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/forward"
+	"github.com/PaulChristophel/agartha/server/gitreport"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
 	"github.com/PaulChristophel/agartha/server/saltaccess"
@@ -32,6 +33,8 @@ const (
 	// heartbeat must be much shorter than silence, after which a run counts as abandoned.
 	heartbeat = 20 * time.Second
 	silence   = 2 * time.Minute
+	// late is when a server probably doesn't work on a run any more. It leaves room for a missed beat.
+	late = 2*heartbeat + 5*time.Second
 	// userLimit ends the watch over runs that users started themselves.
 	userLimit = 24 * time.Hour
 	// keepDays is how long finished runs stay in the history.
@@ -56,11 +59,15 @@ type Service struct {
 	notifier     *notify.Notifier
 	log          *zap.Logger
 	pollInterval time.Duration
+	// patience is how long Salt may take to record a job after salt-api didn't answer.
+	patience time.Duration
 	// credentials is nil when the credential store is off.
 	credentials *credentials.Box
 	// GalaxyServer returns where to install requirements from. Without it, or if it returns nothing,
 	// the configuration of Ansible decides. Set it before jobs start.
 	GalaxyServer func() string
+	// Reporter marks commits on Git servers. Without it, nothing is reported. Set it before jobs start.
+	Reporter *gitreport.Reporter
 
 	work    context.Context
 	cancel  context.CancelFunc
@@ -71,8 +78,8 @@ type Service struct {
 func New(database *gorm.DB, tables config.SaltDBTables, salt config.SaltOptions, notifier *notify.Notifier, log *zap.Logger, box *credentials.Box) *Service {
 	work, cancel := context.WithCancel(context.Background())
 	return &Service{
-		database: database, records: saltReturns{database: database, table: tables.SaltReturns}, salt: saltapi.New(salt), notifier: notifier, log: log,
-		pollInterval: time.Second, work: work, cancel: cancel, credentials: box,
+		database: database, records: saltReturns{database: database, table: tables.SaltReturns, jids: tables.JIDs, events: tables.SaltEvents}, salt: saltapi.New(salt), notifier: notifier, log: log,
+		pollInterval: time.Second, patience: silence, work: work, cancel: cancel, credentials: box,
 	}
 }
 
@@ -91,6 +98,9 @@ func (s *Service) galaxyServer() string {
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	if s.Reporter != nil {
+		s.pending.Go(func() { s.reportRuns(ctx) })
+	}
 	var cleaned time.Time
 	for {
 		s.report("start what is due", s.startDue(ctx))
@@ -156,7 +166,8 @@ func create(tx *gorm.DB, run *model.JobRun, request *Request) error {
 	return err
 }
 
-// direct reports whether Salt only runs the job while a request is open. Such jobs have no job ID.
+// direct reports whether Salt only runs the job while a request is open. Batches have no job ID, and
+// the one of salt-ssh is that of a job that ended.
 func (j Job) direct() bool {
 	return j.Playbook == nil && j.Test == nil && j.Lookup == nil && j.AdHoc == nil && (j.Command.Client == "ssh" || (j.Command.Client == "local" && j.Command.Batch != ""))
 }
@@ -250,7 +261,22 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	s.pending.Go(func() { s.beat(ctx, run.ID) })
 	run.Playbook = job.Playbook.Short()
 
-	started, err := s.launch(ctx, &run, user, job, start, signIn)
+	started, err := s.launch(context.WithValue(ctx, handoverKey{}, s.announce(ctx, &run)), &run, user, job, start, signIn)
+	if lost, ok := errors.AsType[*unansweredError](err); ok {
+		failure, settled := s.seek(&lost.run, lost.cause)
+		switch {
+		case !settled:
+			// The run stays as it is. The next server to look at it finds out whether Salt has the job.
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, "Agartha was stopped while it gave the job to Salt.", "")
+		case failure != "":
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, failure, lost.run.JID)
+			s.finish(lost.run, model.RunFailed, failure)
+		default:
+			audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", lost.run.JID)
+		}
+		return
+	}
+	run.Recovered = started.recovered
 	if err != nil {
 		message := sentence(err)
 		switch {
@@ -259,14 +285,14 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 		case errors.Is(err, context.DeadlineExceeded):
 			message = "The time limit was reached."
 		}
-		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, message, "")
+		audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusInternalServerError, message, run.JID)
 		s.finish(run, model.RunFailed, message)
 		return
 	}
 	audit.FinishJob(context.WithoutCancel(ctx), s.database, entry, http.StatusOK, "", started.jid)
 	run.JID, run.OnMaster, run.Secrets, run.Reached = started.jid, started.onMaster, started.secrets, started.reached
 	run.Minions, run.Problems = append([]string{}, started.minions...), append([]model.RunProblem{}, started.problems...)
-	if started.jid == "" {
+	if started.jid == "" || job.direct() {
 		state, message := model.RunSucceeded, ""
 		if len(run.Problems) > 0 {
 			state = model.RunFailed
@@ -282,7 +308,7 @@ func (s *Service) execute(run model.JobRun, user model.AuthUser, job Job, entry 
 	defer done()
 	s.report("store a started run", s.database.WithContext(saving).Model(&run).
 		Where("state = ?", model.RunStarting).
-		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached").Updates(&run).Error)
+		Select("State", "JID", "Minions", "Problems", "OnMaster", "Playbook", "Secrets", "Reached", "Recovered", "Message").Updates(&run).Error)
 }
 
 func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.AuthUser, job Job, start Start, signIn func(context.Context) (session, func(), error)) (launch, error) {
@@ -343,14 +369,21 @@ func (s *Service) launch(ctx context.Context, run *model.JobRun, user model.Auth
 
 func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *model.JobRun, job Job) (launch, error) {
 	if job.direct() {
-		s.report("store a started run", s.database.WithContext(ctx).Model(run).Update("state", model.RunRunning).Error)
-		answers, err := salt.Call(ctx, job.Command)
+		jid := ""
+		if job.Command.Client == "ssh" {
+			jid = saltapi.NextJID(time.Now())
+		}
+		s.report("store a started run", s.database.WithContext(ctx).Model(run).Updates(map[string]any{"state": model.RunRunning, "handed_over": true, "planned_jid": jid}).Error)
+		answers, err := salt.CallAs(ctx, job.Command, jid)
 		if err != nil {
+			s.linkLost(ctx, run, jid, err)
 			return launch{}, err
 		}
-		return judge(answers)
+		done, err := judge(answers, jid != "")
+		done.jid = jid
+		return done, err
 	}
-	started, err := salt.Start(ctx, job.Command)
+	started, err := s.handOver(ctx, salt, job.Command, launch{onMaster: job.Command.Client != "local"})
 	if err != nil {
 		return launch{}, err
 	}
@@ -360,8 +393,22 @@ func (s *Service) startCommand(ctx context.Context, salt *saltapi.Session, run *
 	return launch{jid: started.JID, minions: started.Minions, onMaster: job.Command.Client != "local"}, nil
 }
 
+// linkLost gives a run its job if salt-ssh may go on without an answer and Salt has a record of it.
+func (s *Service) linkLost(ctx context.Context, run *model.JobRun, jid string, cause error) {
+	if jid == "" || saltapi.NotStarted(cause) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
+	defer cancel()
+	found, _, err := s.records.job(ctx, jid)
+	s.report("look for the job of a run", err)
+	if found {
+		run.JID = jid
+	}
+}
+
 // judge reads the answers of a batch, or of salt-ssh. Each holds the results of some minions.
-func judge(answers []any) (launch, error) {
+func judge(answers []any, ssh bool) (launch, error) {
 	done := launch{problems: []model.RunProblem{}}
 	for _, answer := range answers {
 		results := object(answer)
@@ -370,7 +417,8 @@ func judge(answers []any) (launch, error) {
 				continue
 			}
 			done.minions = append(done.minions, minion)
-			if answerFailed(results[minion]) {
+			// What salt-ssh returns is in an object, unless it never came to that.
+			if answerFailed(results[minion]) || (ssh && object(results[minion]) == nil) {
 				done.problems = append(done.problems, model.RunProblem{Minion: minion, Message: failedThere})
 			}
 		}
@@ -464,17 +512,21 @@ func (s *Service) outcomes(ctx context.Context, run model.JobRun) ([]result, err
 	return s.records.results(ctx, run.JID)
 }
 
-// endAbandoned ends runs whose server stopped before Salt had the job. Rollouts are no work of a
-// single server.
+// endAbandoned takes care of runs whose server stopped before it stored the ID of the job. Rollouts are
+// no work of a single server.
 func (s *Service) endAbandoned(ctx context.Context) error {
+	// Whoever looks at these sees why nothing happens until they count as abandoned.
+	told := s.tellLooking(s.database.WithContext(ctx).
+		Where("planned_jid <> '' AND message = '' AND heartbeat < now() - make_interval(secs => ?)", late.Seconds()))
 	var abandoned []model.JobRun
 	err := s.database.WithContext(ctx).
 		Where("state IN ? AND jid = '' AND steps IS NULL AND heartbeat < now() - make_interval(secs => ?)", active, silence.Seconds()).
 		Find(&abandoned).Error
+	problems := []error{told, err}
 	for _, run := range abandoned {
-		s.finish(run, model.RunFailed, "Agartha was stopped while it worked on this run.")
+		problems = append(problems, s.recoverRun(ctx, run))
 	}
-	return err
+	return errors.Join(problems...)
 }
 
 func (s *Service) cleanUp(ctx context.Context) error {
@@ -499,7 +551,7 @@ func (s *Service) end(run model.JobRun, state, message string, from ...string) b
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
 	run.Hosts = found.recaps
-	columns := []any{"JID", "Minions", "Problems", "OnMaster", "Message", "FinishedAt", "Hosts"}
+	columns := []any{"JID", "Minions", "Problems", "Recovered", "OnMaster", "Message", "FinishedAt", "Hosts"}
 	if slices.Contains(from, model.RunQueued) && run.ParentID == nil {
 		// What was only stored to start the run later can hold secrets.
 		run.Playbook, run.Command = run.Playbook.Short(), nil

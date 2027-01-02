@@ -45,6 +45,7 @@ const JobsView: React.FC = () => {
     filter: get('filter'),
     fun: get('fun'),
     args: get('args'),
+    client: get('client'),
     load_summary: true,
     since: get('since'),
     until: get('until'),
@@ -106,6 +107,8 @@ const JobsView: React.FC = () => {
         setFun={(value) => filters.type('fun', value)}
         args={filters.typed.args}
         setArgs={(value) => filters.type('args', value)}
+        client={get('client')}
+        setClient={(value) => set('client', value)}
         since={get('since')}
         setSince={(value) => set('since', value)}
         until={get('until')}

@@ -39,8 +39,10 @@ type launch struct {
 	jid      string
 	minions  []string
 	problems []model.RunProblem
-	onMaster bool
-	// reached are the minions that a playbook from the master works on through Salt.
+	// recovered are the minions that didn't answer at first. It also counts if the launch failed.
+	recovered []model.RecoveredMinion
+	onMaster  bool
+	// reached are the minions that a playbook from the master works on, through Salt or over SSH.
 	reached []string
 	// secrets is the folder of the credentials on the minions.
 	secrets string
@@ -223,7 +225,9 @@ func (c *copying) writeInventories(ctx context.Context, minions, groups []string
 
 // startOnMinions copies a playbook to the minions and starts it on those that received it. Each
 // minion runs the playbook on itself, as a member of the chosen groups.
-func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
+func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (result launch, err error) {
+	var recovered []model.RecoveredMinion
+	defer func() { result.recovered = recovered }()
 	groups, base := sortedGroups(job.Groups), pathOf(playbook)
 	var inventory strings.Builder
 	inventory.WriteString(folder + "/inventory")
@@ -239,10 +243,20 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 		return launch{}, err
 	}
 	function, args, kwargs := writeFile(inventory.String(), contents)
+	first := model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs}
+	if job.RestartSilent {
+		answering, silent, restarted, err := s.answering(ctx, salt, job)
+		if err != nil {
+			return launch{}, err
+		}
+		recovered = restarted
+		if len(answering) == 0 {
+			return launch{problems: silent}, nil
+		}
+		copying.problems, first = silent, onMinions(answering, function, args, kwargs)
+	}
 	// This also creates the folder.
-	ready, err := copying.step(ctx, model.JobCommand{
-		Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: function, Args: args, Kwargs: kwargs,
-	}, firstAnswer, wasWritten)
+	ready, err := copying.step(ctx, first, firstAnswer, wasWritten)
 	if err != nil {
 		return launch{}, err
 	}
@@ -313,12 +327,13 @@ func (s *Service) startOnMinions(ctx context.Context, salt *saltapi.Session, pla
 	if job.Check || job.Diff {
 		options["diff"] = true
 	}
-	started, err := salt.Start(ctx, onMinions(ready, "ansible.playbooks", []any{file}, options))
+	started, err := s.handOver(ctx, salt, onMinions(ready, "ansible.playbooks", []any{file}, options),
+		launch{minions: ready, problems: copying.problems, recovered: recovered, secrets: secrets})
 	if err == nil && started.JID == "" {
 		err = errors.New("Salt did not start the playbook") //nolint:staticcheck // Salt is a name.
 	}
 	if err != nil {
-		if secrets != "" {
+		if secrets != "" && !unanswered(err) {
 			// Nothing will remove them at the end of the run.
 			_, removing := salt.Start(context.WithoutCancel(ctx), onMinions(ready, "file.remove", []any{secrets}, nil))
 			s.report("remove credentials from minions", removing)

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/config"
 	"github.com/PaulChristophel/agartha/server/httputil"
 	"github.com/PaulChristophel/agartha/server/logger"
@@ -31,6 +32,10 @@ type Detail struct {
 	PendingCount    *int       `json:"pending_count"`
 	StartedAt       *time.Time `json:"started_at"`
 	LastReturnAt    *time.Time `json:"last_return_at"`
+	// SaltSSH tells that the job ran through salt-ssh. Salt then stores the user of the master in load,
+	// so StartedBy names who started the job in Agartha, if anyone did.
+	SaltSSH   bool   `json:"salt_ssh"`
+	StartedBy string `json:"started_by,omitempty" example:"ann"`
 }
 
 type handler struct {
@@ -41,7 +46,7 @@ type handler struct {
 // getJob retrieves a job with its complete stored returns.
 //
 // @Summary Get a job with its returns and summary.
-// @Description Returns the original load and the stored returns of all minions that the user can read, ordered by minion ID. targets lists the minions that the job was sent to, from load.Minions, load.minions or the event that Salt sent when it published the job. Without any of these, targets and the targeted and pending counts are null; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at.
+// @Description Returns the original load and the stored returns of all minions that the user can read, ordered by minion ID. targets lists the minions that the job was sent to, from load.Minions, load.minions or the event that Salt sent when it published the job. Without any of these, targets and the targeted and pending counts are null; pending counts targeted IDs without a return and does not imply they are still running. Success counts use the stored return success flag. started_at is the stored job alter_time, not a measured execution start; last_return_at is the newest return alter_time. Jobs without returns return an empty array and a null last_return_at. salt_ssh tells that the job ran through salt-ssh; Salt stores the user that the master runs as for these, so started_by names who started the job in Agartha, if anyone did.
 // @Tags Jobs
 // @Produce json
 // @Param jid path string true "Stored job identifier"
@@ -76,6 +81,7 @@ func (h handler) getJob(c *gin.Context) {
 		return
 	}
 	scope.MarkHidden(returns)
+	viaSSH := model.ViaSSH(job.Load.Data)
 	scope.HideMinions(job.Load.Data)
 	scope.HidePillar(job.Load.Data)
 	targets, known := resolvedTargets(job.Load)
@@ -86,7 +92,16 @@ func (h handler) getJob(c *gin.Context) {
 			return
 		}
 	}
-	c.JSON(http.StatusOK, summarize(job, returns, targets))
+	detail := summarize(job, returns, targets)
+	if detail.SaltSSH = viaSSH; viaSSH {
+		starters, err := audit.Starters(c.Request.Context(), h.database, []string{job.JID})
+		if err != nil {
+			// The job itself matters more.
+			logger.GetLogger().Warn("Failed to find out who started a job", zap.Error(err))
+		}
+		detail.StartedBy = starters[job.JID]
+	}
+	c.JSON(http.StatusOK, detail)
 }
 
 // publishedTargets reads the targeted minions from the event of a job, because many returners don't

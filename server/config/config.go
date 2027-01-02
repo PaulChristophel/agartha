@@ -41,6 +41,7 @@ type Config struct {
 	Credentials   CredentialOptions   `mapstructure:"credentials" yaml:"credentials"`
 	Forward       ForwardOptions      `mapstructure:"forward" yaml:"forward"`
 	Metrics       MetricsOptions      `mapstructure:"metrics" yaml:"metrics"`
+	Updates       UpdateOptions       `mapstructure:"updates" yaml:"updates"`
 }
 
 func NewConfig() *Config {
@@ -133,6 +134,7 @@ func NewConfig() *Config {
 		APITokens:  APITokenOptions{MaxDays: 365, DefaultDays: 90},
 		Conformity: ConformityOptions{RefreshHours: 24},
 		Alerts:     AlertOptions{QuietDays: 3, Conformity: true, NewKeys: true, Failures: true},
+		Updates:    UpdateOptions{Check: true},
 	}
 }
 

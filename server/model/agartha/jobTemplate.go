@@ -60,6 +60,14 @@ type PlaybookJob struct {
 	Forks int `json:"forks,omitempty" example:"20"`
 	// Verbosity is how many times -v is given to a run from the master or a runner.
 	Verbosity int `json:"verbosity,omitempty" example:"1"`
+	// RestartSilent restarts the Salt minion through salt-ssh where it doesn't answer, before the
+	// playbook runs on the minions or from the master.
+	RestartSilent bool `json:"restart_silent,omitempty"`
+	// SSHFallback lets a run from the master reach minions over SSH that don't answer.
+	SSHFallback bool `json:"ssh_fallback,omitempty"`
+	// Environment names one of the Ansible versions of the runner. Without it, the runner uses the
+	// Ansible on its path.
+	Environment string `json:"environment,omitempty" example:"2.16"`
 	// Credentials are the IDs of the credentials that Ansible gets.
 	Credentials []uint `json:"credentials"`
 	// Devices are what a run from a runner works on. Agartha fills them in when the job starts.

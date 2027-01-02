@@ -481,15 +481,15 @@ var looksSecret = regexp.MustCompile(`(?i)(passw|passphrase|secret|token|api_?ke
 // explain notes what works differently from Tower.
 func (t *tower) explain(item towerJob) {
 	for text, applies := range map[string]bool{
-		"Tower runs it on a schedule. Add that under Schedules, and turn the one in Tower off first.":                                      len(item.Related.Schedules) > 0,
-		"Tower starts it with a webhook. Set that up under Schedules.":                                                                     item.Webhook != "",
-		"Tower sends notifications for it. Saved jobs and schedules have that under Notify.":                                               len(item.Related.OnError)+len(item.Related.OnSuccess)+len(item.Related.OnStart) > 0,
-		"Tower asks for extra variables when it starts. Add the ones that people use to its survey.":                                       item.AskVariables,
-		"It had a time limit in Tower. In Agartha, schedules and rollouts have one.":                                                       item.Timeout > 0,
-		"Tower splits it into slices. In Agartha, it runs as one.":                                                                         item.Slices > 1,
-		"Tower starts it at a certain task, or runs handlers even after failures. Agartha has neither.":                                    item.StartAt != "" || item.Handlers,
-		"It had an execution environment in Tower. The runner needs the same version of Ansible, the collections and the Python packages.": item.Environment != nil,
-		fmt.Sprintf("It used more than %d forks, which is the most in Agartha.", maxForks):                                                 item.Forks > maxForks,
+		"Tower runs it on a schedule. Add that under Schedules, and turn the one in Tower off first.":                                                                                                        len(item.Related.Schedules) > 0,
+		"Tower starts it with a webhook. Set that up under Schedules.":                                                                                                                                       item.Webhook != "",
+		"Tower sends notifications for it. Saved jobs and schedules have that under Notify.":                                                                                                                 len(item.Related.OnError)+len(item.Related.OnSuccess)+len(item.Related.OnStart) > 0,
+		"Tower asks for extra variables when it starts. Add the ones that people use to its survey.":                                                                                                         item.AskVariables,
+		"It had a time limit in Tower. In Agartha, schedules and rollouts have one.":                                                                                                                         item.Timeout > 0,
+		"Tower splits it into slices. In Agartha, it runs as one.":                                                                                                                                           item.Slices > 1,
+		"Tower starts it at a certain task, or runs handlers even after failures. Agartha has neither.":                                                                                                      item.StartAt != "" || item.Handlers,
+		"It had an execution environment in Tower. The runner needs the same version of Ansible, the collections and the Python packages. If it has several versions, choose one under Ansible environment.": item.Environment != nil,
+		fmt.Sprintf("It used more than %d forks, which is the most in Agartha.", maxForks):                                                                                                                   item.Forks > maxForks,
 	} {
 		if applies {
 			t.notes.add(jobLabel+item.Name, text)

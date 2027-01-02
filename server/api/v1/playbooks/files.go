@@ -74,3 +74,19 @@ func Pack(files []File) ([]byte, error) {
 	}
 	return packed.pack()
 }
+
+// Change applies changes to the files in an archive, which can be empty. Null deletes a file. Unlike
+// the archives of playbooks, the new one doesn't have to fit through Salt.
+func Change(archive []byte, changes map[string]*string) ([]byte, error) {
+	files := &project{files: map[string]projectFile{}}
+	if len(archive) > 0 {
+		var err error
+		if files, err = readProject(archive, false, ""); err != nil {
+			return nil, err
+		}
+	}
+	if err := files.apply(changes); err != nil {
+		return nil, err
+	}
+	return files.zip()
+}

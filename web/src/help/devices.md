@@ -35,7 +35,9 @@ Good to know:
 
 - The Salt master has to allow it: `ssh` must be listed in `netapi_enable_clients` in its configuration.
 - Salt checks your permissions for the function and the target, as for other commands. Ask whoever looks after Salt if it refuses.
-- salt-ssh can't run in the background, in batches, or again on failed hosts.
+- salt-ssh can't run in the background or in batches. The page waits until all hosts are done.
+- Its jobs are under [Jobs](/jobs) like all others, marked with salt-ssh. Choose it under **Ran through** to see only these. Open a job to run it again, or only on the hosts where it failed.
+- Salt stores the user that the master runs as for these jobs. Agartha shows who started them instead if they were started in Agartha.
 - The hosts don't show up under [Minions](/minions), because they have no minion key.
 
 ### Offer a device list to salt-ssh
@@ -53,7 +55,7 @@ Good to know:
 - The master checks host keys as usual, in its own `known_hosts`. The keys trusted in Agartha are only for the runner.
 - A device with the name of a minion is left out, so that salt-ssh never reaches another machine under a minion's name. If two offered lists have a device with the same name, the older list wins.
 - While a list is offered, only superusers can change it, because its addresses decide where the master connects. If it follows a Git repository or another system, whoever can change that can change the addresses too.
-- Commands that target a device list still use the runner. To reach offered devices with salt-ssh, target them by name.
+- Commands that target a device list still use the runner. To reach offered devices with salt-ssh, target them by name, or choose **Run with salt-ssh** on the page of the list, which fills in the names.
 
 ## Set up a runner
 
@@ -62,9 +64,18 @@ You need help from whoever looks after Salt for this part.
 1. Take a Linux machine or container that reaches your devices, and install a Salt minion on it.
 2. Install Ansible and the OpenSSH client. If you sign in to devices with passwords and Ansible is older than ansible-core 2.19, install `sshpass` too.
    - The package `ansible` has all that Agartha needs. With `ansible-core` alone, also install the collection `ansible.posix`, for all users: `ansible-galaxy collection install ansible.posix -p /usr/share/ansible/collections`.
-   - Each group can use the Ansible version that its devices need, on a runner of its own.
+   - Use ansible-core 2.16 or later. A runner can [have several versions](#use-several-versions-of-ansible).
 3. Ask for the Salt permissions `test.ping` and `cmd.run_all` on the runner. To use credentials, you also need `saltutil.refresh_pillar`, `state.single` and `file.remove` there.
 4. Once you have a device list with the runner, press **Check runner** on its page. It shows the versions of Ansible and Python there, runs a small test playbook on the runner itself, and tells you what is missing.
+
+## Use several versions of Ansible
+
+New versions of Ansible can't manage devices with an old Python. RHEL 8 and its relatives, for example, need ansible-core 2.16. A runner can keep such a version next to its default one.
+
+1. On the page of the device list, choose the version under **Another Ansible version** and press **Install on the runner**. The runner needs a Python that this version supports: for ansible-core 2.16, that is Python 3.10 to 3.12.
+2. Enter the version, such as `2.16`, as **Ansible environment** when you run a playbook or a command on the devices. Saved jobs keep it.
+
+Empty means the runner's default. **Check runner** lists the versions that the runner has. Connection tests and inventory plugins always use the default, so the runner needs that too.
 
 ## Add your devices
 
@@ -143,5 +154,5 @@ Nothing can connect to such a board directly. Add the computer that it is plugge
 | Host key verification failed | [Trust its SSH key](#trust-the-ssh-keys) |
 | Permission denied | Check the user, and that its public key is on the device |
 | Python not found | Install Python on the device, or use the `raw` module, which needs none |
-| Python is too old | Install a newer one on the device, such as `python3.12`. Ansible finds it by itself. The variable `ansible_python_interpreter` can name one in another place |
+| Python is too old | Use [an older Ansible](#use-several-versions-of-ansible), or install a newer Python on the device, such as `python3.12`. Ansible finds it by itself. The variable `ansible_python_interpreter` can name one in another place |
 | The runner doesn't answer | Try `test.ping` on the runner on the [Run](/run) page |

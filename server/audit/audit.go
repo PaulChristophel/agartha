@@ -63,6 +63,10 @@ var actions = map[string]string{
 	"DELETE /api/v1/playbooks/:id/source": "playbook.unfollow",
 	"POST /api/v1/playbooks/:id/sync":     "playbook.sync",
 
+	"POST /api/v1/salt_trees":       "salt_tree.create",
+	"PUT /api/v1/salt_trees/:id":    "salt_tree.update",
+	"DELETE /api/v1/salt_trees/:id": "salt_tree.delete",
+
 	"POST /api/v1/saved_jobs":               "saved_job.create",
 	"PUT /api/v1/saved_jobs/:id":            "saved_job.update",
 	"DELETE /api/v1/saved_jobs/:id":         "saved_job.delete",

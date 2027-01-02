@@ -12,6 +12,7 @@ Agartha is a web interface for [Salt](https://github.com/saltstack/salt). It sho
 - **Jobs, returns and events:** filter them by function, arguments and any value in their data, read their output and retry a job on the minions where it failed.
 - **Minions and keys:** grains, pillar, conformity with the highstate, and the keys of minions.
 - **Run commands:** a form for Salt's functions, runners and wheels.
+- **[States and pillar](#states-and-pillar):** read what is in the `file_roots` and `pillar_roots` of the master, and write states and pillar of your own in Agartha.
 - **Dashboard:** a page of cards for [what needs attention](#dashboard), which each user can arrange.
 
 **Automation**
@@ -84,11 +85,12 @@ pnpm --dir web build
 make test-e2e
 ```
 
-This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
+This starts Agartha with PostgreSQL, a Salt master with salt-api and a minion with Ansible in containers, and checks through Agartha's API that a Salt command returns its result, that a playbook gets a stored credential without the secret showing up anywhere, and that a scheduled job starts by itself. It starts with the last release, saves things there and updates it, and checks that they are all still there and work. During a change freeze, a schedule, a webhook, an API token and a rollout have to wait for its end, while a job started by hand runs. A push to a repository on Forgejo starts jobs, whose results have to show at the commit. It also stops Agartha in the middle of a rollout, which has to go on afterwards without leaving out or repeating a step, also if it was just giving a job to Salt or if salt-api stops before it answers. Another rollout has to survive a restart of the Salt master, salt-api and PostgreSQL. Then it uses the web pages in a browser: it opens every page of the menu, signs in and out, runs a command and approves a rollout. The quality gate runs it too, for pull requests and releases.
 
-- It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, Node.js, pnpm, curl and OpenSSL. It takes about a minute, and some minutes more the first time, when it builds the image with Salt and Ansible and downloads the browser.
-- The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the image `localhost/agartha-e2e-salt` stays, to make the next run faster.
+- It needs Podman with a compose provider (`podman-compose` or `docker-compose`), Go, Node.js, pnpm, curl and OpenSSL. It takes about eight minutes, and some minutes more the first time, when it builds the image with Salt and Ansible and downloads the browser.
+- The containers, networks, volumes and passwords are made for each run and removed at the end. The test doesn't read `config.yaml`. Only the images stay, to make the next run faster.
 - If it fails, it prints the last lines of each container's log, without the passwords and tokens. Screenshots of the pages that failed are in `web/test-results`, and in the artifacts of the quality gate.
+- The last release is the image `docker.io/pcm0/agartha:latest`. `AGARTHA_E2E_RELEASE=0.68.0 make test-e2e` updates from another one. What to save there is in [e2e/update_test.go](e2e/update_test.go); only use what that release has.
 - The browser tests are in [web/e2e](web/e2e) and use [Playwright](https://playwright.dev). The Salt master and the database are real there too, so a test can check what a minion returns.
 - The versions of Salt, Ansible and Python are at the top of the stages in [docker-compose/e2e/podmanfile](docker-compose/e2e/podmanfile). The nightly update doesn't change them.
 
@@ -135,7 +137,7 @@ To scan locally, install [govulncheck](https://go.dev/doc/security/vuln/) and ru
 
 ## Database migrations
 
-Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `make migrate` (or starting the server) automatically applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature.
+Agartha now uses [golang-migrate](https://github.com/golang-migrate/migrate) to manage database objects such as views, triggers, and materialized views. Running `agartha migrate` (or `make migrate` from source) applies any pending SQL files stored under `server/db/migrations`. To add a new migration, create a matching pair of files following the `NNNN_description.up.sql` / `NNNN_description.down.sql` naming pattern in that directory and commit them alongside your feature. The server doesn't do that when it starts, so run `agartha migrate` with the new version before you start it after an update.
 
 ## Usage
 
@@ -216,6 +218,109 @@ A schedule can start its job after a push or a new tag in Git instead of at a ti
 - The job runs as the owner of the schedule. Anyone who can push to the branch can start it, so choose jobs and patterns with that in mind. If the previous run hasn't finished, the webhook is skipped and listed as missed. The job itself can have [limits](#limits-for-runs) as well.
 - Secrets are derived from `http.secret`. If that changes, make new secrets by editing the schedules.
 
+#### Reporting results to Git
+
+A schedule that a webhook starts can mark the commit on GitHub, GitLab, Gitea or Forgejo, with a link to the run. Turn on **Report the result to Git** in the schedule. On GitHub, such a mark can be a required check for pull requests from the same repository.
+
+- Enter the address of the repository, and choose a **Git access token** from the Credentials page that may write commit statuses. On GitHub, a fine-grained token needs the repository permission **Commit statuses** with write access. On Gitea and Forgejo, the token needs the scope `write:repository`. Use another token than for reading playbooks, so that neither can do more than it has to.
+- The host must be in `playbooks.import_hosts`, and Agartha must reach it with HTTPS. The token only goes to the repository in the schedule, never to an address that a webhook names, and never to Salt or minions. Webhooks of other repositories start the job, but report nothing.
+- **Check access** finds out whether the token can read the repository. Whether it may write statuses only shows at the first report.
+- While the job is queued or runs, the commit is pending. Runs that are missed, such as during a [change freeze](#change-freezes) that lets nothing start, show as an error, or as canceled on GitLab. A rollout reports once as a whole.
+- If several runs are about the same commit and have the same label, the newest one that wasn't missed counts. To replace a failed mark, let the Git server send the webhook again. **Run now** and retries report nothing.
+- Everyone who can see the repository sees the label, which is `agartha/` and the name of the job unless you choose another, as well as the result, how many minions it concerns, and the link, if `notifications.url` is set. The names of minions and the output stay in Agartha.
+- If the Git server doesn't answer, Agartha tries again for up to 24 hours after the end of the run. The runs of the schedule show why a report failed.
+
+### States and pillar
+
+The pages **States** and **Pillar** have two parts.
+
+#### What the Salt master has
+
+**On the Salt master** lists the files in the `file_roots` or `pillar_roots`, and shows those that are text, without a way to change them. Agartha asks salt-api for them with the Salt session of the user, so Salt decides who may do that:
+
+- States need the wheel functions `file_roots.list_roots` and `file_roots.read`, and pillar needs `pillar_roots.list_roots` and `pillar_roots.read`, below `@wheel` in `external_auth`. Pillar files also need the right to read the pillar of all minions in Agartha, see [Restricting pillar](#restricting-pillar).
+- What Salt gets in other ways, such as `gitfs` and `git_pillar`, isn't listed. Neither are folders behind symbolic links and what is in `.git`. Files over 1 MB aren't shown.
+- **Salt puts the result of each wheel function on its event bus and in its job cache.** If the master stores events or jobs in the database, each pillar file that someone opens ends up there as plain text, and so does the list of files. Agartha hides the results of `pillar_roots.read` from users who may not read all pillar, but it is better not to store them. Add this to the master configuration and restart the master:
+
+  ```yaml
+  event_return_blacklist:
+    - salt/wheel/*/ret
+  wheelclient_returns: false
+  ```
+
+  Wheel functions that run in the background from the Run page then no longer show their results in Agartha.
+
+#### States and pillar written in Agartha
+
+Under **Written in Agartha**, users write states, with the files that those use, and pillar. As with playbooks, each change of the files is a new version, and they can be shared with everyone or with teams. Salt gets the latest version of those with **Offer to the Salt master** turned on, once the master is set up:
+
+- For states, put [extras/fileserver/agartha.py](extras/fileserver/agartha.py) in `<extension_modules>/fileserver/`, and add it to the file servers:
+
+  ```yaml
+  fileserver_backend:
+    - roots
+    - agartha
+  ```
+
+- For states that are part of the highstate of chosen minions, also put [extras/tops/agartha.py](extras/tops/agartha.py) in `<extension_modules>/tops/`, and turn it on:
+
+  ```yaml
+  master_tops:
+    agartha: true
+  ```
+
+- For pillar, use the current [extras/pillar/agartha.py](extras/pillar/agartha.py), which also delivers [credentials](#credentials), and turn on `written_pillar`:
+
+  ```yaml
+  ext_pillar:
+    - agartha:
+        written_pillar: true
+  ```
+
+- All of them need psycopg2 or psycopg 3, and the pillar module also needs cryptography. They find Agartha's database as described [below](#credentials). The master's database user needs SELECT on `salt_trees` and `salt_tree_versions`, which Agartha creates when it is updated. Restart the master afterwards.
+
+How Salt uses them:
+
+- The states named `web` are in `salt://agartha_states/web/`, and `state.apply agartha_states.web` applies their `init.sls`. A `top.sls` of yours can name them too. Users can't put anything outside that folder, so they can't add a top file or custom modules.
+- **All minions can read the states and their files**, as with everything on Salt's file server. Offering states without minions applies them nowhere, but a change reaches whatever already uses them, such as your top files. Whoever may edit them decides what they do there.
+- **Part of the highstate of** adds the states to the highstate of the minions that match any of these [targets](#choosing-minions-for-states-and-pillar), besides what your `top.sls` says. Agartha never changes that file. They then also run with each scheduled highstate, so users can only choose minions on which Salt lets them run `state.apply`, and superusers need that permission too. So does everyone who changes the files of such states, for all of their minions. Agartha checks this when someone saves. The states stay when that user loses the permission later.
+- Each set of states is in one environment (`saltenv`), `base` by default. Different environments can have states with the same name, for example to try them in `dev` before `prod`, and **Copy to another environment** makes a copy. An environment doesn't have to be in your `file_roots`, because this fileserver adds it. Limit the names with `salt.state_environments`, such as `[base, dev, prod]`, which goes for pillar too.
+- `state.apply agartha_states.web saltenv=dev` applies states of another environment. A highstate takes the states of all environments that are chosen for the minion, unless the minion has a `saltenv` of its own or the command names one. Then it only takes those of that one.
+- As with all states, `salt-ssh` and the runner `state.orchestrate` render templates on the master. Only use states with them whose authors you trust with the master.
+- Files don't have to be text. One may have up to 2 MB, and all files of a version 10 MB, or 5 MB compressed.
+- The pillar named `web` is in `agartha_pillar:web`, so it can't replace any other pillar. It is plain YAML of up to 64 KB, because templates would run on the master.
+- Each pillar is in one environment too, which works like those of `pillar_roots`. A minion with a `pillarenv` only gets the pillar of that environment. Others get that of all environments. If several have the same name, they are merged as `pillar_source_merging_strategy` says, and `base` yields to the others. With `none`, these minions only get `base`. An environment doesn't have to be in your `pillar_roots`. As with those, minions choose their `pillarenv` themselves, so an environment doesn't keep pillar from a minion that a target covers.
+- Users choose the minions for pillar with the same [targets](#choosing-minions-for-states-and-pillar), and can only add those that their Salt permissions cover.
+- **Pillar written in Agartha isn't encrypted in the database.** Passwords belong in [credentials](#credentials).
+- The master keeps states in `<cachedir>/agartha_states` and pillar in `<cachedir>/agartha_pillar`. It only gets those from the database whose checksum changed, and goes on with what it has while the database is down. It looks for changed states every 10 seconds, or as `agartha.states_interval` says.
+- A name stays with its owner after they delete the states or pillar, because top files may still have it. Only a superuser can take it over.
+
+#### Choosing minions for states and pillar
+
+Each target is a [compound matcher](https://docs.saltproject.io/en/latest/topics/targeting/compound.html) of Salt, and a minion that matches any of them gets the states or pillar. **Match by** adds the prefix:
+
+| Match by | Example |
+| --- | --- |
+| ID or pattern | `web*` |
+| List of IDs | `L@web1,db1` |
+| ID (regular expression) | `E@web\d+\.(dev\|qa\|prod)\.loc` |
+| Grain | `G@os:Ubuntu` |
+| Grain (regular expression) | `P@os:(RedHat\|Fedora\|CentOS)` |
+| Pillar | `I@pdata:foobar` |
+| Pillar (regular expression) | `J@pdata:^(foo\|bar)$` |
+| Subnet or IP address | `S@192.168.1.0/24` |
+| Nodegroup | `N@group1` |
+| Range cluster | `R@%foo.bar` |
+| Compound | `G@os:Ubuntu and ( web* or L@db1,db2 ) and not web3` |
+
+- The Salt master evaluates them, with its own `nodegroups`. Range clusters need the Python package `seco.range` on the master. Another delimiter than `:` works as in Salt, such as `G|@os|Ubuntu`.
+- A matcher ends at a space, so `?` stands for one, as in `G@osfullname:Red?Hat`. Agartha puts it there.
+- [Inventories](#inventories) with a Salt target can be chosen as well, but not lists of devices.
+- **Minions set their own grains, so a minion can claim any.** Don't choose the minions for confidential pillar by grain or subnet.
+- For pillar, `I@` and `J@` see the pillar from `pillar_roots` and from what is before `agartha` in `ext_pillar`.
+- Agartha checks targets against the user's Salt permissions when someone saves. It takes single minions that the permissions cover, a target that is exactly one of those in the permissions, and that narrowed down with `and`, such as `web* and G@os:Ubuntu` for someone with `web*`. Everything else needs the permission for all minions, because only Salt knows which minions match.
+- If an inventory changes, the states and pillar follow if the Salt permissions of whoever changed it cover the new target. Otherwise they keep the old target, and their page says so until someone with the permission saves them again. They also keep the last target of a deleted inventory.
+
 ### Following a Git repository
 
 A playbook can follow a branch or tag of a Git repository instead of being edited in Agartha. Choose **Follow a Git repository…** on the page of a playbook, or on that of a new one, then **Look up**, and pick the playbook in it.
@@ -274,9 +379,22 @@ Good to know:
   - Whoever can push to the branch decides which devices playbooks run on, also scheduled ones.
 - An inventory plugin of Ansible can fill a device list, see [below](#filling-device-lists-from-another-system).
 - Everyone who can use a device list sees its addresses and variables, so passwords belong in credentials.
+- A runner can have several versions of Ansible, see [below](#several-versions-of-ansible).
 - A **smart list** chooses its devices from other device lists with a filter on names, groups, variables and gathered facts, each time it is used, among the lists that the user may use. Each source list becomes a group `list_<name>` with that list's variables. `POST /api/v1/inventories/smart` tries a filter.
 - **Run a command** on a device list runs one Ansible module on its devices, as the `ansible` command does, from the list's runner (`POST /api/v1/runs/adhoc`). Salt has to let the user run `cmd.run_all` on the runner, as for playbooks from it.
 - After each playbook, every run keeps Ansible's recap for each host: ok, changed, failed, unreachable, skipped, rescued and ignored. For device lists, Agartha also keeps how the last playbook went on each device and the facts that `gather_facts` or `setup` found there, without the shell's environment and without what `set_fact` sets. The device list shows both under **Last playbook**; `GET /api/v1/inventories/{id}/statuses` returns them.
+
+### Several versions of Ansible
+
+Agartha is tested with ansible-core 2.16 and the current version. Versions from 2.13 on may work too; older ones don't, because Agartha can't read their results. New versions of Ansible no longer manage hosts with an old Python, such as the 3.6 of RHEL 8, which ansible-core 2.16 still does.
+
+A runner can keep other versions next to its default one, each in a Python environment in `/opt/agartha/ansible/<name>`:
+
+- **Another Ansible version** on the page of a device list installs one there, named after its version, such as `2.16`. This needs Salt's permission for `cmd.run_all` on the runner, and a Python that the version supports, with its `venv` module: Python 3.10 to 3.12 for ansible-core 2.16. Installing it again updates it. Playbooks that are running keep the one before.
+- You can also make an environment yourself, for example with more Python packages: `python3.12 -m venv /opt/agartha/ansible/network`, then install `ansible` with its `pip`. Agartha never changes those.
+- Enter the name as **Ansible environment** when you run or save a playbook or run a command on devices, or as `environment` in the API. If the runner lacks it, the run fails and names those that it has. **Check runner** lists them with their versions.
+- Without a name, runs use the Ansible on the runner's path, as connection tests and inventory plugins always do.
+- Runs on minions or from the Salt master can't choose a version. They use the one installed there.
 
 ### Filling device lists from another system
 
@@ -300,6 +418,24 @@ Good to know:
 
 Playbooks from the Salt master or a runner take the number of **forks** (how many hosts Ansible works on at once) and the **verbosity** of the output. **Show what changed in files** lists those lines in the job, including any passwords in them.
 
+Minions that don't answer are left out, and the run fails. Two options change that:
+
+- **Restart them with salt-ssh first** (`restart_silent`), for playbooks on each minion or from the Salt master, runs `service.restart salt-minion` through salt-ssh and waits up to 90 seconds for the minions. Salt checks the user's permission for `service.restart` there. The master needs the OpenSSH client, `ssh` in `netapi_enable_clients`, and a roster with the minions. Salt's own `cache` roster takes their addresses from the master's cache of grains:
+
+  ```yaml
+  roster:
+    - cache
+    # and the rosters already in use
+  netapi_enable_clients:
+    - ssh
+    # and the clients already in use
+  ```
+
+  The key of salt-ssh, `/etc/salt/pki/master/ssh/salt-ssh.rsa` by default, must be authorized on the minions. With `roster: cache`, salt-ssh can reach every minion that has that key, for everyone whom Salt allows the function there.
+- **Reach them over SSH instead** (`ssh_fallback`), only for playbooks from the Salt master, lets Ansible connect to these minions with SSH. It uses the SSH key and user of the run's credential, or else the SSH configuration of the user that runs the master, and connects to the minion ID. If that is no name in DNS, give the master a `Host` entry with the address in its SSH configuration. Don't set `ansible_host` for it, because the connections through Salt would take it for the minion ID.
+
+Both check host keys as usual, so the master's `known_hosts` needs the keys of the minions. The result of the run, the history of saved jobs and schedules, and the API (`recovered`) name the minions that were restarted or are reached over SSH, and say why a restart failed.
+
 ### Rollouts
 
 A rollout is a saved job that runs other saved jobs one after another. Create one with **New rollout** on the Saved jobs page. A step starts only if the one before succeeded on all its minions; otherwise the rollout ends and the steps after it don't run. To try a change on a few minions first, use the same job in two steps and give the first one another target.
@@ -317,7 +453,7 @@ A rollout is a saved job that runs other saved jobs one after another. Create on
   - Someone else has to be able to approve: the owner, a member of a team that may edit the rollout, or a superuser. Otherwise the step fails once its approval time limit is over. The dialog warns if the rollout isn't shared with a team that may edit it, but it doesn't check whether that team has other members.
 - The survey of a rollout goes to every step whose job asks for the same variable, so all steps can deploy the same version.
 - Jobs and playbooks are read when the rollout starts. Later changes don't reach a rollout that is already running.
-- The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts.
+- The page of a rollout shows how far it is. **Stop** keeps the remaining steps from starting, but doesn't end the one that runs. Rollouts go on after Agartha restarts. If Agartha dies while it gives a job to Salt, it finds out a few minutes later whether Salt has the job and then follows it. If salt-api stops before it answers, Agartha looks for the job right away, for up to two minutes. It can't for jobs on the Salt master, batches and salt-ssh: those count as failed, and the message says that they may have run. A run of salt-ssh still links to its job if Salt recorded it.
 - Steps run with the Salt permissions that the user has at that time. Agartha signs in to Salt for each of them, so rollouts need `salt.auth: agartha`, as schedules do.
 - Rollouts can be scheduled, shared and started with API tokens like other saved jobs. Scheduled ones may only use the owner's own jobs.
 
@@ -527,6 +663,8 @@ Superusers can offer a device list to salt-ssh, so that the Salt master reaches 
 - It needs psycopg2 on the master and finds Agartha's database like the ext_pillar above. The master's database user needs SELECT on `inventories`.
 - salt-ssh gets each device's name, address, port and user. It signs in as `roster_defaults` and its own SSH key say, and checks host keys in its own `known_hosts`; Agartha's credentials and trusted keys are not used.
 - Devices named like an accepted minion key are left out. Salt combines all rosters in the list, so keep names in only one of them.
+- Salt records what salt-ssh runs in the `master_job_cache`, so its jobs are on the Jobs page. It stores all returns of salt-ssh without a result of their own, which most returners take for a failure. Agartha looks into the returns instead, also into those from before.
+- With Salt 3008, salt-ssh needs a `cache` in a database, such as the `pgjsonb` module in [extras/cache](extras/cache/pgjsonb.py). With the default `cache: localfs`, salt-api looks for the tokens of salt-ssh in another folder than the master stores them in, and refuses each command with `Authentication failure of type "token" occurred`.
 - Restart salt-api after changing `netapi_enable_clients`, which needs [other clients](#clients-that-salt-api-must-allow) too. The roster module itself reads the database on every salt-ssh call.
 
 ### Salt and Ansible versions
@@ -535,7 +673,7 @@ The dashboard shows the versions of Salt and of the Ansible on the master. A mas
 
 ```sh
 salt=$(python3 -c 'import salt.version; print(salt.version.__version__)')
-ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/.*\[core \([^]]*\)\].*/\1/p')
+ansible=$(ansible-playbook --version 2>/dev/null | sed -n 's/^ansible-playbook \(\[core \)\{0,1\}\([0-9][^] ]*\).*/\2/p')
 salt-run cache.store agartha/versions "$(hostname)" "{\"salt\": \"$salt\", \"ansible\": \"$ansible\"}"
 ```
 
@@ -571,11 +709,11 @@ netapi_enable_clients:
 | `local`, `local_async` | commands, saved jobs, schedules, rollouts and playbooks |
 | `local_batch` | commands that run on some minions at a time |
 | `runner`, `runner_async` | playbooks from the Salt master, runners on the Run page, the versions on the dashboard and **Add from Salt** on the Teams page |
-| `wheel` | the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
+| `wheel` | [the files of the master](#what-the-salt-master-has), and the keys of minions, also for the cards **Keys** and **Quiet minions** on the dashboard. Agartha only lists them without it if Salt keeps its keys in the database |
 | `wheel_async` | wheel functions that run in the background from the Run page |
-| `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists) |
+| `ssh` | commands with [salt-ssh](#salt-ssh-and-device-lists), and [restarting minions](#options-of-playbook-runs) that don't answer |
 
-- If you leave one out, what needs it fails, often with "Request failed with status code 400".
+- If you leave one out, what needs it fails, and the message names the client that is missing.
 - Leave out what you don't use, as [Salt recommends](https://docs.saltproject.io/en/latest/topics/netapi/netapi-enable-clients.html).
 - This only opens the way. Salt still decides with `external_auth` what each user may run.
 - Restart salt-api after a change.
@@ -673,7 +811,7 @@ By default everyone who can see a minion can read its pillar, even if Salt only 
 - Users see the pillar of a minion if they may run `pillar.items`, `pillar.data`, `pillar.item`, `pillar.get`, `pillar.fetch` or `pillar.raw` on it. Rules match as in Salt, so `pillar.*` and `.*` count too, with a target or for all minions. `pillar.ls`, `pillar.keys` and `pillar.obfuscate` don't count, because they show no values. Neither do rules that only allow certain arguments.
 - The runners `cache.pillar` and `pillar.show_pillar` open the pillar of all minions, also through `@runner`, `@cache` or `@pillar`.
 - Without that, the pages say that the pillar is hidden. Filters, sorting, exports and the list of pillar keys treat it as missing.
-- Results of `pillar.*` functions and of those two runners are hidden in the same way. Users still see that the job ran and whether it succeeded.
+- Results of `pillar.*` functions, of those two runners and of the wheel function `pillar_roots.read` are hidden in the same way. Users still see that the job ran and whether it succeeded.
 - Events and the raw Salt cache can contain any pillar, so reading them also needs the pillar of all minions, or `cache.fetch` for the cache.
 - API tokens never get more than their owner. Those without **Include pillar** don't get the results of `pillar.*` either, even if their owner is a superuser.
 - Superusers and staff still see everything.
@@ -698,6 +836,8 @@ Add `cas` or `oidc` to `auth.methods` and fill in the section of the same name i
 Superusers find **Administration** in the menu. There they can make other users superusers or not, let them sign in or not, mark service accounts, limit them to [API tokens](#tokens-for-service-accounts) and [reset a second factor](#two-factor-sign-in), without editing the database. Nobody can change their own account, and the last active superuser stays one. Being a superuser changes what Agartha shows and allows; Salt still decides which commands someone may run.
 
 The page also lists every setting Agartha runs with, and whether it came from an environment variable, the configuration file or the defaults. Secrets only show whether they are set. Superusers can change the settings with a pencil there: notifications, alerts, how often the conformity data is refreshed, limits of API tokens and sign-ins, who needs a second factor, and the mirrors for Ansible. What the configuration file or an environment variable sets wins and is locked on the page, so deployments managed with GitOps keep one source of truth.
+
+If the database is too old for the running version, because nobody ran `agartha migrate` after an update, the page says so and names the tables and columns that are missing. The server logs the same when it starts. It starts anyway, but parts of it fail until the database is updated.
 
 ### Database connections
 
@@ -815,8 +955,11 @@ a patch release, and `feat:` proposes a minor release. A commit marked as a
 breaking change also proposes a minor release while the version is 0.x
 (`bump-minor-pre-major` in `release-please-config.json`), and a major release
 after that. To release 1.0.0, add the footer `Release-As: 1.0.0` to a commit.
-Upgrade notes come from commits as well; see
-[CONTRIBUTING.md](CONTRIBUTING.md#upgrade-notes). Merging the release pull request
+Release Please only picks the version. The changelog, upgrade notes included,
+comes from the fragments in [changelog/](changelog/README.md): each time Release
+Please updates the release pull request, the release workflow gathers them into
+`CHANGELOG.md` there, and after the release it puts the same section in the
+GitHub Release. Merging the release pull request
 creates the semantic version tag and GitHub Release, then publishes the images
 with that version.
 

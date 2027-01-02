@@ -83,6 +83,16 @@ describe('the job, return and event lists', () => {
     expect(screen.getByText('ann')).toBeInTheDocument();
   });
 
+  it('marks the jobs of salt-ssh, and can show only these', async () => {
+    mocks.get.mockResolvedValue(page([{ ...job, load: { ...job.load, salt_ssh: true } }]));
+    show('/jobs');
+    expect(await screen.findByText('salt-ssh')).toBeInTheDocument();
+    expect(lastRequest().client).toBeUndefined();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Ran through' }));
+    await userEvent.click(screen.getByRole('option', { name: 'salt-ssh' }));
+    await waitFor(() => expect(lastRequest()).toMatchObject({ client: 'ssh' }));
+  });
+
   it('shows how many minions succeeded, failed or have not answered', async () => {
     mocks.get.mockImplementation((url: string) =>
       Promise.resolve(

@@ -8,6 +8,8 @@ import { useRun, type Run } from 'src/hooks/runs/useRuns.ts';
 
 import { errorMessage } from 'src/utils/errorMessage.ts';
 
+import RecoveredMinions from 'src/components/RecoveredMinions.tsx';
+
 import CancelRun from '../schedules/CancelRun.tsx';
 import JobDetailsPanel from '../jobs/JobDetailsPanel.tsx';
 
@@ -40,11 +42,12 @@ const Result: React.FC<{ run: Run }> = ({ run }) => (
         ))}
       </Alert>
     )}
+    <RecoveredMinions minions={run.recovered} />
     {run.state === 'succeeded' && !run.jid && (
       <Alert severity="success">
         {run.name} succeeded on {run.minions.length}{' '}
-        {run.minions.length === 1 ? 'minion' : 'minions'}. Salt keeps no output of batches and
-        salt-ssh. To see it, run the command on the Run page.
+        {run.minions.length === 1 ? 'minion' : 'minions'}. Salt keeps no output of batches. To see
+        it, run the command on the Run page.
       </Alert>
     )}
     {run.jid && (
@@ -58,8 +61,8 @@ const Result: React.FC<{ run: Run }> = ({ run }) => (
   </>
 );
 
-/** Follows a run that has to wait for others. */
-const Queued: React.FC<{ first: Run }> = ({ first }) => {
+/** Follows a run that has to wait for others, or whose job the server looks for. */
+const Waiting: React.FC<{ first: Run }> = ({ first }) => {
   const { data: run = first } = useRun(String(first.id));
   if (run.state === 'queued') {
     return (
@@ -70,6 +73,7 @@ const Queued: React.FC<{ first: Run }> = ({ first }) => {
     );
   }
   const preparing = run.state === 'starting' || (run.state === 'running' && !run.jid);
+  if (preparing && run.message) return <Alert severity="info">{run.message}</Alert>;
   return preparing ? <Preparing /> : <Result run={run} />;
 };
 
@@ -82,7 +86,12 @@ const RunOutcome: React.FC<{ isPending: boolean; error: unknown; run?: Run }> = 
   <>
     {isPending && <Preparing />}
     {Boolean(error) && <Alert severity="error">{errorMessage(error)}</Alert>}
-    {run && (run.state === 'queued' ? <Queued key={run.id} first={run} /> : <Result run={run} />)}
+    {run &&
+      (run.state === 'queued' || run.state === 'starting' ? (
+        <Waiting key={run.id} first={run} />
+      ) : (
+        <Result run={run} />
+      ))}
   </>
 );
 

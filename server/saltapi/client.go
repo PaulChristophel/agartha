@@ -104,9 +104,40 @@ type Started struct {
 
 // Start starts a command and doesn't wait for its result.
 func (s *Session) Start(ctx context.Context, command model.JobCommand) (Started, error) {
+	return s.StartAs(ctx, command, "")
+}
+
+// statusError is an answer of salt-api, or of a proxy before it, that has no result.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("salt-api answered with status %d", int(e)) }
+
+// NotStarted tells whether an error means that Salt certainly didn't start the command: it refused the
+// command, or never got it. After other errors, such as a lost connection, it may have.
+func NotStarted(err error) bool {
+	if _, refused := errors.AsType[RefusedError](err); refused || errors.Is(err, ErrDenied) {
+		return true
+	}
+	if status, ok := errors.AsType[statusError](err); ok {
+		return status < http.StatusInternalServerError
+	}
+	if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted {
+		return true
+	}
+	failure, ok := errors.AsType[*net.OpError](err)
+	return ok && failure.Op == "dial"
+}
+
+// StartAs is Start with an ID for the job, which Salt only takes for commands on minions. Without an
+// ID, Salt chooses it.
+func (s *Session) StartAs(ctx context.Context, command model.JobCommand, jid string) (Started, error) {
 	command.Async, command.Batch = true, ""
+	payload := Payload(command)
+	if jid != "" {
+		payload["jid"] = jid
+	}
 	var answers []Started
-	if err := s.client.post(ctx, "", s.token, []any{Payload(command)}, &answers); err != nil {
+	if err := s.client.post(ctx, "", s.token, []any{payload}, &answers); err != nil {
 		return Started{}, err
 	}
 	if len(answers) != 1 {
@@ -117,9 +148,18 @@ func (s *Session) Start(ctx context.Context, command model.JobCommand) (Started,
 
 // Call runs a command and waits for its results, of which a batch has several.
 func (s *Session) Call(ctx context.Context, command model.JobCommand) ([]any, error) {
+	return s.CallAs(ctx, command, "")
+}
+
+// CallAs is Call with an ID for the job, which Salt only takes for salt-ssh here.
+func (s *Session) CallAs(ctx context.Context, command model.JobCommand, jid string) ([]any, error) {
 	command.Async = false
+	payload := Payload(command)
+	if jid != "" {
+		payload["jid"] = jid
+	}
 	var answers []any
-	err := s.client.post(ctx, "", s.token, []any{Payload(command)}, &answers)
+	err := s.client.post(ctx, "", s.token, []any{payload}, &answers)
 	return answers, err
 }
 
@@ -149,8 +189,13 @@ func (c *Client) post(ctx context.Context, path, token string, body, result any)
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return ErrDenied
+	case response.StatusCode == http.StatusBadRequest:
+		if reason := Refusal(response.Body); reason != "" {
+			return RefusedError(reason)
+		}
+		return statusError(response.StatusCode)
 	case response.StatusCode != http.StatusOK:
-		return fmt.Errorf("salt-api answered with status %d", response.StatusCode)
+		return statusError(response.StatusCode)
 	case result == nil:
 		return nil
 	}

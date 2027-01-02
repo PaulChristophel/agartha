@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/PaulChristophel/agartha/server/api/v1/playbooks"
@@ -17,6 +18,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/devices"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/saltapi"
+	"go.uber.org/zap"
 )
 
 // The shell gets the first two between single quotes, so they may not contain any.
@@ -49,16 +51,34 @@ func AnsibleVersionCommand() model.JobCommand {
 	return model.JobCommand{Client: "runner", Fun: "salt.cmd", Args: []any{"cmd.run_all", script}, Kwargs: shellOptions(nil)}
 }
 
+// environmentsFolder is where runners keep other versions of Ansible, each in a Python environment of its
+// own. The web pages install and list them there.
+const environmentsFolder = "/opt/agartha/ansible"
+
+// environmentPath puts the commands of an environment before all others. Only names that
+// environmentName allows may get here.
+func environmentPath(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(`
+if [ ! -x '%[1]s/%[2]s/bin/ansible-playbook' ]; then
+  echo 'The runner has no Ansible environment %[2]s. It has:' $(ls '%[1]s' 2>/dev/null || echo none) >&2
+  exit 1
+fi
+PATH='%[1]s/%[2]s/bin':"$PATH"`, environmentsFolder, name)
+}
+
 // programScript starts with a line that masterRunOf and runnerRunOf in the web pages read. The place is
 // master or runner.
-func programScript(title, run, place string) string {
+func programScript(title, run, place, environment string) string {
 	return fmt.Sprintf(`# Agartha %s run %s
 %s
 if ! command -v ansible-playbook >/dev/null; then
   echo 'Ansible is not installed on the %s.' >&2
   exit 1
 fi
-exec python3 -c '%s' %s %s`, title, run, ansiblePath, map[string]string{model.OnMaster: "Salt master", model.OnRunner: "runner"}[place], programSource, run, place)
+exec python3 -c '%s' %s %s`, title, run, ansiblePath+environmentPath(environment), map[string]string{model.OnMaster: "Salt master", model.OnRunner: "runner"}[place], programSource, run, place)
 }
 
 func playbookTitle(playbook playbooks.Detail) string {
@@ -131,6 +151,37 @@ func masterInventory(minions, groups []string, ansible *model.InventoryAnsible) 
 	}}
 }
 
+// sshGroup holds the minions that Ansible reaches over SSH because they don't answer.
+const sshGroup = "agartha_over_ssh"
+
+// reachOverSSH changes how Ansible connects to some hosts of an inventory from masterInventory. What the
+// user's inventory says about SSH, such as the user or the port, still counts.
+func reachOverSSH(inventory map[string]any, minions []string, ansible *model.InventoryAnsible, user string) {
+	all := object(inventory["all"])
+	hosts, members := object(all["hosts"]), map[string]any{}
+	for _, id := range minions {
+		// Only variables of the host win over those of all groups.
+		object(hosts[id])["ansible_connection"] = "ssh"
+		members[id] = map[string]any{}
+	}
+	if user == "" {
+		return
+	}
+	defaults := map[string]any{"ansible_user": user}
+	if user != "root" {
+		// Through Salt, all tasks run as root.
+		defaults["ansible_become"] = true
+	}
+	if ansible != nil {
+		for name := range ansible.Variables {
+			delete(defaults, name)
+		}
+	}
+	// The lowest priority lets all other groups win.
+	defaults["ansible_group_priority"] = 0
+	object(all["children"])[sshGroup] = map[string]any{"hosts": members, "vars": defaults}
+}
+
 // addGroup adds a group of an inventory, or its variables if all hosts are in the group already.
 func addGroup(children map[string]any, group model.MinionGroup, minions []string, hosts map[string]any) {
 	members := hosts
@@ -150,28 +201,38 @@ func addGroup(children map[string]any, group model.MinionGroup, minions []string
 }
 
 // startOnMaster runs a playbook on the Salt master, from where Ansible reaches the minions through
-// Salt. They need Python but not Ansible. The caller must check the permissions of the user.
-func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (launch, error) {
-	answers, err := s.ask(ctx, salt, model.JobCommand{Client: "local", Tgt: job.Tgt, TgtType: job.TgtType, Fun: "test.ping"}, firstAnswer)
+// Salt, or over SSH if they don't answer and the job allows it. They need Python but not Ansible. The
+// caller must check the permissions of the user.
+func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, job model.PlaybookJob, bundle credentials.Bundle) (result launch, err error) {
+	minions, problems, restarted, err := s.answering(ctx, salt, job)
 	if err != nil {
 		return launch{}, err
 	}
-	if len(answers) == 0 {
-		return launch{}, errNoMatch
-	}
-	minions, problems := []string{}, []model.RunProblem{}
-	for _, id := range sortedKeys(answers) {
-		if answers[id] == true {
-			minions = append(minions, id)
-		} else {
-			problems = append(problems, model.RunProblem{Minion: id, Message: noAnswer})
+	recovered := restarted
+	defer func() {
+		if result.recovered = recovered; err != nil {
+			// Ansible never connected to the others.
+			result.recovered = restarted
 		}
+	}()
+	inventory := masterInventory(minions, sortedGroups(job.Groups), job.Inventory)
+	if job.SSHFallback && len(problems) > 0 {
+		overSSH := make([]string, 0, len(problems))
+		for _, problem := range problems {
+			overSSH = append(overSSH, problem.Minion)
+			recovered = append(recovered, model.RecoveredMinion{Minion: problem.Minion, How: model.RecoveredBySSH, Message: problem.Message})
+		}
+		s.log.Info("Ansible reaches minions that don't answer over SSH", zap.Strings("minions", overSSH))
+		minions, problems = append(minions, overSSH...), []model.RunProblem{}
+		slices.Sort(minions)
+		inventory = masterInventory(minions, sortedGroups(job.Groups), job.Inventory)
+		reachOverSSH(inventory, overSSH, job.Inventory, bundle.User)
 	}
 	if len(minions) == 0 {
 		return launch{problems: problems}, nil
 	}
 
-	input := programInput(playbook, job, masterInventory(minions, sortedGroups(job.Groups), job.Inventory))
+	input := programInput(playbook, job, inventory)
 	// The run takes the credentials from the database and deletes them, so no job holds them.
 	input["credentials"], input["user"] = nil, bundle.User
 	delivery := ""
@@ -181,8 +242,8 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 		}
 		input["credentials"] = delivery
 	}
-	started, err := s.startScript(ctx, salt, playbook, input)
-	if err != nil && delivery != "" {
+	started, err := s.startScript(ctx, salt, playbook, input, launch{problems: problems, recovered: recovered, onMaster: true, reached: minions})
+	if err != nil && delivery != "" && !unanswered(err) {
 		s.report("withdraw credentials", credentials.Withdraw(context.WithoutCancel(ctx), s.database, delivery))
 	}
 	if err != nil {
@@ -191,13 +252,13 @@ func (s *Service) startOnMaster(ctx context.Context, salt *saltapi.Session, play
 	return launch{jid: started, problems: problems, onMaster: true, reached: minions}, nil
 }
 
-func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any) (string, error) {
+func (s *Service) startScript(ctx context.Context, salt *saltapi.Session, playbook playbooks.Detail, input map[string]any, known launch) (string, error) {
 	input["galaxy_server"] = s.galaxyServer()
 	stdin, err := json.Marshal(input)
 	if err != nil {
 		return "", fmt.Errorf("encode the playbook: %w", err)
 	}
-	started, err := salt.Start(ctx, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster), stdin))
+	started, err := s.handOver(ctx, salt, onMaster(programScript(playbookTitle(playbook), randomHex(16), model.OnMaster, ""), stdin), known)
 	if errors.Is(err, saltapi.ErrDenied) {
 		return "", ErrMasterDenied
 	}

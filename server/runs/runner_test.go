@@ -2,6 +2,7 @@ package runs
 
 import (
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -75,4 +76,28 @@ func TestStopOnRunner(t *testing.T) {
 			require.ErrorContains(t, err, "no valid ID")
 		}
 	})
+}
+
+func TestEnvironment(t *testing.T) {
+	for _, name := range []string{"", "2.16", "network_old-1"} {
+		require.True(t, environmentName.MatchString(name), name)
+	}
+	for _, name := range []string{".", "..", "../x", "a/b", "a b", "a'b", "$x", "-x", "a\n", strings.Repeat("a", 65)} {
+		require.False(t, environmentName.MatchString(name), name)
+	}
+	require.NotContains(t, programScript("title", "ab12", model.OnRunner, ""), environmentsFolder)
+
+	synctest.Test(t, func(t *testing.T) {
+		service, session, salt := newTestService(t, map[string]string{"runner1": `true`}, map[string]string{"runner1": `{}`})
+		job := lobby()
+		job.Environment = "2.16"
+		_, err := service.startOnRunner(t.Context(), session, single, job, credentials.Bundle{}, false)
+		require.NoError(t, err)
+		require.Contains(t, salt.sent[1]["arg"].([]any)[0], "\nPATH='/opt/agartha/ansible/2.16/bin':\"$PATH\"\n")
+	})
+
+	// The shell says which ones there are instead of using another version.
+	output, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", programScript("title", "ab12", model.OnRunner, "no-such-one")).CombinedOutput()
+	require.Error(t, err)
+	require.Contains(t, string(output), "The runner has no Ansible environment no-such-one. It has: ")
 }

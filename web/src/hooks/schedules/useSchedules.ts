@@ -17,6 +17,22 @@ export interface Webhook extends WebhookInput {
   secret?: string;
 }
 
+/** Forgejo has the API of Gitea. */
+export type GitServer = 'github' | 'gitlab' | 'gitea';
+
+/** Where to mark the commits of a webhook with the results. */
+export interface GitReport {
+  server: GitServer;
+  url: string;
+  credential_id: number;
+  /** Empty means agartha/ and the name of the job. */
+  label: string;
+}
+
+/** Whether a report can be saved. */
+export const reportValid = (report: GitReport | null) =>
+  report === null || (report.url.trim().startsWith('https://') && report.credential_id > 0);
+
 /** When to tell which channels about runs. */
 export interface Notifications {
   notify: 'never' | 'failure' | 'always';
@@ -34,6 +50,7 @@ export interface ScheduleInput extends Notifications {
   run_at: string | null;
   /** Starts the job instead of a time. */
   webhook?: WebhookInput | null;
+  report?: GitReport | null;
   /** Gives an existing webhook another address and secret. */
   new_secret?: boolean;
   time_zone: string;
@@ -103,6 +120,12 @@ export const useChannels = () =>
     queryKey: queryKeys.schedules.channels(),
     queryFn: async ({ signal }) =>
       (await apiClient.get<Channel[]>('/api/v1/notifications/channels', { signal })).data,
+  });
+
+/** Finds out whether the token can read the repository. */
+export const useCheckReport = () =>
+  useMutation({
+    mutationFn: (report: GitReport) => apiClient.post(`${URL}/report/check`, report),
   });
 
 export const useTestChannel = () =>

@@ -4,65 +4,21 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import DialogTitle from '@mui/material/DialogTitle';
 import Autocomplete from '@mui/material/Autocomplete';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
 
+import AddFileDialog from './AddFileDialog.tsx';
 import {
   readText,
   fromBase64,
-  pathProblem,
   changedFiles,
   withoutChange,
   type FileChanges,
 } from './projectFiles.ts';
 
 const PillarEditor = lazy(() => import('../run/PillarEditor.tsx'));
-
-const AddFileDialog: React.FC<{
-  files: string[];
-  onAdd: (path: string) => void;
-  onClose: () => void;
-}> = ({ files, onAdd, onClose }) => {
-  const [path, setPath] = useState('');
-  const problem = pathProblem(path.trim(), files);
-  return (
-    <Dialog open fullWidth maxWidth="sm" onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!problem) onAdd(path.trim());
-        }}
-      >
-        <DialogTitle>Add a file</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            fullWidth
-            label="Path"
-            placeholder="roles/web/tasks/main.yml"
-            value={path}
-            error={path.trim() !== '' && problem !== ''}
-            helperText={(path.trim() && problem) || 'New folders are created as needed.'}
-            onChange={(event) => setPath(event.target.value)}
-            sx={{ my: 1 }}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={problem !== ''}>
-            Add
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
-  );
-};
 
 interface ProjectFilesProps {
   archive: string;
@@ -195,6 +151,7 @@ const ProjectFiles: React.FC<ProjectFilesProps> = ({
       {adding && (
         <AddFileDialog
           files={files}
+          example="roles/web/tasks/main.yml"
           onClose={() => setAdding(false)}
           onAdd={(path) => {
             // Adding back a deleted file restores it.

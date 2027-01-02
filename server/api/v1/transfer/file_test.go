@@ -135,12 +135,12 @@ func TestJobOfKeepsEverything(t *testing.T) {
 
 	shown, err = jobOf(model.JobTemplate{Playbook: &model.PlaybookJob{
 		PlaybookID: 1, Version: 4, Place: "master", Tgt: "*", TgtType: "glob", Groups: []string{"g"}, Variables: map[string]any{"v": 1.0},
-		Tags: "t", SkipTags: "s", Check: true, Diff: true, Forks: 3, Verbosity: 2, Credentials: []uint{9},
+		Tags: "t", SkipTags: "s", Check: true, Diff: true, Forks: 3, Verbosity: 2, Environment: "2.16", Credentials: []uint{9},
 	}}, fakeNames{})
 	require.NoError(t, err)
 	require.Equal(t, &Run{
 		Playbook: "playbook", Version: 4, Place: "master", Tgt: "*", TgtType: "glob", Groups: []string{"g"}, Variables: map[string]any{"v": 1.0},
-		Tags: "t", SkipTags: "s", Check: true, Diff: true, Forks: 3, Verbosity: 2, Credentials: []string{"credential"},
+		Tags: "t", SkipTags: "s", Check: true, Diff: true, Forks: 3, Verbosity: 2, Environment: "2.16", Credentials: []string{"credential"},
 	}, shown.Playbook)
 }
 

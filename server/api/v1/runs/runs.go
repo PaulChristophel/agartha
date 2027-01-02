@@ -57,10 +57,14 @@ type Run struct {
 	AdHoc    *model.AdHocCommand `json:"ad_hoc"`
 	Minions  []string            `json:"minions"`
 	Problems []model.RunProblem  `json:"problems"`
+	// Recovered are the minions that didn't answer before a playbook, but that were restarted or are reached over SSH.
+	Recovered []model.RecoveredMinion `json:"recovered"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.
 	Hosts             []model.HostRecap `json:"hosts"`
 	Message           string            `json:"message"`
 	NotificationError string            `json:"notification_error"`
+	// ReportError tells why the commit of the webhook doesn't show the result on the Git server.
+	ReportError string `json:"report_error"`
 	// Steps are set for a rollout. They have a run once they started.
 	Steps []Step `json:"steps"`
 	// WaitingSince is set while a rollout needs an approval to go on.
@@ -318,6 +322,7 @@ func (r *Run) manage(run model.JobRun, user model.AuthUser) {
 func (r *Run) hideMinions(scope saltaccess.Scope) {
 	r.Minions = slices.DeleteFunc(slices.Clone(r.Minions), func(id string) bool { return !scope.SeesJobsOf(id) })
 	r.Problems = slices.DeleteFunc(slices.Clone(r.Problems), func(problem model.RunProblem) bool { return !scope.SeesJobsOf(problem.Minion) })
+	r.Recovered = slices.DeleteFunc(slices.Clone(r.Recovered), func(recovered model.RecoveredMinion) bool { return !scope.SeesJobsOf(recovered.Minion) })
 	// Devices count as the runner that reached them; on the master, the hosts are minions.
 	r.Hosts = slices.DeleteFunc(slices.Clone(r.Hosts), func(recap model.HostRecap) bool {
 		where := recap.Minion
@@ -958,7 +963,7 @@ func saltToken(c *gin.Context) (string, bool) {
 func ToRun(run model.JobRun) Run {
 	shown := Run{
 		ID: run.ID, Name: run.Name, ScheduleID: run.ScheduleID, State: run.State, JID: run.JID, OnMaster: run.OnMaster, Playbook: run.Playbook.Short(),
-		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError,
+		Minions: run.Minions, Problems: run.Problems, Message: run.Message, NotificationError: run.NotificationError, ReportError: run.ReportError,
 		CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt, StartedBy: run.User.Username,
 	}
 	if shown.Minions == nil {
@@ -966,6 +971,9 @@ func ToRun(run model.JobRun) Run {
 	}
 	if shown.Problems == nil {
 		shown.Problems = []model.RunProblem{}
+	}
+	if shown.Recovered = run.Recovered; shown.Recovered == nil {
+		shown.Recovered = []model.RecoveredMinion{}
 	}
 	if shown.Hosts = run.Hosts; shown.Hosts == nil {
 		shown.Hosts = []model.HostRecap{}

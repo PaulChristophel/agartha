@@ -33,6 +33,8 @@ type fakeSalt struct {
 	answers []map[string]string
 	sent    []map[string]any
 	denied  bool
+	// broken makes salt-ssh fail as a whole.
+	broken bool
 }
 
 func (f *fakeSalt) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -46,6 +48,19 @@ func (f *fakeSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 	require.Equal(f.t, testToken, request.Header.Get("X-Auth-Token"))
 	f.sent = append(f.sent, commands...)
 	require.LessOrEqual(f.t, len(f.sent), len(f.answers), "unexpected command %v", commands)
+	if commands[0]["client"] == "ssh" && f.broken {
+		response.WriteHeader(http.StatusInternalServerError)
+		return response.Result(), nil
+	}
+	if commands[0]["client"] == "ssh" {
+		// salt-ssh answers with the results themselves.
+		returned := map[string]any{}
+		for id, answer := range f.answers[len(f.sent)-1] {
+			returned[id] = json.RawMessage(answer)
+		}
+		require.NoError(f.t, json.NewEncoder(response).Encode(map[string]any{"return": []any{returned}}))
+		return response.Result(), nil
+	}
 	started := map[string]any{}
 	if minions := f.answers[len(f.sent)-1]; len(minions) > 0 {
 		started = map[string]any{"jid": strconv.Itoa(len(f.sent)), "minions": sortedKeys(minions)}
@@ -70,6 +85,8 @@ func (f *fakeSalt) results(_ context.Context, jid string) ([]result, error) {
 func (f *fakeSalt) outcomes(ctx context.Context, jid string) ([]result, error) {
 	return f.results(ctx, jid)
 }
+
+func (f *fakeSalt) job(context.Context, string) (bool, []string, error) { return false, nil, nil }
 
 func (f *fakeSalt) count(ctx context.Context, jid string) (int64, error) {
 	found, err := f.results(ctx, jid)

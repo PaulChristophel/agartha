@@ -33,13 +33,16 @@ async function startRetry(
   const tgt = targets.join(',');
   const submittedAt = Date.now();
   if (run?.playbook) {
-    const started = await startRun({
-      name: run.name,
-      playbook:
-        run.playbook.place === 'runner'
-          ? { ...run.playbook, limit: tgt }
-          : { ...run.playbook, tgt, tgtType: 'list' },
-    });
+    const started = await startRun(
+      {
+        name: run.name,
+        playbook:
+          run.playbook.place === 'runner'
+            ? { ...run.playbook, limit: tgt }
+            : { ...run.playbook, tgt, tgtType: 'list' },
+      },
+      true
+    );
     // The runner is busy. The Saved jobs page lists what is queued.
     if (started.state === 'queued') return null;
     if (!started.jid) throw new Error(started.message || 'The playbook did not start.');
@@ -60,7 +63,7 @@ export default function JobActions({ job }: { job: JobDetails }) {
   const [stopping, setStopping] = useState<string[]>();
   // Only Agartha can run a playbook on devices again, because Salt doesn’t keep its credentials.
   const runnerRun = runnerRunOf(job.load);
-  const command = runnerRun ? null : commandFromLoad(job.load);
+  const command = runnerRun ? null : commandFromLoad(job.load, job.salt_ssh);
   const masterRun = masterRunOf(job.returns[0]?.return);
   const playbook =
     command?.fun === 'ansible.playbooks'
@@ -98,7 +101,19 @@ export default function JobActions({ job }: { job: JobDetails }) {
   return (
     <Stack spacing={1}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-        {canRetry && (
+        {canRetry && job.salt_ssh && command && (
+          // Nobody waits for the answer of salt-ssh here, so the Run page does.
+          <Button
+            size="small"
+            variant="contained"
+            color="warning"
+            component={Link}
+            to={runPath({ ...command, tgt: failed.join(','), tgtType: 'list' })}
+          >
+            Retry on {describe(failed.length, 0)}…
+          </Button>
+        )}
+        {canRetry && !job.salt_ssh && (
           <Button
             size="small"
             variant="contained"

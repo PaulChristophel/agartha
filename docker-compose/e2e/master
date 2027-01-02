@@ -22,7 +22,20 @@ returner.pgupsert.host: db
 returner.pgupsert.db: agartha
 returner.pgupsert.user: agartha
 ext_pillar:
-  - agartha: {}
+  - agartha:
+      written_pillar: true
+file_roots:
+  base: [/srv/roots/states]
+pillar_roots:
+  base: [/srv/roots/pillar]
+fileserver_backend: [roots, agartha]
+nodegroups:
+  e2e-group: G@id:e2e-minion
+master_tops:
+  agartha: true
+# Otherwise Salt stores the files that the States and Pillar pages show.
+event_return_blacklist: ['salt/wheel/*/ret']
+wheelclient_returns: false
 
 external_auth:
   agartha:
@@ -31,6 +44,7 @@ external_auth:
       - '@runner'
       - '@wheel'
       - '@jobs'
+# Without runner_async, which web/e2e/run.e2e.ts expects to be refused.
 netapi_enable_clients:
   - local
   - local_async

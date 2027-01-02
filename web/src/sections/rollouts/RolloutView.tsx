@@ -25,6 +25,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 
 import HostRecaps from 'src/components/HostRecaps.tsx';
 import ConfirmDialog from 'src/components/ConfirmDialog.tsx';
+import RecoveredMinions from 'src/components/RecoveredMinions.tsx';
 
 import { formatMinutes } from './steps.ts';
 import RolloutGraph from './RolloutGraph.tsx';
@@ -154,7 +155,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
       )}
       {run && (run.message || run.problems.length > 0) && (
         <Alert
-          severity={run.state === 'queued' ? 'info' : 'error'}
+          severity={['queued', 'starting'].includes(run.state) ? 'info' : 'error'}
           sx={{ mt: 1, overflowWrap: 'anywhere' }}
         >
           {run.message}
@@ -165,6 +166,7 @@ const Step: React.FC<{ step: RunStep; index: number; rollout: Run }> = ({
           ))}
         </Alert>
       )}
+      <RecoveredMinions minions={run?.recovered} />
       {run?.hosts && run.hosts.length > 0 && (
         <details>
           <summary>

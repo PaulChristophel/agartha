@@ -14,6 +14,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -53,7 +54,8 @@ type handler struct {
 	notifier *notify.Notifier
 }
 
-// AddRoutes registers export and import with the caller's Salt authorization middleware.
+// AddRoutes registers export and import with the caller's Salt authorization middleware, including
+// SaltMasterCommands.
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, notifier *notify.Notifier) {
 	h := handler{database: database, notifier: notifier}
 	rg.GET("/export", h.export)
@@ -192,7 +194,7 @@ func (h handler) load(c *gin.Context) {
 	}
 	result := Result{Tower: fromTower, Left: []Note{}, Notes: []Note{}}
 	err = h.database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		importer := newImporter(c.Request.Context(), tx, user, h.notifier, input.Update)
+		importer := newImporter(c.Request.Context(), tx, user, h.notifier, saltaccess.From(c), input.Update)
 		if fromTower {
 			followed, err := followedPlaybooks(importer.tx, user.ID)
 			if err != nil {

@@ -29,6 +29,7 @@ describe('AdHocCommand', () => {
     );
     await user.type(screen.getByLabelText('Arguments'), 'uptime');
     await user.type(screen.getByLabelText('Limit'), 'displays');
+    await user.type(screen.getByLabelText('Ansible environment'), '2.16');
     await user.click(screen.getByLabelText('As root (become)'));
     await user.click(screen.getByRole('button', { name: 'Run' }));
     expect(mocks.startAdHoc).toHaveBeenCalledWith({
@@ -36,6 +37,7 @@ describe('AdHocCommand', () => {
       module: 'ansible.builtin.shell',
       args: 'uptime',
       limit: 'displays',
+      environment: '2.16',
       become: true,
       check: false,
       credentials: [],

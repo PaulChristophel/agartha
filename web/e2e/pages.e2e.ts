@@ -22,7 +22,13 @@ test('every page of the menu opens without an error', async ({ page }) => {
   await expect(links.filter({ hasText: 'audit log' })).toBeVisible();
   const paths = await links.evaluateAll((found) => found.map((link) => link.getAttribute('href')!));
   expect(paths.length).toBeGreaterThan(15);
-  for (const path of new Set([...paths, '/preferences', '/events/live', '/compare-minions'])) {
+  for (const path of new Set([
+    ...paths,
+    '/preferences',
+    '/events/live',
+    '/compare-minions',
+    '/changelog',
+  ])) {
     await visit(page, path);
   }
 });
@@ -36,9 +42,12 @@ test('pages about a single item open without an error', async ({ page }) => {
     ['/returns', '/return/'],
     ['/events', '/event/'],
     ['/playbooks', '/playbook/'],
+    ['/states', '/states?saltenv=base&file='],
+    ['/states?tab=agartha', '/states/'],
+    ['/pillar?tab=agartha', '/pillar/'],
   ]) {
     await visit(page, list);
-    const link = page.getByRole('main').locator(`a[href^="${item}"]`).first();
+    const link = page.getByRole('main').locator(`a[href^="${item}"]:not([href$="/new"])`).first();
     await visit(page, (await link.getAttribute('href'))!);
   }
 });

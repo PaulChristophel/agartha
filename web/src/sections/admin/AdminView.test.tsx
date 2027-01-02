@@ -218,6 +218,27 @@ describe('AdminView', () => {
     );
   });
 
+  it.each([true, false])(
+    'tells on every tab whether the database is too old: %s',
+    async (outdated) => {
+      mocks.get.mockImplementation(async (url: string) => ({
+        data: url.endsWith('/status') ? { outdated, missing: ['change_freezes'] } : [],
+      }));
+      show();
+      await waitFor(() =>
+        expect(mocks.get).toHaveBeenCalledWith(expect.stringMatching(/status$/), expect.anything())
+      );
+      if (outdated) {
+        const warning = await screen.findByText(/too old for this version/);
+        expect(warning).toHaveTextContent('Run “agartha migrate”');
+        expect(warning).toHaveTextContent('Missing: change_freezes.');
+      } else {
+        expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument();
+        expect(screen.queryByText(/too old for this version/)).not.toBeInTheDocument();
+      }
+    }
+  );
+
   it('doesn’t offer to change what the configuration fixes', async () => {
     const actor = userEvent.setup();
     show();

@@ -14,16 +14,17 @@ func TestValidateAdHoc(t *testing.T) {
 	require.Empty(t, ValidateAdHoc(good))
 	require.Empty(t, ValidateAdHoc(model.AdHocCommand{InventoryID: 3, Module: "ping"}))
 	for name, change := range map[string]func(*model.AdHocCommand){
-		"no inventory":  func(c *model.AdHocCommand) { c.InventoryID = 0 },
-		"no module":     func(c *model.AdHocCommand) { c.Module = "" },
-		"bad module":    func(c *model.AdHocCommand) { c.Module = "shell; rm" },
-		"deep module":   func(c *model.AdHocCommand) { c.Module = "a.b.c.d" },
-		"long args":     func(c *model.AdHocCommand) { c.Args = strings.Repeat("x", maxArgs+1) },
-		"null in args":  func(c *model.AdHocCommand) { c.Args = "a\x00b" },
-		"bad limit":     func(c *model.AdHocCommand) { c.Limit = "a b" },
-		"many forks":    func(c *model.AdHocCommand) { c.Forks = maxForks + 1 },
-		"too verbose":   func(c *model.AdHocCommand) { c.Verbosity = maxVerbosity + 1 },
-		"negative fork": func(c *model.AdHocCommand) { c.Forks = -1 },
+		"no inventory":    func(c *model.AdHocCommand) { c.InventoryID = 0 },
+		"no module":       func(c *model.AdHocCommand) { c.Module = "" },
+		"bad module":      func(c *model.AdHocCommand) { c.Module = "shell; rm" },
+		"deep module":     func(c *model.AdHocCommand) { c.Module = "a.b.c.d" },
+		"long args":       func(c *model.AdHocCommand) { c.Args = strings.Repeat("x", maxArgs+1) },
+		"null in args":    func(c *model.AdHocCommand) { c.Args = "a\x00b" },
+		"bad limit":       func(c *model.AdHocCommand) { c.Limit = "a b" },
+		"bad environment": func(c *model.AdHocCommand) { c.Environment = "../2.16" },
+		"many forks":      func(c *model.AdHocCommand) { c.Forks = maxForks + 1 },
+		"too verbose":     func(c *model.AdHocCommand) { c.Verbosity = maxVerbosity + 1 },
+		"negative fork":   func(c *model.AdHocCommand) { c.Forks = -1 },
 	} {
 		command := good
 		change(&command)

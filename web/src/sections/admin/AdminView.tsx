@@ -388,12 +388,26 @@ const Status: React.FC = () => {
   );
 };
 
+/** On every tab, because parts of Agartha fail until someone does this. */
+const Outdated: React.FC = () => {
+  const { data: status } = useAdminStatus();
+  if (!status?.outdated) return null;
+  return (
+    <Alert severity="error">
+      The database is too old for this version of Agartha, so parts of it fail. Run “agartha
+      migrate” with this version.
+      {status.missing.length > 0 && ` Missing: ${status.missing.join(', ')}.`}
+    </Alert>
+  );
+};
+
 /** Lets superusers manage users, see and change the settings, and see the state of Agartha. */
 const AdminView: React.FC = () => {
   const [tab, setTab] = useState(0);
   return (
     <Stack spacing={3}>
       <Typography variant="h4">Administration</Typography>
+      <Outdated />
       <Tabs value={tab} onChange={(_, value: number) => setTab(value)}>
         <Tab label="Users" />
         <Tab label="Settings" />

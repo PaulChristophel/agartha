@@ -1,12 +1,14 @@
 package transfer
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/notify"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -164,7 +166,7 @@ func TestImportFromTowerLeavesOutWhatHasProblems(t *testing.T) {
 	}
 
 	converted := convertTower(readExport(t, export), "runner1", here)
-	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, false)
+	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, saltaccess.Scope{}, false)
 	importer.tower, importer.playbooks = converted, converted.playbooks
 	require.NoError(t, importer.run(converted.file))
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -186,7 +188,7 @@ func TestImportFromTowerKeepsTheRunnerAndTheKeys(t *testing.T) {
 		AddRow(5, "Lobby", "own-runner", "devices", 2, `{"devices":[{"name":"pi1","address":"192.0.2.1","host_keys":["`+key+`"]}]}`))
 
 	converted := convertTower(readExport(t, `{"inventory": [{"name": "Lobby", "related": {"hosts": [{"name": "pi1", "variables": "ansible_host: 192.0.2.1"}]}}]}`), "runner1", nil)
-	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, true)
+	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, saltaccess.Scope{}, true)
 	importer.tower = converted
 	require.NoError(t, importer.run(converted.file))
 	require.Equal(t, []Item{{Kind: "inventory", Name: "Lobby", Action: unchanged}}, importer.items)
@@ -209,11 +211,33 @@ func TestImportFromTowerKeepsNotificationsAndOverlap(t *testing.T) {
 				WillReturnResult(sqlmock.NewResult(0, 1))
 		}
 
-		importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, true)
+		importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, saltaccess.Scope{}, true)
 		importer.tower = &tower{}
 		_, done, err := importer.storeJob(Job{Name: "Ping", Description: description, Command: &Command{Fun: "test.ping", Tgt: "*"}})
 		require.NoError(t, err)
 		require.Equal(t, action, done)
 		require.NoError(t, mock.ExpectationsWereMet())
 	}
+}
+
+func TestImportFromTowerKeepsTheAnsibleEnvironment(t *testing.T) {
+	connection, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = connection.Close() }()
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{SkipDefaultTransaction: true})
+	require.NoError(t, err)
+	stored, err := json.Marshal(model.PlaybookJob{PlaybookID: 4, Place: model.OnRunner, Tgt: "5", TgtType: model.TargetInventory, Environment: "2.16"})
+	require.NoError(t, err)
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectQuery(`SELECT \* FROM "job_templates" WHERE user_id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "playbook"}).AddRow(6, "Deploy", string(stored)))
+	mock.ExpectQuery(`SELECT "name" FROM "playbooks"`).WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Site"))
+	mock.ExpectQuery(`SELECT "name" FROM "inventories"`).WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Lobby"))
+
+	importer := newImporter(t.Context(), database, model.AuthUser{ID: 3}, &notify.Notifier{}, saltaccess.Scope{}, true)
+	importer.tower = &tower{}
+	importer.playbooks["Site"], importer.inventories["Lobby"] = 4, 5
+	_, action, err := importer.storeJob(Job{Name: "Deploy", Playbook: &Run{Playbook: "Site", Place: model.OnRunner, Tgt: "Lobby", TgtType: model.TargetInventory}})
+	require.NoError(t, err)
+	require.Equal(t, unchanged, action)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

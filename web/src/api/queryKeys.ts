@@ -10,6 +10,7 @@ export const queryKeys = {
   versions: {
     all: () => ['versions'] as const,
     status: () => ['versions', 'status'] as const,
+    changelog: () => ['versions', 'changelog'] as const,
   },
   saltKeys: {
     all: () => ['salt-keys'] as const,
@@ -116,6 +117,17 @@ export const queryKeys = {
     list: () => ['playbooks', 'list'] as const,
     detail: (id: string, version: string | null) => ['playbooks', 'detail', id, version] as const,
     versions: (id: number) => ['playbooks', 'versions', id] as const,
+  },
+  saltTrees: {
+    all: () => ['salt-trees'] as const,
+    list: (kind: string) => ['salt-trees', 'list', kind] as const,
+    detail: (id: string, version: string | null) => ['salt-trees', 'detail', id, version] as const,
+    versions: (id: number) => ['salt-trees', 'versions', id] as const,
+  },
+  masterFiles: {
+    list: (kind: string) => ['master-files', kind] as const,
+    file: (kind: string, saltenv: string, path: string) =>
+      ['master-files', kind, saltenv, path] as const,
   },
   saltEvents: {
     all: () => ['salt-events'] as const,

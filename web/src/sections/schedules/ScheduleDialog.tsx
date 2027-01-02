@@ -18,7 +18,9 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { useSavedJobs } from 'src/hooks/savedJobs/useSavedJobs.ts';
 import {
   notifyValid,
+  reportValid,
   type Schedule,
+  type GitReport,
   useSaveSchedule,
   type WebhookInput,
   type Notifications,
@@ -29,6 +31,7 @@ import { errorMessage } from 'src/utils/errorMessage.ts';
 import { useSession } from 'src/api/session.ts';
 
 import NotifyFields from './NotifyFields.tsx';
+import ReportFields from './ReportFields.tsx';
 import { totalMinutes } from '../rollouts/steps.ts';
 import SurveyFields from '../survey/SurveyFields.tsx';
 import WebhookDetails, { CopyField } from './WebhookDetails.tsx';
@@ -74,6 +77,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
   const [webhook, setWebhook] = useState<WebhookInput | null>(
     schedule?.webhook ? { event: schedule.webhook.event, pattern: schedule.webhook.pattern } : null
   );
+  const [report, setReport] = useState<GitReport | null>(schedule?.report ?? null);
   const [newSecret, setNewSecret] = useState(false);
   const [chosenLimit, setTimeLimit] = useState(schedule ? String(schedule.time_limit) : null);
   const [notifications, setNotifications] = useState<Notifications>({
@@ -102,6 +106,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
     !error &&
     limitValid &&
     notifyValid(notifications) &&
+    (!webhook || reportValid(report)) &&
     missing === null;
 
   const submit = (event: React.SyntheticEvent) => {
@@ -118,6 +123,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
             (webhook ? !schedule?.webhook : timing.repeat === 'once') ||
             (schedule?.enabled ?? true),
           webhook,
+          report: webhook ? report : null,
           new_secret: newSecret,
           time_limit: minutes,
           ...notifications,
@@ -223,6 +229,7 @@ const ScheduleDialog: React.FC<ScheduleDialogProps> = ({ schedule, jobId, onClos
                     ? 'The answers above can use {{ commit }}, {{ branch }}, {{ tag }} and {{ repository }} of the webhook.'
                     : 'To use the commit or branch, let the saved job ask for a value, and answer it here with {{ commit }} or {{ branch }}.'}
                 </Typography>
+                <ReportFields value={report} onChange={setReport} jobName={selected?.name} />
                 {schedule?.webhook ? (
                   <>
                     <CopyField label="Address" value={webhookAddress(schedule.webhook.path)} />

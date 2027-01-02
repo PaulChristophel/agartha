@@ -29,6 +29,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/admin"
 	"github.com/PaulChristophel/agartha/server/api/v1/alerts"
 	"github.com/PaulChristophel/agartha/server/api/v1/auditLog"
+	changelogAPI "github.com/PaulChristophel/agartha/server/api/v1/changelog"
 	"github.com/PaulChristophel/agartha/server/api/v1/conformity"
 	"github.com/PaulChristophel/agartha/server/api/v1/credentials"
 	"github.com/PaulChristophel/agartha/server/api/v1/dashboard"
@@ -47,6 +48,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/api/v1/saltKeys"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltMinion"
 	"github.com/PaulChristophel/agartha/server/api/v1/saltReturn"
+	"github.com/PaulChristophel/agartha/server/api/v1/saltTrees"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedFilters"
 	"github.com/PaulChristophel/agartha/server/api/v1/savedJobs"
 	"github.com/PaulChristophel/agartha/server/api/v1/schedules"
@@ -62,11 +64,13 @@ import (
 	// saltCachev2 "github.com/PaulChristophel/agartha/server/api/v2/saltCache"
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/auth"
+	"github.com/PaulChristophel/agartha/server/changelog"
 	"github.com/PaulChristophel/agartha/server/config"
 	storedcredentials "github.com/PaulChristophel/agartha/server/credentials"
 	"github.com/PaulChristophel/agartha/server/db"
 	docsV1 "github.com/PaulChristophel/agartha/server/docs/v1"
 	"github.com/PaulChristophel/agartha/server/forward"
+	"github.com/PaulChristophel/agartha/server/gitreport"
 	"github.com/PaulChristophel/agartha/server/gitsource"
 	"github.com/PaulChristophel/agartha/server/logger"
 	"github.com/PaulChristophel/agartha/server/metrics"
@@ -99,6 +103,8 @@ var (
 	playbookSyncer  *playbooks.Syncer
 	inventorySyncer *inventories.Syncer
 	upkeepService   *upkeep.Service
+	updateChecker   *changelog.Checker
+	changelogMD     []byte
 	log             *zap.Logger
 )
 
@@ -110,7 +116,9 @@ const settingsInterval = 30 * time.Second
 // chosen actions.
 const permissionsAge = 15 * time.Minute
 
-func Router(frontend embed.FS, agarthaOptions config.Config) error {
+// Router serves Agartha. changes is the CHANGELOG.md that was built in.
+func Router(frontend embed.FS, changes []byte, agarthaOptions config.Config) error {
+	changelogMD = changes
 	options = agarthaOptions.HTTP
 	ldapOptions = agarthaOptions.LDAP
 	casOptions = agarthaOptions.CAS
@@ -187,6 +195,8 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	router.Use(sessions.Sessions("agarthaAuthSession", store))
 	// Stops after the server, so that the last requests are forwarded too.
 	defer forward.Start(forwardOptions, logger.GetLogger()).Stop()
+	// First, because what comes next may fail without the tables that it needs.
+	checkSchema(context.Background(), db.DB, logger.GetLogger())
 	// Superusers can change some settings on the administration page. They take effect before the
 	// routes start, and later while Agartha runs.
 	settingsContext, stopSettings := context.WithCancel(context.Background())
@@ -235,6 +245,7 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 		services.Go(func() { inventorySyncer.Run(background) })
 		services.Go(func() { upkeepService.Run(background) })
 		services.Go(func() { checkCredentials(background, db.DB, credentialBox, logger.GetLogger()) })
+		services.Go(func() { updateChecker.Run(background) })
 		runService.Run(background)
 		services.Wait()
 	}()
@@ -242,6 +253,24 @@ func Router(frontend embed.FS, agarthaOptions config.Config) error {
 	stopBackground()
 	<-done
 	return err
+}
+
+// checkSchema logs if the database has to be updated. Agartha starts anyway, because most of it may work.
+func checkSchema(ctx context.Context, database *gorm.DB, log *zap.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	state, err := db.CheckSchema(ctx, database)
+	if err != nil {
+		log.Error("Failed to check whether the database fits this version of Agartha", zap.Error(err))
+		return
+	}
+	if state.Dirty {
+		log.Error(`A database migration stopped halfway. Fix the database, then run "agartha migrate" again`, zap.Int("migration", state.Migration))
+	}
+	if state.Outdated() {
+		log.Error(`The database is too old for this version of Agartha, so parts of it will fail. Run "agartha migrate" with this version`,
+			zap.Int("migration", state.Migration), zap.Int("needed", state.Needed), zap.Strings("missing", state.Missing))
+	}
 }
 
 // checkCredentials logs once whether the keys fit the stored credentials and second factors: after a restore, or while
@@ -383,21 +412,30 @@ func addServerRoutes(router *gin.Engine) {
 		Database: db.DB, Client: gitsource.NewClient(gitsource.NewHosts(playbookOptions.ImportHosts)), Box: credentialBox,
 		Every: playbookOptions.SyncInterval, Log: logger.GetLogger(),
 	}
-	transfer.AddRoutes(saltOperational, db.DB, notifier)
+	transfer.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, notifier)
 	runService = jobruns.New(db.DB, saltDBTables, saltOptions, notifier, logger.GetLogger(), credentialBox)
 	upkeepService = &upkeep.Service{Database: db.DB, Tables: saltDBTables, Notifier: notifier, Options: config.Current, Log: logger.GetLogger()}
 	metrics.AddRoute(rootRoute, db.DB, upkeepService, config.Current().Metrics.Token, logger.GetLogger())
 	live.AddRoutes(saltOperational.Group("", saltaccess.RequireFull, saltaccess.RequireAllPillar), db.DB, saltDBTables.SaltEvents, runService.Stopping(), logger.GetLogger())
 	alerts.AddRoutes(saltOperational, db.DB, upkeepService)
+	runService.Reporter = gitreport.New(db.DB, credentialBox, gitsource.NewHosts(playbookOptions.ImportHosts))
 	runService.GalaxyServer = func() string { return config.Current().Playbooks.GalaxyServer }
 	inventorySyncer = &inventories.Syncer{Follower: follower, Runs: runService}
-	inventories.AddRoutes(saltOperational, db.DB, inventorySyncer)
+	inventories.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, inventorySyncer)
 	runs.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, runService)
 	schedules.AddRoutes(saltOperational, db.DB, runService, notifier, []byte(options.Secret))
 	schedules.AddWebhookRoute(rootRoute, db.DB, runService, []byte(options.Secret))
 	playbookSyncer = playbooks.NewSyncer(follower)
 	playbooks.AddRoutes(saltOperational, db.DB, playbookSyncer, func() string { return config.Current().Playbooks.PipIndex })
+	saltTrees.AddRoutes(saltOperational.Group("", middleware.SaltMasterCommands(db.DB)), db.DB, saltClient,
+		func() []string { return config.Current().Salt.StateEnvironments })
 	validate.AddRoutes(grpV1)
+	updateChecks := func() bool { return config.Current().Updates.Check }
+	updateChecker = &changelog.Checker{
+		Running: Version, Enabled: updateChecks, Log: logger.GetLogger(),
+		Client: &http.Client{Transport: http.DefaultTransport},
+	}
+	changelogAPI.AddRoutes(grpV1, changelogMD, Version, updateChecker, updateChecks)
 
 	grpV1secure := grpV1.Group("/secure", middleware.UniqueAuthRequired())
 	authUser.AddRoutes(grpV1secure)

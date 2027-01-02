@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PaulChristophel/agartha/server/api/v1/saltTrees"
 	"github.com/PaulChristophel/agartha/server/audit"
 	"github.com/PaulChristophel/agartha/server/devices"
 	"github.com/PaulChristophel/agartha/server/httputil"
@@ -18,6 +19,7 @@ import (
 	"github.com/PaulChristophel/agartha/server/middleware"
 	model "github.com/PaulChristophel/agartha/server/model/agartha"
 	"github.com/PaulChristophel/agartha/server/runs"
+	"github.com/PaulChristophel/agartha/server/saltaccess"
 	"github.com/PaulChristophel/agartha/server/smartlists"
 	"github.com/PaulChristophel/agartha/server/teams"
 	"github.com/gin-gonic/gin"
@@ -52,6 +54,8 @@ type Inventory struct {
 	DeviceCount int `json:"device_count"`
 	// UsedBy is how many saved jobs of all users run on it.
 	UsedBy int `json:"used_by"`
+	// UsedByTrees is how many states and pillar written in Agartha choose their minions with it.
+	UsedByTrees int `json:"used_by_trees"`
 	// Source is the Git repository that the devices come from, or null.
 	Source *Source `json:"source"`
 	// Warnings tell what a smart list left out.
@@ -92,7 +96,8 @@ type handler struct {
 	syncer   *Syncer
 }
 
-// AddRoutes registers the inventories with the caller's Salt authorization middleware.
+// AddRoutes registers the inventories with the caller's Salt authorization middleware, including
+// SaltMasterCommands.
 func AddRoutes(rg *gin.RouterGroup, database *gorm.DB, syncer *Syncer) {
 	h := handler{database: database, syncer: syncer}
 	rg.GET("/inventories", h.list)
@@ -151,12 +156,18 @@ func (h handler) list(c *gin.Context) {
 		fail(c, "list", err)
 		return
 	}
+	trees, err := saltTrees.CountByInventory(h.database.WithContext(c.Request.Context()))
+	if err != nil {
+		fail(c, "list", err)
+		return
+	}
 	used := uses(jobs)
 	shown := make([]Inventory, len(stored))
 	for i, inventory := range stored {
 		shown[i] = toInventory(inventory, access)
 		shown[i].Devices = nil
 		shown[i].UsedBy = used[strconv.FormatUint(uint64(inventory.ID), 10)]
+		shown[i].UsedByTrees = trees[inventory.ID]
 	}
 	c.JSON(http.StatusOK, shown)
 }
@@ -428,7 +439,7 @@ func (h handler) create(c *gin.Context) {
 // update replaces an inventory.
 //
 //	@Summary		Replace an inventory.
-//	@Description	The jobs that use it run on the new target from then on. The owner can change an inventory, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. If someone other than the owner changes the target, the variables or the groups, schedules, webhooks and API tokens can't use it until the owner saves it.
+//	@Description	The jobs that use it run on the new target from then on. States and pillar written in Agartha follow too if the Salt permissions of the caller cover the new target, and otherwise keep the old one. The owner can change an inventory, and so can teams with the edit role. Superusers can also change shared ones. Only the owner and superusers can change with whom it is shared. If someone other than the owner changes the target, the variables or the groups, schedules, webhooks and API tokens can't use it until the owner saves it.
 //	@Tags			Inventories
 //	@Accept			json
 //	@Produce		json
@@ -464,7 +475,10 @@ func (h handler) update(c *gin.Context) {
 		}
 		err := tx.Omit("User", "EditedBy", "Source").
 			Select("Name", "Description", "Tgt", "TgtType", "Devices", "Ansible", "Smart", "Shared", "SaltSSH", "MaxRuns", "EditedByID", "UpdatedAt").Updates(&inventory).Error
-		if err != nil || sharing.Note == "" {
+		if err != nil {
+			return err
+		}
+		if err := saltTrees.FollowInventory(tx, inventory, saltaccess.From(c)); err != nil || sharing.Note == "" {
 			return err
 		}
 		return teams.Save(tx, model.SharedInventory, inventory.ID, sharing.Teams)
@@ -498,7 +512,7 @@ func (h handler) answer(c *gin.Context, status int, user model.AuthUser, invento
 // remove deletes an inventory.
 //
 //	@Summary		Delete an inventory.
-//	@Description	Jobs that use it don't run until they get another target. Only the owner can delete an inventory, not teams with the edit role. Superusers can also delete shared ones.
+//	@Description	Jobs that use it don't run until they get another target. States and pillar written in Agartha keep its last target. Only the owner can delete an inventory, not teams with the edit role. Superusers can also delete shared ones.
 //	@Tags			Inventories
 //	@Param			id	path	int	true	"Inventory ID"
 //	@Success		204

@@ -16,7 +16,11 @@ var (
 	groupName = regexp.MustCompile(`^\w[\w.-]*$`)
 	// Host patterns of Ansible, without @, which would read a file, and without regular expressions.
 	limitPattern = regexp.MustCompile(`^[\w.,:*!&\[\]-]*$`)
+	// An environment is a folder on the runner, and a shell script names it.
+	environmentName = regexp.MustCompile(`^(?:[A-Za-z0-9][\w.-]{0,63})?$`)
 )
+
+const badEnvironment = "The Ansible environment must be a name such as 2.16, of letters, digits, dots, dashes and underscores."
 
 const maxGroupsLength = 200
 
@@ -52,6 +56,10 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 		return "Only runs from a runner can have a limit."
 	case !limitPattern.MatchString(job.Limit) || len(job.Limit) > maxLimit:
 		return "The limit is no valid host pattern."
+	case job.Place != model.OnRunner && job.Environment != "":
+		return "Only runs from a runner can choose an Ansible environment."
+	case !environmentName.MatchString(job.Environment):
+		return badEnvironment
 	case strings.TrimSpace(job.Tgt) == "":
 		return "A target is required."
 	case !slices.Contains(targetTypes, job.TgtType):
@@ -69,6 +77,10 @@ func ValidatePlaybook(job model.PlaybookJob) string {
 	case job.Place == model.OnMinions && (job.Forks > 0 || job.Verbosity > 0):
 		// Each minion runs the playbook on itself, and Salt can't read the output with details.
 		return "Forks and verbosity are only for runs from the Salt master or a runner."
+	case job.RestartSilent && job.Place == model.OnRunner:
+		return "Devices have no Salt minion that could be restarted."
+	case job.SSHFallback && job.Place != model.OnMaster:
+		return "Only runs from the Salt master can reach minions over SSH."
 	case len(job.Credentials) > maxCredentials:
 		return "A playbook can use at most 10 credentials."
 	}

@@ -36,6 +36,25 @@ describe('readCheck', () => {
     expect(item({ version }, 'Ansible')?.found).toContain('2.9.27 with Python 3.6.8');
   });
 
+  it('lists the other versions of Ansible', () => {
+    const entry = { name: '2.16', version: good.version, works: true, error: '' };
+    const environment = (change: object) =>
+      item({ environments: [{ ...entry, ...change }] }, 'Ansible environment 2.16');
+    expect(environment({})).toMatchObject({ state: 'ok', found: '2.16.3 with Python 3.11.2' });
+    expect(environment({ version: '', works: false, error: 'bad interpreter' })).toMatchObject({
+      state: 'error',
+      output: 'bad interpreter',
+    });
+    expect(environment({ works: false })?.advice).toContain('ansible.posix');
+  });
+
+  it('says which versions are too old', () => {
+    const old = { version: 'ansible-playbook [core 2.13.13]' };
+    expect(item(old, 'Ansible')?.state).toBe('warning');
+    const ancient = { version: 'ansible-playbook 2.9.27', works: false };
+    expect(item(ancient, 'Results that Agartha can read')?.advice).toContain('2.16 or later');
+  });
+
   it('asks for sshpass only where Ansible needs it', () => {
     expect(item({ sshpass: false }, 'sshpass')?.state).toBe('warning');
     const version = 'ansible-playbook [core 2.19.0]';

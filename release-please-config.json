@@ -4,15 +4,8 @@
   "include-component-in-tag": false,
   "include-v-in-tag": true,
   "bump-minor-pre-major": true,
+  "skip-changelog": true,
   "bootstrap-sha": "8edc021f35ae4da8fa0864544202c585b36978fa",
-  "changelog-sections": [
-    { "type": "upgrade", "section": "Upgrade Notes" },
-    { "type": "feat", "section": "Features" },
-    { "type": "feature", "section": "Features" },
-    { "type": "fix", "section": "Bug Fixes" },
-    { "type": "perf", "section": "Performance Improvements" },
-    { "type": "revert", "section": "Reverts" }
-  ],
   "packages": {
     ".": {}
   }

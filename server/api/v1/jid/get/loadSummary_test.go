@@ -46,3 +46,13 @@ func TestGetJIDsReturnsDatabaseErrors(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 	require.NotContains(t, response.Body.String(), "connection lost")
 }
+
+func TestSummaryTellsSaltSSH(t *testing.T) {
+	load := map[string]any{"jid": "1", "tgt": "pi*", "tgt_type": "glob", "user": "root", "fun": "test.ping", "arg": []any{}}
+	summary := map[string]any{"tgt": "pi*", "tgt_type": "glob", "user": "root", "fun": "test.ping", "salt_ssh": true}
+	require.Equal(t, summary, summarizeLoad(load))
+	// As the database summarizes JSONB.
+	require.Equal(t, summary, summarizeLoad(map[string]any{"tgt": "pi*", "tgt_type": "glob", "user": "root", "fun": "test.ping", "arg": []any{}, "salt_ssh": true}))
+	load["cmd"] = "publish"
+	require.NotContains(t, summarizeLoad(load), "salt_ssh")
+}

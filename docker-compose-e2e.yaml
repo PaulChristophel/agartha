@@ -43,7 +43,9 @@ services:
         returner.pgupsert.passwd: $$DB_PASSWORD
         agartha.delivery_key: $$DELIVERY_KEY
         END
-        exec salt-master -l info
+        # The test restarts it this way. A container that restarts gets another address, which a minion
+        # with a job doesn't notice.
+        while :; do salt-master -l info; sleep 3; done
 
   salt-api:
     <<: *salt-master
@@ -67,12 +69,33 @@ services:
     networks: [minions]
     command: [salt-minion, -l, info]
 
+  # A Git server, which starts jobs and shows their results.
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:17.0.5
+    networks: [servers]
+    volumes:
+      - ${E2E_GIT_CERTIFICATES:?Run make test-e2e}:/certificates:ro
+    ports:
+      - "127.0.0.1::3000"
+    environment:
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__server__PROTOCOL: https
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__ROOT_URL: https://forgejo:3000/
+      FORGEJO__server__CERT_FILE: /certificates/git.crt
+      FORGEJO__server__KEY_FILE: /certificates/git.key
+      FORGEJO__server__DISABLE_SSH: "true"
+      # Otherwise it sends no webhooks to private addresses.
+      FORGEJO__webhook__ALLOWED_HOST_LIST: agartha
+
   agartha:
     image: localhost/agartha-e2e-salt
     pull_policy: never
     networks: [servers]
     volumes:
       - ${E2E_BINARY:?Run make test-e2e}:/usr/local/bin/agartha:ro
+      - ${E2E_GIT_CERTIFICATES:?Run make test-e2e}:/certificates:ro
     # Another folder, so that no configuration file can change the test.
     working_dir: /tmp
     command: [agartha, serve]
@@ -89,5 +112,9 @@ services:
       AGARTHA_DB_PASSWORD: ${E2E_DB_PASSWORD:?Run make test-e2e}
       AGARTHA_DB_SSLMODE: disable
       AGARTHA_SALT_URL: http://salt-master:8000
+      AGARTHA_PLAYBOOKS_IMPORT_HOSTS: forgejo:3000
+      AGARTHA_NOTIFICATIONS_URL: https://agartha.example.com
+      # Agartha only connects to Forgejo with HTTPS.
+      SSL_CERT_FILE: /certificates/git.crt
       AGARTHA_CREDENTIALS_KEY: ${E2E_CREDENTIALS_KEY:?Run make test-e2e}
       AGARTHA_CREDENTIALS_DELIVERY_KEY: ${E2E_DELIVERY_KEY:?Run make test-e2e}

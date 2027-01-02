@@ -40,8 +40,15 @@ type Scope struct {
 	AllPillar bool
 	// PillarTargets are the minion matchers that apply to pillar otherwise.
 	PillarTargets []string
-	minions       anyOf
-	pillar        anyOf
+	// AllStates means that the user can apply states to all minions. Like MasterCommands, it follows
+	// Salt for everyone.
+	AllStates bool
+	// StateTargets are the minion matchers that apply to states otherwise, including those that only
+	// Salt can evaluate.
+	StateTargets []string
+	states       anyOf
+	minions      anyOf
+	pillar       anyOf
 	// cache is nil without RestrictCache.
 	cache *cacheRights
 }
@@ -70,6 +77,11 @@ func Parse(permissions any) Scope {
 	scope := parseReading(entries, grantsAnything)
 	// Being able to read all minions isn't enough: "test.ping" opens that too.
 	scope.MasterCommands = allowsRunner(entries, "salt", "cmd") && allowsOnAllMinions(entries, "cmd.exec_code_all")
+	applies := func(functions any) bool { return allowsFunction(functions, "state.apply") }
+	scope.AllStates, _, scope.states = matching(entries, applies)
+	if !scope.AllStates {
+		scope.StateTargets = written(entries, applies)
+	}
 	return scope
 }
 
@@ -139,6 +151,23 @@ func matching(entries []any, counts func(functions any) bool) (all bool, targets
 		minions = append(minions, exact)
 	}
 	return false, targets, minions
+}
+
+// written returns the targets of the permissions that grant functions that count, as they are written.
+func written(entries []any, counts func(functions any) bool) []string {
+	var targets []string
+	for _, entry := range entries {
+		rule, ok := entry.(map[string]any)
+		if !ok || len(rule) != 1 {
+			continue
+		}
+		for expression, functions := range rule {
+			if !strings.HasPrefix(expression, "@") && counts(functions) && !slices.Contains(targets, expression) {
+				targets = append(targets, expression)
+			}
+		}
+	}
+	return targets
 }
 
 func grantsAnything(functions any) bool {
@@ -262,6 +291,17 @@ func (s Scope) Jobs(returnsTable string, jsonb bool) func(*gorm.DB) *gorm.DB {
 		}
 		return query.Where("("+condition+")", args...)
 	}
+}
+
+// SeesMinion reports whether the user can read a minion.
+func (s Scope) SeesMinion(id string) bool {
+	return s.AllMinions || s.minions.match(id)
+}
+
+// Commands returns the scope with what another one can run.
+func (s Scope) Commands(from Scope) Scope {
+	s.MasterCommands, s.AllStates, s.StateTargets, s.states = from.MasterCommands, from.AllStates, from.StateTargets, from.states
+	return s
 }
 
 // SeesJobsOf reports whether the user can read the job results of a minion.

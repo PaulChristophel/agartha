@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from 'src/api/queryKeys.ts';
 import { apiClient, isApiError } from 'src/api/client.ts';
@@ -184,6 +184,8 @@ export interface Inventory extends InventoryInput {
   source?: InventorySource | null;
   /** How many saved jobs of all users run on it. */
   used_by: number;
+  /** How many states and pillar written in Agartha choose their minions with it. */
+  used_by_trees: number;
   /** What a smart list left out. */
   warnings?: string[];
 }
@@ -246,6 +248,13 @@ export const useDeviceStatuses = (id: string, enabled = true) =>
 export const parseInventory = async (content: string) =>
   (await apiClient.post<DeviceList & { warnings: string[] }>(`${URL}/parse`, { content })).data;
 
+/** States and pillar show the targets of inventories too. */
+const invalidateUses = (queryClient: QueryClient) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.inventories.all() }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.saltTrees.all() }),
+  ]);
+
 /** Creates an inventory, or replaces the one with the given ID. */
 export function useSaveInventory() {
   const queryClient = useQueryClient();
@@ -254,7 +263,7 @@ export function useSaveInventory() {
       id === undefined
         ? apiClient.post<Inventory>(URL, input)
         : apiClient.put<Inventory>(`${URL}/${id}`, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.inventories.all() }),
+    onSuccess: () => invalidateUses(queryClient),
   });
 }
 
@@ -323,7 +332,7 @@ export function useDeleteInventory() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => apiClient.delete(`${URL}/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.inventories.all() }),
+    onSuccess: () => invalidateUses(queryClient),
   });
 }
 

@@ -35,6 +35,7 @@ const CATEGORIES: [string, string][] = [
   ['salt', 'Salt commands'],
   ['key', 'Minion keys'],
   ['playbook', 'Playbooks'],
+  ['salt_tree', 'States and pillar'],
   ['saved_job', 'Saved jobs'],
   ['saved_filter', 'Saved filters'],
   ['inventory', 'Inventories'],

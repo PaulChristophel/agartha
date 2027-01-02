@@ -149,6 +149,25 @@ describe('SavedJobsView', () => {
     expect(await screen.findByText(finished.message, {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
+  it('tells that a run takes long to start, and follows it', async () => {
+    const user = userEvent.setup();
+    const message = 'Agartha looks for the job in Salt’s records.';
+    mocks.post.mockResolvedValue({ data: { ...finished, state: 'starting', message } });
+    await renderJobs([playbookJob]);
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    const jobs = mocks.get.getMockImplementation()!;
+    let state = 'starting';
+    mocks.get.mockImplementation((url: string, ...rest: unknown[]) =>
+      /\/runs\/\d+$/.test(url) && state === 'starting'
+        ? Promise.resolve({ data: { ...finished, state, message } })
+        : jobs(url, ...rest)
+    );
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    state = 'ended';
+    expect(await screen.findByText(finished.message, {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
   it('has the server run and follow a command that notifies someone', async () => {
     const user = userEvent.setup();
     mocks.post.mockResolvedValue({ data: { ...finished, state: 'starting', message: '' } });

@@ -34,6 +34,10 @@ type JobRun struct {
 	// JID is empty until Salt started the job, and for commands that Salt only runs while the
 	// request is open.
 	JID string `gorm:"column:jid;type:varchar(20);not null;default:''"`
+	// HandedOver is set right before Salt gets the job, and PlannedJID is the ID that Agartha chose for
+	// it, if it can. They tell what became of the job if Agartha stops before it stores the JID.
+	HandedOver bool   `gorm:"not null;default:false"`
+	PlannedJID string `gorm:"column:planned_jid;type:varchar(20);not null;default:''"`
 	// OnMaster tells that the job runs on the Salt master rather than on minions.
 	OnMaster bool `gorm:"not null;default:false"`
 	// Playbook is what ran, with the survey answered, so that it can run again.
@@ -77,6 +81,16 @@ type JobRun struct {
 	Step     int       `gorm:"not null;default:0;uniqueIndex:idx_job_runs_step"`
 	// Trigger holds what a webhook told, if one started the run.
 	Trigger map[string]string `gorm:"type:jsonb;serializer:json"`
+	// Report says where to mark the commit of the webhook with the result.
+	Report *GitReport `gorm:"type:jsonb;serializer:json"`
+	// ReportDue is when to look whether there is something to report. Without it, there is nothing left.
+	ReportDue *time.Time `gorm:"type:timestamp with time zone;index"`
+	// ReportedState is what the commit shows, as far as Agartha knows.
+	ReportedState string `gorm:"type:varchar(255);not null;default:''"`
+	// ReportTries counts failed tries to report the current state.
+	ReportTries int `gorm:"not null;default:0"`
+	// ReportError tells why the commit doesn't show the result.
+	ReportError string `gorm:"type:text;not null;default:''"`
 	// Received are the values that a step of a rollout got from the playbooks of earlier steps.
 	Received map[string]any `gorm:"type:jsonb;serializer:json"`
 	// WaitingSince is set while a step of a rollout needs an approval.
@@ -88,14 +102,16 @@ type JobRun struct {
 	Secrets string `gorm:"type:varchar(255);not null;default:''"`
 	// Minions are those that Salt sent the job to.
 	Minions []string `gorm:"type:jsonb;not null;serializer:json"`
-	// Reached are the minions that a playbook from the master works on through Salt. Its inventory
+	// Reached are the minions that a playbook from the master works on, through Salt or over SSH. Its inventory
 	// names them as hosts.
 	Reached []string `gorm:"type:jsonb;serializer:json"`
 	// Problems are what went wrong on single minions.
 	Problems []RunProblem `gorm:"type:jsonb;not null;serializer:json"`
+	// Recovered are the minions that didn't answer before a playbook, and what was done about it.
+	Recovered []RecoveredMinion `gorm:"type:jsonb;serializer:json"`
 	// Hosts are the recaps of a playbook, host by host, once it finished.
 	Hosts []HostRecap `gorm:"type:jsonb;serializer:json"`
-	// Message explains why the run as a whole failed.
+	// Message explains why the run as a whole failed, or what it waits for before it runs.
 	Message string `gorm:"type:text;not null;default:''"`
 	// NotificationError tells why nobody was told about the result.
 	NotificationError string `gorm:"type:text;not null;default:''"`
@@ -145,6 +161,22 @@ type Approval struct {
 type Asked struct {
 	Step int       `json:"step"`
 	At   time.Time `json:"at"`
+}
+
+// What a playbook run did about a minion that didn't answer.
+const (
+	// RecoveredByRestart means that the minion answers since salt-ssh restarted it.
+	RecoveredByRestart = "restart"
+	// RecoveredBySSH means that Ansible connects to the minion with SSH.
+	RecoveredBySSH = "ssh"
+)
+
+// RecoveredMinion is a minion that didn't answer, but that a playbook runs on all the same.
+type RecoveredMinion struct {
+	Minion string `json:"minion" example:"web2"`
+	How    string `json:"how" example:"ssh" enums:"restart,ssh"`
+	// Message tells why Ansible uses SSH, such as why the minion can't be restarted.
+	Message string `json:"message" example:"The minion did not answer."`
 }
 
 // RunProblem is what went wrong on a minion.

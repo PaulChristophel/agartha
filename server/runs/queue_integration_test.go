@@ -37,6 +37,11 @@ type sharedSalt struct {
 	jobs   int
 	done   map[string]bool
 	tokens []string
+	// planned are the IDs that Agartha chose for the jobs, and before runs when Salt gets one.
+	planned []string
+	before  func(jid string)
+	// broken is what happens instead of an answer, after Salt got the job.
+	broken error
 }
 
 func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -53,9 +58,29 @@ func (f *sharedSalt) RoundTrip(request *http.Request) (*http.Response, error) {
 		answer = map[string]any{"token": "signed-in", "user": login["username"], "perms": []string{".*"}}
 	case "/logout":
 	default:
+		var commands []struct {
+			Client string `json:"client"`
+			JID    string `json:"jid"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&commands); err != nil {
+			return nil, err
+		}
+		f.planned = append(f.planned, commands[0].JID)
+		if f.before != nil {
+			f.before(commands[0].JID)
+			if err := request.Context().Err(); err != nil {
+				return nil, err
+			}
+		}
+		if f.broken != nil {
+			return nil, f.broken
+		}
 		f.jobs++
 		f.tokens = append(f.tokens, request.Header.Get("X-Auth-Token"))
 		answer = map[string]any{"jid": strconv.Itoa(f.jobs), "minions": []string{"web1"}}
+		if commands[0].Client == "ssh" {
+			answer = map[string]any{"pi1": map[string]any{"return": true, "retcode": 0}, "pi2": map[string]any{"return": "", "retcode": 1}}
+		}
 	}
 	err := json.NewEncoder(response).Encode(map[string]any{"return": []any{answer}})
 	return response.Result(), err
@@ -73,6 +98,8 @@ func (f *sharedSalt) results(_ context.Context, jid string) ([]result, error) {
 func (f *sharedSalt) outcomes(ctx context.Context, jid string) ([]result, error) {
 	return f.results(ctx, jid)
 }
+
+func (f *sharedSalt) job(context.Context, string) (bool, []string, error) { return false, nil, nil }
 
 func (f *sharedSalt) count(ctx context.Context, jid string) (int64, error) {
 	found, err := f.results(ctx, jid)
@@ -134,7 +161,7 @@ func newQueueTest(t *testing.T) queueTest {
 	pool.SetMaxOpenConns(2)
 	require.NoError(t, database.AutoMigrate(
 		&model.AuthUser{}, &model.UserSettings{}, &model.JobTemplate{}, &model.Inventory{}, &model.InventorySource{}, &model.JobSchedule{}, &model.JobRun{}, &model.ChangeFreeze{},
-		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.Credential{}, &model.CredentialDelivery{},
+		&model.AuditEntry{}, &model.TeamShare{}, &model.TeamMember{}, &model.TeamGroup{}, &model.DirectoryGroup{}, &model.Credential{}, &model.CredentialDelivery{},
 	))
 	test := queueTest{T: t, database: database, salt: &sharedSalt{done: map[string]bool{}}, user: model.AuthUser{Username: "alice", IsActive: true}}
 	require.NoError(t, database.Create(&test.user).Error)

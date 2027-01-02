@@ -24,7 +24,11 @@ func migrateAgarthaTables() error {
 		if err := tx.Exec("SET LOCAL statement_timeout = '" + statementTimeout + "'").Error; err != nil {
 			return err
 		}
-		return tx.AutoMigrate(agarthaTables()...)
+		if err := tx.AutoMigrate(agarthaTables()...); err != nil {
+			return err
+		}
+		// From when states had no environment. Their names were unique in all of them.
+		return tx.Exec("DROP INDEX IF EXISTS idx_salt_trees_kind_name").Error
 	})
 }
 
@@ -40,6 +44,9 @@ func agarthaTables() []any {
 		&agartha.Playbook{},
 		&agartha.PlaybookSource{},
 		&agartha.PlaybookVersion{},
+		&agartha.SaltTree{},
+		&agartha.SaltTreeVersion{},
+		&agartha.SaltTreeName{},
 		&agartha.UserSettings{},
 		&agartha.JobSchedule{},
 		&agartha.JobRun{},

@@ -31,7 +31,7 @@ export function useRunner() {
       const { failed, ...done } = await handleRun(command);
       // The same command, on just the minions where it failed.
       const retry =
-        failed.length > 0 && command.client !== 'ssh'
+        failed.length > 0
           ? { ...command, tgt: failed.join(','), tgtType: 'list', retryOf: failed.length }
           : undefined;
       outcome = { status: 'success', ...done, retry };
